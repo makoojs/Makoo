@@ -100,20 +100,20 @@ describe('scope', () => {
 			expect(cleanup).toHaveBeenCalled();
 		});
 
-		it('routes a setup error thrown after stopping itself to uncaughtSetupError, keeping the stopped outcome', () => {
+		it('routes a setup error thrown after stopping itself to errorHandles.uncaughtSetup, keeping the stopped outcome', () => {
 			const thrown = new Error('uncaught setup error');
-			const uncaughtSetupError = vi.fn();
+			const uncaughtSetup = vi.fn();
 			const scope = createRootScope();
 			const child = scope.spawn({
 				setup: (s) => {
 					s.stop();
 					throw thrown;
 				},
-				uncaughtSetupError
+				errorHandles: { uncaughtSetup }
 			});
 
 			expect(child.outcome).toMatchObject({ reason: 'stopped' });
-			expect(uncaughtSetupError).toHaveBeenCalledWith(thrown);
+			expect(uncaughtSetup).toHaveBeenCalledWith(thrown);
 		});
 
 		it('calls ended exactly once with the final outcome', () => {
@@ -183,6 +183,63 @@ describe('scope', () => {
 
 			expect(scope.outcome).toMatchObject({ reason: 'failed', error });
 			expect(scope.isEnded).toBe(true);
+		});
+
+		it('maps a child error before escalating it while keeping the original child outcome', () => {
+			const scope = createRootScope();
+			const error = new Error('child failed');
+			const mappedError = new Error('mapped child failure');
+			const escalate = vi.fn((_error: unknown) => mappedError);
+			const child = scope.spawn({
+				setup: () => {
+					throw error;
+				},
+				errorHandles: { escalate }
+			});
+
+			expect(scope.outcome).toMatchObject({ reason: 'failed', error: mappedError });
+			expect(child.outcome).toMatchObject({ reason: 'failed', error });
+			expect(escalate).toHaveBeenCalledTimes(1);
+			expect(escalate).toHaveBeenCalledWith(error);
+		});
+
+		it('does not map cleanup-only escalation', () => {
+			const scope = createRootScope();
+			const cleanupError = new Error('child cleanup failed');
+			const escalate = vi.fn((_error: unknown) => new Error('mapped'));
+			const child = scope.spawn({
+				setup: (s) =>
+					s.onCleanup(() => {
+						throw cleanupError;
+					}),
+				errorHandles: { escalate }
+			});
+
+			child.stop();
+
+			expect(scope.outcome).toMatchObject({
+				reason: 'failed',
+				error: undefined,
+				cleanupErrors: [cleanupError]
+			});
+			expect(escalate).not.toHaveBeenCalled();
+		});
+
+		it('does not map an error under isolate supervision', () => {
+			const scope = createRootScope();
+			const error = new Error('isolated child failed');
+			const escalate = vi.fn((_error: unknown) => new Error('mapped'));
+			const child = scope.spawn({
+				supervision: 'isolate',
+				setup: () => {
+					throw error;
+				},
+				errorHandles: { escalate }
+			});
+
+			expect(scope.isEnded).toBe(false);
+			expect(child.outcome).toMatchObject({ reason: 'failed', error });
+			expect(escalate).not.toHaveBeenCalled();
 		});
 
 		it('escalate: child cleanup errors join the parent outcome', () => {

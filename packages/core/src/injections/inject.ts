@@ -37,14 +37,7 @@ export type ListenerView = {
 type AttachedListenerController = {
 	readonly name: string;
 	readonly view: ListenerView;
-	start(
-		appearance: Appearance,
-		context: SetupContext,
-		escalate: (failure: {
-			error: MakooError | undefined;
-			cleanupErrors: readonly unknown[];
-		}) => void
-	): void;
+	start(appearance: Appearance, context: SetupContext): void;
 	deliver(diagnostic: (error: MakooError) => void): void;
 };
 
@@ -87,10 +80,6 @@ export const componentKind: InjectionKind<
 	setup(scope, resolved, context, injection) {
 		const { declaration, attached: controllers } = resolved;
 		const adapter: MountAdapter = context.adapter(declaration.adapter);
-		const pending = new Map<
-			Element,
-			{ error: MakooError | undefined; cleanupErrors: unknown[] }
-		>();
 
 		const handle = match(
 			scope,
@@ -100,20 +89,7 @@ export const componentKind: InjectionKind<
 				reinject: declaration.reinject,
 				timeout: declaration.timeout,
 				detachedCode: 'MAKOO_MOUNT_TARGET_DETACHED',
-				name: declaration.name,
-				ended: (element, outcome) => {
-					const failure = pending.get(element);
-					if (!failure) return;
-					pending.delete(element);
-					scope.addCleanupErrors(failure.cleanupErrors);
-					if (
-						!scope.isEnded &&
-						outcome.error === undefined &&
-						outcome.cleanupErrors.length === 0
-					) {
-						scope.fail(failure.error);
-					}
-				}
+				name: declaration.name
 			},
 			context,
 			(element, appearance) => {
@@ -128,20 +104,7 @@ export const componentKind: InjectionKind<
 				});
 				for (const controller of controllers) {
 					if (appearance.isEnded) return;
-					controller.start(appearance, context, (failure) => {
-						const previous = pending.get(element);
-						const merged = {
-							error:
-								previous && previous.error !== undefined
-									? previous.error
-									: failure.error,
-							cleanupErrors: previous
-								? [...previous.cleanupErrors, ...failure.cleanupErrors]
-								: [...failure.cleanupErrors]
-						};
-						pending.set(element, merged);
-						if (!appearance.isEnded) appearance.fail(merged.error);
-					});
+					controller.start(appearance, context);
 				}
 			}
 		);
@@ -192,7 +155,7 @@ function createAttachedController(
 	return {
 		name: declaration.name,
 		view,
-		start(appearance, context, escalate) {
+		start(appearance, context) {
 			const residueLocks = context.getLocks(declaration.name);
 			const listenerContext: SetupContext = {
 				...context,
@@ -203,29 +166,23 @@ function createAttachedController(
 			lastError = undefined;
 			currentHandle = undefined;
 			currentScope = appearance.spawn({
-				// Isolated and escalated by hand: scope-level escalate would merge the listener's
-				// cleanup errors into the mount appearance and residue-lock the mount host.
-				supervision: 'isolate',
 				setup: (scope) => {
 					currentScope = scope;
 					currentHandle = setupListener(scope, declaration, listenerContext);
 				},
 				ended: (outcome) => {
-					const hasErrors =
-						outcome.error !== undefined || outcome.cleanupErrors.length > 0;
-					if (hasErrors) {
+					if (outcome.error !== undefined || outcome.cleanupErrors.length > 0) {
 						lastError = (outcome.error ?? outcome.cleanupErrors[0]) as MakooError;
-						const error =
-							outcome.error === undefined
-								? undefined
-								: coreErrors.createRecorded(
-										'MAKOO_ATTACHED_LISTENER_FAILED',
-										{ name: options.name, listener: declaration.name },
-										{ cause: outcome.error }
-									);
-						escalate({ error, cleanupErrors: outcome.cleanupErrors });
 					}
 					context.changed();
+				},
+				errorHandles: {
+					escalate: (cause) =>
+						coreErrors.createRecorded(
+							'MAKOO_ATTACHED_LISTENER_FAILED',
+							{ name: options.name, listener: declaration.name },
+							{ cause }
+						)
 				}
 			});
 			context.changed();

@@ -208,7 +208,7 @@ export function createInjection<Injection extends BaseInjection, Resolved>(
 				host.dirty(injection);
 			},
 			// Setup stopped itself and then threw: the outcome stays "stopped", the error only goes to console (diagnostic is left to ticket 09)
-			uncaughtSetupError: (cause) => console.error(cause)
+			errorHandles: { uncaughtSetup: (cause) => console.error(cause) }
 		});
 		host.dirty(injection);
 	};

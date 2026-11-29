@@ -69,7 +69,10 @@ const coreErrorTable = {
 	MAKOO_TARGET_WAIT_TIMEOUT: {
 		category: 'execution',
 		message: (d: { name: string; selector: string; timeout: number; lockedSkipped?: number }) =>
-			`Timed out waiting for target "${d.selector}" of "${d.name}"`
+			`Timed out waiting for target "${d.selector}" of "${d.name}"` +
+			(d.lockedSkipped
+				? ` (${d.lockedSkipped} matching element${d.lockedSkipped === 1 ? '' : 's'} skipped: locked after a failed cleanup)`
+				: '')
 	},
 
 	// cleanup：清理失败，写入 lastError 或聚合

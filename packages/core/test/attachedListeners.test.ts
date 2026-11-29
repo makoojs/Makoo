@@ -330,8 +330,8 @@ describe('attached host listeners', () => {
 		expect(listenerOf(panel, 'pause').status).toBe('idle');
 	});
 
-	it('fails the parent when a child loses its target and its unbind also fails, and locks under [component, listener]', async () => {
-		const { panel, unmount } = setup([child()]);
+	it('fails the parent when a child loses its target and its unbind also fails', async () => {
+		const { panel, mount, unmount } = setup([child()]);
 		const play = element('#play');
 		const cause = new Error('cannot unbind');
 		vi.spyOn(play, 'removeEventListener').mockImplementation(() => {
@@ -356,15 +356,17 @@ describe('attached host listeners', () => {
 			expect.objectContaining({ code: 'MAKOO_INJECTION_CLEANUP_FAILED' })
 		);
 
-		// Re-attaching the locked #play element: restarting panel skips it and times out with lockedSkipped.
+		// Both the component target and listener target are locked after the cleanup failure.
 		document.body.append(play);
 		panel.start();
-		expect(panel.status).toBe('mounted');
-		expect(listenerOf(panel, 'play').status).toBe('waiting');
-		await vi.advanceTimersByTimeAsync(50);
+		expect(panel.status).toBe('waiting');
+		expect(mount).toHaveBeenCalledOnce();
+		await vi.advanceTimersByTimeAsync(15_000);
 		expect(panel.status).toBe('failed');
-		expect(listenerOf(panel, 'play').lastError).toMatchObject({
+		expect(panel.lastError).toMatchObject({
 			code: 'MAKOO_TARGET_WAIT_TIMEOUT',
+			message:
+				'Timed out waiting for target "#host" of "panel" (1 matching element skipped: locked after a failed cleanup)',
 			details: expect.objectContaining({ lockedSkipped: 1 })
 		});
 	});
@@ -406,7 +408,7 @@ describe('attached host listeners', () => {
 		}
 	});
 
-	it('does not lock the host when attached listener cleanup fails during host leave', async () => {
+	it('locks the host and the listener target when attached listener cleanup fails during host leave', async () => {
 		const { panel, mount } = setup([child()]);
 		const play = element('#play');
 		const host = element('#host');
@@ -424,14 +426,23 @@ describe('attached host listeners', () => {
 
 		document.body.append(host);
 		panel.start();
-		expect(panel.status).toBe('mounted');
+		expect(panel.status).toBe('waiting');
+		expect(mount).toHaveBeenCalledTimes(1);
+
+		const freshHost = document.createElement('section');
+		freshHost.id = 'host';
+		document.body.append(freshHost);
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		expect(mount).toHaveBeenCalledTimes(2);
 		expect(listenerOf(panel, 'play').status).toBe('waiting');
 
 		await vi.advanceTimersByTimeAsync(50);
+		expect(panel.status).toBe('failed');
 		expect(panel.lastError?.code).toBe('MAKOO_ATTACHED_LISTENER_FAILED');
 		expect(listenerOf(panel, 'play').lastError).toMatchObject({
 			code: 'MAKOO_TARGET_WAIT_TIMEOUT',
+			message:
+				'Timed out waiting for target "#play" of "play" (1 matching element skipped: locked after a failed cleanup)',
 			details: expect.objectContaining({ lockedSkipped: 1 })
 		});
 	});

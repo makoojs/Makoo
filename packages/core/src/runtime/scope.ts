@@ -18,8 +18,8 @@ type ScopeNode = {
 
 	// Options
 	ended: ((outcome: ScopeOutcome) => void) | undefined;
+	errorHandles: ScopeErrorHandles;
 	supervision: 'escalate' | 'isolate';
-	uncaughtSetupError: (cause: unknown) => void;
 };
 
 export type Scope = {
@@ -41,6 +41,18 @@ export type Scope = {
 	readonly outcome: ScopeOutcome | undefined;
 };
 
+export type ScopeErrorHandles = {
+	/** Maps this scope's error when it escalates to the parent; the parent ends with the mapped error. Not called for cleanup-only escalation or under `isolate`. This scope's own outcome keeps the original error. */
+	readonly escalate?: (error: unknown) => unknown;
+	/**
+	 * Called when `setup` throws after this scope has already ended — typically because
+	 * setup stopped its own scope and then threw. The outcome is settled and cannot change,
+	 * so the error has nowhere to go; it is handed here instead of being swallowed.
+	 * Defaults to `console.error`.
+	 */
+	readonly uncaughtSetup?: (cause: unknown) => void;
+};
+
 export type ScopeOptions = {
 	// Behavior
 	readonly setup: (scope: Scope) => void;
@@ -48,13 +60,7 @@ export type ScopeOptions = {
 
 	// Callbacks
 	readonly ended?: (outcome: ScopeOutcome) => void;
-	/**
-	 * Called when `setup` throws after this scope has already ended — typically because
-	 * setup stopped its own scope and then threw. The outcome is settled and cannot change,
-	 * so the error has nowhere to go; it is handed here instead of being swallowed.
-	 * Defaults to `console.error`.
-	 */
-	readonly uncaughtSetupError?: (cause: unknown) => void;
+	readonly errorHandles?: ScopeErrorHandles;
 };
 
 export type ScopeOutcome = {
@@ -96,7 +102,13 @@ function endScope(node: ScopeNode, reason: ScopeOutcome['reason'], error: unknow
 		(error !== undefined || node.cleanupErrors.length)
 	) {
 		parent.addCleanupErrors(node.cleanupErrors);
-		endScope(parent, 'failed', error);
+		endScope(
+			parent,
+			'failed',
+			error !== undefined && node.errorHandles.escalate
+				? node.errorHandles.escalate(error)
+				: error
+		);
 	}
 }
 
@@ -134,8 +146,8 @@ function createScopeNode(parent: ScopeNode | undefined, options: ScopeOptions): 
 		cleanups: [],
 
 		ended: options.ended,
-		supervision: options.supervision ?? 'escalate',
-		uncaughtSetupError: options.uncaughtSetupError ?? ((cause) => console.error(cause))
+		errorHandles: options.errorHandles ?? {},
+		supervision: options.supervision ?? 'escalate'
 	};
 	if (parent) {
 		// A scope spawned on an ended parent is born ended and never runs its setup.
@@ -151,7 +163,7 @@ function createScopeNode(parent: ScopeNode | undefined, options: ScopeOptions): 
 		options.setup(node);
 	} catch (error) {
 		tree.depth--;
-		if (node.isEnded) node.uncaughtSetupError(error);
+		if (node.isEnded) (node.errorHandles.uncaughtSetup ?? console.error)(error);
 		else endScope(node, 'failed', error);
 		return node;
 	}
