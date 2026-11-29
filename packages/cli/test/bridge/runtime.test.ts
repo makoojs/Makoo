@@ -189,10 +189,9 @@ describe('instrument', () => {
 			expect(last()?.[0]?.injections?.[0]?.status).toBe('mounted');
 		});
 
-		await runtime
-			.injection('panel')
-			.command.stop()
-			.catch(() => {});
+		const panel = runtime.injection('panel');
+		if (panel.kind !== 'component') throw new Error('Expected component');
+		panel.stop();
 
 		expect(last()?.[0]?.injections?.[0]?.lastError).toEqual({
 			code: 'MAKOO_INJECTION_CLEANUP_FAILED',

@@ -1,11 +1,8 @@
 import {
-	type ComponentCommand,
 	type ComponentInjection,
-	type ComponentStatusHandle,
 	type ListenerInjection,
-	type ListenerStatus,
-	MakooError,
-	type StateView
+	type ListenerView,
+	MakooError
 } from '@makoojs/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type App, defineComponent, h } from 'vue';
@@ -13,38 +10,26 @@ import { useMakooComponent } from '../src';
 import { createVueAdapter } from '../src/VueAdapter';
 import { VuePlugin } from '../src/VuePlugin';
 
-function createCommand(): ComponentCommand {
-	return {
-		name: 'panel',
-		start: vi.fn(),
-		stop: vi.fn(async () => {}),
-		remove: vi.fn(async () => {})
-	};
-}
-
-function createStatus(view: StateView<ListenerStatus>): ComponentStatusHandle {
-	return {
-		getSnapshot: () => 'mounted',
-		subscribe: () => () => {},
-		lastError: undefined,
-		attachedListenerNames: ['play'],
-		attachedListener: () => view
-	};
-}
-
 const listener = () => ({}) as ListenerInjection;
 
-function createInjection(view: StateView<ListenerStatus>): ComponentInjection {
+function createInjection(view: ListenerView): ComponentInjection {
 	return {
 		kind: 'component',
-		command: createCommand(),
-		statusHandle: createStatus(view)
+		name: 'panel',
+		status: 'mounted',
+		lastError: undefined,
+		attachedListeners: { play: view },
+		start: vi.fn(),
+		stop: vi.fn(),
+		remove: vi.fn(),
+		subscribe: () => () => {}
 	};
 }
 
-function createView(unsubscribe: () => void): StateView<ListenerStatus> {
+function createView(unsubscribe: () => void): ListenerView {
 	return {
-		getSnapshot: () => 'waiting',
+		status: 'waiting',
+		lastError: undefined,
 		subscribe: vi.fn(() => unsubscribe)
 	};
 }

@@ -3,7 +3,6 @@ import type { AdapterMountParams, MountAdapter } from '../src';
 import {
 	type ComponentEachInjection,
 	createMakoo,
-	type InjectionCommand,
 	inject,
 	injectEach,
 	listen,
@@ -11,14 +10,15 @@ import {
 } from '../src';
 
 describe('injectEach', () => {
-	const handles: InjectionCommand[] = [];
+	const handles: Array<{ remove(): unknown }> = [];
 	beforeEach(() => {
 		document.body.replaceChildren();
 		vi.useFakeTimers();
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 	});
 	afterEach(async () => {
-		for (const handle of handles.splice(0)) await handle.remove().catch(() => {});
+		for (const handle of handles.splice(0))
+			await Promise.resolve(handle.remove()).catch(() => {});
 		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
 		vi.useRealTimers();
@@ -78,7 +78,9 @@ describe('injectEach', () => {
 		const core = createMakoo();
 		core.useAdapter(adapter(() => 'h'));
 		core.apply([inject({ name: 'taken', injectAt: '#x', adapter: 'plain', component: {} })]);
-		handles.push(core.injection('taken').command);
+		const taken = core.injection('taken');
+		if (taken.kind !== 'component') throw new Error('Expected component');
+		handles.push(taken);
 		expect(() =>
 			core.apply([
 				injectEach({ name: 'taken', injectAt: '.badge', adapter: 'plain', component: {} })
@@ -161,7 +163,9 @@ describe('injectEach', () => {
 			inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} }),
 			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
 		]);
-		handles.push(core.injection('panel').command, core.injection('badges').command);
+		const panel = core.injection('panel');
+		if (panel.kind !== 'component') throw new Error('Expected component');
+		handles.push(panel, eachInjection(core, 'badges').command);
 		expect(core.injection('panel').kind).toBe('component');
 		expect('children' in core.injection('panel')).toBe(false);
 		expect(core.injection('badges').kind).toBe('component-each');
@@ -428,12 +432,12 @@ describe('injectEach', () => {
 		expect(badges.children[1]).not.toBe(childA);
 		expect(badges.children[1]).not.toBe(childC);
 		expect(mounts.some((container) => container.parentElement === middle)).toBe(true);
-		expect(
-			first.compareDocumentPosition(middle) & Node.DOCUMENT_POSITION_FOLLOWING
-		).toBeTruthy();
-		expect(
-			middle.compareDocumentPosition(third) & Node.DOCUMENT_POSITION_FOLLOWING
-		).toBeTruthy();
+		expect(first.compareDocumentPosition(middle) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+			Node.DOCUMENT_POSITION_FOLLOWING
+		);
+		expect(middle.compareDocumentPosition(third) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+			Node.DOCUMENT_POSITION_FOLLOWING
+		);
 		expect(badges.statusHandle.getSnapshot()).toBe('collecting');
 	});
 

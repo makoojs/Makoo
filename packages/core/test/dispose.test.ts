@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MountAdapter } from '../src';
+import type { ComponentInjection, MountAdapter } from '../src';
 import { createMakoo, inject, listen, MakooError } from '../src';
 
 describe('core disposal', () => {
@@ -12,6 +12,12 @@ describe('core disposal', () => {
 		vi.useRealTimers();
 		document.body.replaceChildren();
 	});
+
+	function componentOf(core: ReturnType<typeof createMakoo>, name: string): ComponentInjection {
+		const found = core.injection(name);
+		if (found.kind !== 'component') throw new Error(`Expected component "${name}"`);
+		return found;
+	}
 
 	function adapter(
 		mount: MountAdapter['mount'],
@@ -43,7 +49,7 @@ describe('core disposal', () => {
 		const core = createMakoo();
 		core.useAdapter(adapter(() => ({ mounted: true }), unmount));
 		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
-		const panel = core.injection('panel').command;
+		const panel = componentOf(core, 'panel');
 		const disposal = core.dispose();
 		expect(() => panel.start()).toThrow(
 			expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' })
@@ -111,8 +117,7 @@ describe('core disposal', () => {
 		const core = createMakoo();
 		core.useAdapter(adapter(() => 'handle', unmount));
 		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
-		const panelInjection = core.injection('panel');
-		const panel = panelInjection.command;
+		const panel = componentOf(core, 'panel');
 		const disposal = core.dispose();
 		const repeated = core.dispose();
 		expect(repeated).toBe(disposal);
@@ -135,7 +140,7 @@ describe('core disposal', () => {
 		expect(() => core.injection('panel')).toThrow(
 			expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' })
 		);
-		const diagnostic = panelInjection.statusHandle.lastError;
+		const diagnostic = panel.lastError;
 		expect(diagnostic?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 		expect(() => panel.start()).toThrow(
 			expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' })
@@ -144,10 +149,10 @@ describe('core disposal', () => {
 			code: 'MAKOO_INSTANCE_CLEANUP_FAILED'
 		});
 		expect(unmount).toHaveBeenCalledOnce();
-		expect(panelInjection.statusHandle.lastError).toBe(diagnostic);
+		expect(panel.lastError).toBe(diagnostic);
 	});
 
-	it('preserves an earlier execution error when disposal cleanup also fails', async () => {
+	it('preserves an earlier execution+cleanup failure across clean disposal', async () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		document.body.append(host);
@@ -161,11 +166,9 @@ describe('core disposal', () => {
 			})
 		);
 		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
-		const panelInjection = core.injection('panel');
-		await vi.waitFor(() =>
-			expect(core.injection('panel').statusHandle.getSnapshot()).toBe('failed')
-		);
-		const diagnostic = core.injection('panel').statusHandle.lastError;
+		const panel = componentOf(core, 'panel');
+		expect(panel.status).toBe('failed');
+		const diagnostic = panel.lastError;
 		expect(diagnostic).toMatchObject({
 			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
 			errors: [
@@ -179,11 +182,8 @@ describe('core disposal', () => {
 				})
 			]
 		});
-		await expect(core.dispose()).rejects.toMatchObject({
-			code: 'MAKOO_INSTANCE_CLEANUP_FAILED',
-			errors: [diagnostic]
-		});
-		expect(panelInjection.statusHandle.lastError).toBe(diagnostic);
+		await expect(core.dispose()).resolves.toBeUndefined();
+		expect(panel.lastError).toBe(diagnostic);
 	});
 
 	it('continues disposing other injections when one cleanup fails', async () => {
@@ -207,7 +207,7 @@ describe('core disposal', () => {
 			inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: 'panel' }),
 			inject({ name: 'other', injectAt: '#host', adapter: 'plain', component: 'other' })
 		]);
-		const panelInjection = core.injection('panel');
+		const panel = componentOf(core, 'panel');
 		await expect(core.dispose()).rejects.toMatchObject({
 			errors: [
 				expect.objectContaining({
@@ -225,7 +225,7 @@ describe('core disposal', () => {
 		expect(() => core.injection('other')).toThrow(
 			expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' })
 		);
-		expect(panelInjection.statusHandle.getSnapshot()).toBe('failed');
+		expect(panel.status).toBe('failed');
 	});
 
 	it('leaves another core instance running', async () => {

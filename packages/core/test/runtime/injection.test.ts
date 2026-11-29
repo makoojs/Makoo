@@ -1,41 +1,47 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { coreErrors, type MakooError } from '../../src';
 import {
-	createInjectionShell,
+	type BaseInjection,
+	createInjection,
 	createOperationContext,
+	type InjectionHost,
 	type InjectionKind,
-	type InternalShell,
-	type SetupContext,
-	type ShellHost
+	type SetupContext
 } from '../../src/runtime/injection';
 import { createDomObserver } from '../../src/runtime/observer';
 import type { Scope } from '../../src/runtime/scope';
 
 function createHarness() {
-	const registered: InternalShell[] = [];
-	const removedShells: InternalShell[] = [];
+	const removed: BaseInjection[] = [];
 	const diagnostics: MakooError[] = [];
 	const open = { value: true };
-	const ops = createOperationContext({
-		values: () => registered.filter((s) => !removedShells.includes(s)),
-		delete: (shell) => removedShells.push(shell)
-	});
+	const ops = createOperationContext((injection) => removed.push(injection));
 	const locks = new WeakSet<Element>();
-	const host: ShellHost = {
-		...ops,
+	const host: InjectionHost = {
+		defer: ops.defer,
+		dirty: ops.dirty,
+		operation: ops.operation,
+		removed: ops.removed,
+		track: ops.track,
+		adapter: () => {
+			throw new Error('unused adapter');
+		},
 		observer: createDomObserver(ops.operation),
 		assertOpen: () => {
 			if (!open.value) throw coreErrors.createThrowable('MAKOO_INSTANCE_DISPOSED');
 		},
-		locks: () => ({ isLocked: (el) => locks.has(el), lock: (el) => locks.add(el) }),
+		listener: () => {
+			throw new Error('unused listener');
+		},
+		getLocks: () => ({ isLocked: (el) => locks.has(el), lock: (el) => locks.add(el) }),
 		diagnostic: (error) => diagnostics.push(error)
 	};
-	const spawn = <D>(declaration: D, kind: InjectionKind<D>, name: string) => {
-		const shell = createInjectionShell(declaration, kind, name, host);
-		registered.push(shell);
-		return shell;
-	};
-	return { host, ops, spawn, registered, removedShells, diagnostics, open, locks };
+	const spawn = <Declaration>(
+		declaration: Declaration,
+		kind: InjectionKind<Declaration, BaseInjection>,
+		name: string
+	) => createInjection(declaration, kind, name, host);
+	return { host, ops, spawn, removed, diagnostics, open, locks };
 }
 
 /** Fake injection kind: `live` is controlled by an external flag; extra setup behavior can be injected. */
@@ -45,10 +51,11 @@ function fakeKind(active: 'mounted' | 'bound' | 'collecting' = 'mounted') {
 		setup: undefined as undefined | ((scope: Scope, context: SetupContext) => void),
 		cleanups: [] as (() => void)[]
 	};
-	const kind: InjectionKind = {
+	const kind: InjectionKind<unknown, BaseInjection> = {
 		kind: 'test',
 		active,
-		prepare: (declaration) => declaration,
+		resolve: (declaration) => declaration,
+		extend: () => ({}),
 		setup: (scope, _declaration, context) => {
 			context.expose({ live: () => state.live });
 			for (const fn of hooks.cleanups) scope.onCleanup(fn);
@@ -58,11 +65,11 @@ function fakeKind(active: 'mounted' | 'bound' | 'collecting' = 'mounted') {
 	return { kind, state, hooks };
 }
 
-// The changed signal goes through the shell's dirty: simulates match's facts changing
-const markChanged = (shell: InternalShell, host: ShellHost) =>
-	host.operation(() => host.dirty(shell));
+// The changed signal goes through the injection's dirty: simulates match's facts changing
+const markChanged = (injection: BaseInjection, host: InjectionHost) =>
+	host.operation(() => host.dirty(injection));
 
-describe('injection shell', () => {
+describe('injection', () => {
 	let consoleError: { mockRestore(): unknown } | undefined;
 	afterEach(() => {
 		consoleError?.mockRestore();
@@ -75,35 +82,35 @@ describe('injection shell', () => {
 			const { kind, hooks } = fakeKind();
 			const setup = vi.fn();
 			hooks.setup = setup;
-			const shell = harness.spawn('d', kind, 'a');
+			const injection = harness.spawn('d', kind, 'a');
 
-			expect(shell.status).toBe('idle');
-			expect(shell.lastError).toBeUndefined();
-			shell.start();
-			shell.start();
+			expect(injection.status).toBe('idle');
+			expect(injection.lastError).toBeUndefined();
+			injection.start();
+			injection.start();
 			expect(setup).toHaveBeenCalledTimes(1);
 		});
 
 		it('derives waiting while live() is false and the active word once live', () => {
 			const harness = createHarness();
 			const { kind, state } = fakeKind();
-			const shell = harness.spawn('d', kind, 'a');
+			const injection = harness.spawn('d', kind, 'a');
 
-			shell.start();
-			expect(shell.status).toBe('waiting');
+			injection.start();
+			expect(injection.status).toBe('waiting');
 
 			state.live = true;
-			markChanged(shell, harness.host);
-			expect(shell.status).toBe('mounted');
+			markChanged(injection, harness.host);
+			expect(injection.status).toBe('mounted');
 		});
 
 		it('returns the collecting word while running regardless of live', () => {
 			const harness = createHarness();
 			const { kind } = fakeKind('collecting');
-			const shell = harness.spawn('d', kind, 'group');
+			const injection = harness.spawn('d', kind, 'group');
 
-			shell.start();
-			expect(shell.status).toBe('collecting');
+			injection.start();
+			expect(injection.status).toBe('collecting');
 		});
 
 		it('records a setup failure as failed with the thrown error as lastError', () => {
@@ -114,12 +121,12 @@ describe('injection shell', () => {
 			hooks.setup = () => {
 				throw thrown;
 			};
-			const shell = harness.spawn('d', kind, 'a');
+			const injection = harness.spawn('d', kind, 'a');
 
-			shell.start();
+			injection.start();
 
-			expect(shell.status).toBe('failed');
-			expect(shell.lastError).toBe(thrown);
+			expect(injection.status).toBe('failed');
+			expect(injection.lastError).toBe(thrown);
 			expect(consoleError).toHaveBeenCalledWith(thrown);
 		});
 
@@ -137,15 +144,15 @@ describe('injection shell', () => {
 					throw later;
 				}
 			];
-			const shell = harness.spawn('d', kind, 'a');
+			const injection = harness.spawn('d', kind, 'a');
 
-			shell.start();
-			shell.stop();
+			injection.start();
+			injection.stop();
 
-			expect(shell.status).toBe('failed');
-			expect(shell.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
+			expect(injection.status).toBe('failed');
+			expect(injection.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 			// Cleanup errors enter `errors` in the order they occur (the cleanups themselves run in reverse order)
-			expect(shell.lastError?.errors).toEqual([later, failure]);
+			expect(injection.lastError?.errors).toEqual([later, failure]);
 		});
 
 		it('keeps lastError after stopping a failed injection and clears it on restart', () => {
@@ -157,35 +164,34 @@ describe('injection shell', () => {
 					throw new Error('boom');
 				}
 			];
-			const shell = harness.spawn('d', kind, 'a');
+			const injection = harness.spawn('d', kind, 'a');
 
-			shell.start();
-			shell.stop();
-			expect(shell.status).toBe('failed'); // a cleanup failure mid-stop → failed
-			const kept = shell.lastError;
+			injection.start();
+			injection.stop();
+			expect(injection.status).toBe('failed'); // a cleanup failure mid-stop → failed
+			const kept = injection.lastError;
 
-			shell.stop(); // stop on an already failed injection: consumes the outcome → idle, lastError kept
-			expect(shell.status).toBe('idle');
-			expect(shell.lastError).toBe(kept);
+			injection.stop(); // stop on an already failed injection: consumes the outcome → idle, lastError kept
+			expect(injection.status).toBe('idle');
+			expect(injection.lastError).toBe(kept);
 
 			hooks.cleanups = [];
-			shell.start();
-			expect(shell.status).toBe('waiting');
-			expect(shell.lastError).toBeUndefined();
+			injection.start();
+			expect(injection.status).toBe('waiting');
+			expect(injection.lastError).toBeUndefined();
 		});
 
 		it('makes remove idempotent and rejects start after removal', () => {
 			const harness = createHarness();
 			const { kind } = fakeKind();
-			const shell = harness.spawn('d', kind, 'a');
+			const injection = harness.spawn('d', kind, 'a');
 
-			shell.start();
-			shell.remove();
-			shell.remove();
+			injection.start();
+			injection.remove();
+			injection.remove();
 
-			expect(shell.removed).toBe(true);
-			expect(harness.removedShells).toEqual([shell]);
-			expect(() => shell.start()).toThrow(
+			expect(harness.removed).toEqual([injection]);
+			expect(() => injection.start()).toThrow(
 				expect.objectContaining({ code: 'MAKOO_INJECTION_REMOVED' })
 			);
 		});
@@ -193,8 +199,8 @@ describe('injection shell', () => {
 		it('rejects start when the instance is closed', () => {
 			const harness = createHarness();
 			harness.open.value = false;
-			const shell = harness.spawn('d', fakeKind().kind, 'a');
-			expect(() => shell.start()).toThrow(
+			const injection = harness.spawn('d', fakeKind().kind, 'a');
+			expect(() => injection.start()).toThrow(
 				expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' })
 			);
 		});
@@ -227,25 +233,25 @@ describe('injection shell', () => {
 			const { kind, hooks } = fakeKind();
 			const setup = vi.fn();
 			hooks.setup = setup;
-			const shell = harness.spawn('d', kind, 'a');
+			const injection = harness.spawn('d', kind, 'a');
 			hooks.setup = (scope) => {
 				setup(scope);
-				shell.start(); // this injection is mid-transition → only sets the flag; the scope is already live, so the deferred start is a no-op
+				injection.start(); // this injection is mid-transition → only sets the flag; the scope is already live, so the deferred start is a no-op
 			};
 
-			shell.start();
+			injection.start();
 			expect(setup).toHaveBeenCalledTimes(1);
-			expect(shell.status).toBe('waiting');
+			expect(injection.status).toBe('waiting');
 		});
 
 		it('lets the stop() command during setup end the scope as stopped', () => {
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
-			const shell = harness.spawn('d', kind, 'a');
-			hooks.setup = () => shell.stop();
+			const injection = harness.spawn('d', kind, 'a');
+			hooks.setup = () => injection.stop();
 
-			shell.start();
-			expect(shell.status).toBe('idle');
+			injection.start();
+			expect(injection.status).toBe('idle');
 		});
 
 		it('restarts a deferred start after a clean teardown', () => {
@@ -253,15 +259,15 @@ describe('injection shell', () => {
 			const { kind, hooks } = fakeKind();
 			const setup = vi.fn();
 			hooks.setup = setup;
-			const shell = harness.spawn('d', kind, 'a');
+			const injection = harness.spawn('d', kind, 'a');
 			// A start() during cleanup (e.g. a restart inside an unmount hook) is registered as a deferred start
-			hooks.cleanups = [() => shell.start()];
+			hooks.cleanups = [() => injection.start()];
 
-			shell.start();
-			shell.stop();
+			injection.start();
+			injection.stop();
 
 			expect(setup).toHaveBeenCalledTimes(2);
-			expect(shell.status).toBe('waiting');
+			expect(injection.status).toBe('waiting');
 		});
 
 		it('drops a deferred start when the injection is removed during teardown', () => {
@@ -269,39 +275,39 @@ describe('injection shell', () => {
 			const { kind, hooks } = fakeKind();
 			const setup = vi.fn();
 			hooks.setup = setup;
-			const shell = harness.spawn('d', kind, 'a');
+			const injection = harness.spawn('d', kind, 'a');
 			hooks.cleanups = [
 				() => {
-					shell.start();
-					shell.remove();
+					injection.start();
+					injection.remove();
 				}
 			];
 
-			shell.start();
-			shell.stop();
+			injection.start();
+			injection.stop();
 
 			expect(setup).toHaveBeenCalledTimes(1);
-			expect(shell.removed).toBe(true);
-			expect(shell.status).toBe('idle');
+			expect(harness.removed).toEqual([injection]);
+			expect(injection.status).toBe('idle');
 		});
 
 		it('voids a deferred start when the teardown failed, staying failed', () => {
 			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
-			const shell = harness.spawn('d', kind, 'a');
+			const injection = harness.spawn('d', kind, 'a');
 			hooks.cleanups = [
-				() => shell.start(),
+				() => injection.start(),
 				() => {
 					throw new Error('cleanup boom');
 				}
 			];
 
-			shell.start();
-			shell.stop();
+			injection.start();
+			injection.stop();
 
-			expect(shell.status).toBe('failed');
-			expect(shell.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
+			expect(injection.status).toBe('failed');
+			expect(injection.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 		});
 
 		it('runs a subscriber-issued command immediately as a new outermost operation', () => {
@@ -331,77 +337,74 @@ describe('injection shell', () => {
 			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
-			const shell = harness.spawn('d', kind, 'a');
+			const injection = harness.spawn('d', kind, 'a');
 			hooks.cleanups = [
-				() => shell.stop(),
+				() => injection.stop(),
 				() => {
 					throw new Error('cleanup boom');
 				}
 			];
 
-			shell.start();
-			shell.stop();
+			injection.start();
+			injection.stop();
 
 			// The reentered stop() is a no-op; the in-flight teardown settles to failed on its own
-			expect(shell.status).toBe('failed');
-			expect(shell.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
+			expect(injection.status).toBe('failed');
+			expect(injection.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 		});
 
 		it('settles a mid-teardown remove() once the in-flight end completes', () => {
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
-			const shell = harness.spawn('d', kind, 'a');
-			hooks.cleanups = [() => shell.remove()];
+			const injection = harness.spawn('d', kind, 'a');
+			hooks.cleanups = [() => injection.remove()];
 
-			shell.start();
-			shell.stop();
+			injection.start();
+			injection.stop();
 
-			expect(shell.removed).toBe(true);
-			expect(harness.removedShells).toEqual([shell]);
-			expect(shell.status).toBe('idle');
+			expect(harness.removed).toEqual([injection]);
+			expect(injection.status).toBe('idle');
 		});
 
 		it('removes immediately mid-teardown and still settles the cleanup failure', () => {
 			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
-			const shell = harness.spawn('d', kind, 'a');
+			const injection = harness.spawn('d', kind, 'a');
 			hooks.cleanups = [
-				() => shell.remove(),
+				() => injection.remove(),
 				() => {
 					throw new Error('cleanup boom');
 				}
 			];
 
-			shell.start();
-			shell.stop();
+			injection.start();
+			injection.stop();
 
 			// remove() is terminal at once and frees the name; the in-flight end still reports
-			expect(shell.removed).toBe(true);
-			expect(harness.removedShells).toEqual([shell]);
-			expect(shell.status).toBe('failed');
-			expect(shell.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
+			expect(harness.removed).toEqual([injection]);
+			expect(injection.status).toBe('failed');
+			expect(injection.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 		});
 
 		it('unregisters even when remove() teardown fails, reporting failed', () => {
 			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
-			const shell = harness.spawn('d', kind, 'a');
+			const injection = harness.spawn('d', kind, 'a');
 			hooks.cleanups = [
 				() => {
 					throw new Error('unbind boom');
 				}
 			];
 
-			shell.start();
-			shell.remove();
+			injection.start();
+			injection.remove();
 
-			expect(shell.removed).toBe(true);
-			expect(harness.removedShells).toEqual([shell]);
-			expect(shell.status).toBe('failed');
-			expect(shell.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
-			expect(() => shell.start()).toThrow(
+			expect(harness.removed).toEqual([injection]);
+			expect(injection.status).toBe('failed');
+			expect(injection.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
+			expect(() => injection.start()).toThrow(
 				expect.objectContaining({ code: 'MAKOO_INJECTION_REMOVED' })
 			);
 		});
@@ -411,18 +414,18 @@ describe('injection shell', () => {
 		it('notifies subscribers once per change with merged final state', () => {
 			const harness = createHarness();
 			const { kind, state } = fakeKind();
-			const shell = harness.spawn('d', kind, 'a');
+			const injection = harness.spawn('d', kind, 'a');
 			const seen: string[] = [];
-			shell.subscribe(() => seen.push(shell.status));
+			injection.subscribe(() => seen.push(injection.status));
 
-			shell.start();
+			injection.start();
 			state.live = true;
-			markChanged(shell, harness.host);
+			markChanged(injection, harness.host);
 
 			expect(seen).toEqual(['waiting', 'mounted']);
 		});
 
-		it('notifies in registration order when several shells change in one operation', () => {
+		it('notifies in registration order when several injections change in one operation', () => {
 			const harness = createHarness();
 			const { kind } = fakeKind();
 			const a = harness.spawn('d', kind, 'a');
@@ -439,18 +442,41 @@ describe('injection shell', () => {
 			expect(order).toEqual(['a', 'b']);
 		});
 
+		it('notifies removed injections in registration order for their final notification', () => {
+			const harness = createHarness();
+			const { kind } = fakeKind();
+			const a = harness.spawn('d', kind, 'a');
+			const b = harness.spawn('d', kind, 'b');
+			const order: string[] = [];
+			a.subscribe(() => order.push('a'));
+			b.subscribe(() => order.push('b'));
+
+			harness.host.operation(() => {
+				a.start();
+				b.start();
+			});
+			order.length = 0;
+
+			harness.host.operation(() => {
+				a.remove();
+				b.stop();
+			});
+
+			expect(order).toEqual(['a', 'b']);
+		});
+
 		it('keeps notifying other subscribers when one throws and emits a diagnostic', () => {
 			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 			const harness = createHarness();
 			const { kind } = fakeKind();
-			const shell = harness.spawn('d', kind, 'a');
+			const injection = harness.spawn('d', kind, 'a');
 			const reached = vi.fn();
-			shell.subscribe(() => {
+			injection.subscribe(() => {
 				throw new Error('subscriber exploded');
 			});
-			shell.subscribe(reached);
+			injection.subscribe(reached);
 
-			shell.start();
+			injection.start();
 
 			expect(reached).toHaveBeenCalledTimes(1);
 			expect(harness.diagnostics).toEqual([
@@ -458,29 +484,29 @@ describe('injection shell', () => {
 			]);
 		});
 
-		it('delivers a final notification to a removed shell after it leaves the registry', () => {
+		it('delivers a final notification to a removed injection after it leaves the registry', () => {
 			const harness = createHarness();
 			const { kind } = fakeKind();
-			const shell = harness.spawn('d', kind, 'a');
-			shell.start();
+			const injection = harness.spawn('d', kind, 'a');
+			injection.start();
 			const seen: string[] = [];
-			shell.subscribe(() => seen.push(shell.status));
+			injection.subscribe(() => seen.push(injection.status));
 
-			shell.remove();
+			injection.remove();
 
-			expect(harness.removedShells).toEqual([shell]);
+			expect(harness.removed).toEqual([injection]);
 			expect(seen).toEqual(['idle']);
 		});
 
 		it('stops notifying after unsubscribe', () => {
 			const harness = createHarness();
 			const { kind } = fakeKind();
-			const shell = harness.spawn('d', kind, 'a');
+			const injection = harness.spawn('d', kind, 'a');
 			const fn = vi.fn();
-			const off = shell.subscribe(fn);
-			shell.start();
+			const off = injection.subscribe(fn);
+			injection.start();
 			off();
-			shell.stop();
+			injection.stop();
 			expect(fn).toHaveBeenCalledTimes(1);
 		});
 	});

@@ -1,13 +1,11 @@
 import type {
 	ChildCommand,
 	ChildInjection,
-	ComponentCommand,
 	ComponentInjection,
 	ComponentStatus,
 	ListenerInjection,
 	ListenerStatus,
-	MakooError,
-	StateView
+	MakooError
 } from '@makoojs/core';
 import {
 	computed,
@@ -30,11 +28,25 @@ export type VueComponentContext = {
 
 export const componentContextKey: InjectionKey<VueComponentContext> = Symbol('makoo-component');
 
+export function isChildInjection(
+	injection: ComponentInjection | ChildInjection
+): injection is ChildInjection {
+	return 'command' in injection;
+}
+
+export function injectionName(injection: ComponentInjection | ChildInjection): string {
+	return isChildInjection(injection) ? injection.command.name : injection.name;
+}
+
+type VueComponentControls =
+	| Pick<ComponentInjection, 'name' | 'remove' | 'start' | 'stop'>
+	| ChildCommand;
+
 /**
  * The current component's command, plus reactive status refs.
  * Inside a Child Injection the command is a {@link ChildCommand}: `stop` only, no `start`/`remove`.
  */
-export type VueMakooComponent = (ComponentCommand | ChildCommand) & {
+export type VueMakooComponent = VueComponentControls & {
 	/** The error that ended the last execution; not reactive. */
 	readonly lastError: MakooError | undefined;
 	/** The component status. */
@@ -88,41 +100,61 @@ export function useMakooComponent(): VueMakooComponent {
 	if (!getCurrentScope()) {
 		throw vueErrors.createThrowable('MAKOO_VUE_HOOK_OUTSIDE_SCOPE');
 	}
-	const { command, statusHandle } = context.injection;
-	const componentStatus = subscribeState(statusHandle, context.subscriptions);
-	const attached: [string, Readonly<Ref<ListenerStatus>>][] =
-		'attachedListener' in statusHandle
-			? statusHandle.attachedListenerNames.map((name) => [
-					name,
-					subscribeState(statusHandle.attachedListener(name), context.subscriptions)
-				])
-			: [];
+	const { injection } = context;
+	const isChild = isChildInjection(injection);
+	const componentName = injectionName(injection);
+	const componentStatus = isChild
+		? subscribeSnapshot(
+				() => injection.statusHandle.getSnapshot(),
+				(fn) => injection.statusHandle.subscribe(fn),
+				context.subscriptions
+			)
+		: subscribeSnapshot(
+				() => injection.status,
+				(fn) => injection.subscribe(fn),
+				context.subscriptions
+			);
+	const attached: [string, Readonly<Ref<ListenerStatus>>][] = isChild
+		? []
+		: Object.entries(injection.attachedListeners).flatMap(([name, view]) =>
+				view
+					? [
+							[
+								name,
+								subscribeSnapshot(
+									() => view.status,
+									(fn) => view.subscribe(fn),
+									context.subscriptions
+								)
+							]
+						]
+					: []
+			);
 	const listeners = new Map(attached);
 	const standaloneListeners = new Map<string, StandaloneSubscription>();
 	onScopeDispose(() => {
 		for (const entry of [...standaloneListeners.values()]) entry.release();
 	});
-	const controls: ComponentCommand | ChildCommand =
-		'remove' in command
-			? {
-					name: command.name,
-					start: command.start,
-					stop: command.stop,
-					remove: command.remove
-				}
-			: { name: command.name, stop: command.stop };
+	const controls: VueComponentControls = isChild
+		? { name: injection.command.name, stop: injection.command.stop }
+		: {
+				name: injection.name,
+				start: injection.start,
+				stop: injection.stop,
+				remove: injection.remove
+			};
 	return {
 		...controls,
 		status: componentStatus,
 		get lastError() {
-			return statusHandle.lastError;
+			return isChild ? injection.statusHandle.lastError : injection.lastError;
 		},
 		attachedListener(name) {
 			const listener = listeners.get(name);
 			if (!listener)
 				throw vueErrors.createThrowable('MAKOO_VUE_LISTENER_NOT_FOUND', {
 					name,
-					injection: command.name
+					injection: componentName
 				});
 			return listener;
 		},
@@ -186,15 +218,16 @@ function subscribeStandalone(
 	return statusRef;
 }
 
-/** Tracks a StateView in a readonly ref; the subscription ends with the current scope. */
-function subscribeState<T>(
-	view: StateView<T>,
+/** Tracks a snapshot and its subscription in a readonly ref until the current scope ends. */
+function subscribeSnapshot<T>(
+	getSnapshot: () => T,
+	subscribe: (fn: () => void) => () => void,
 	subscriptions: Set<() => void>
 ): Readonly<Ref<Readonly<T>>> {
-	const snapshotRef = shallowRef(view.getSnapshot());
+	const snapshotRef = shallowRef(getSnapshot());
 	let released = false;
-	const unsubscribe = view.subscribe(() => {
-		if (!released) snapshotRef.value = view.getSnapshot();
+	const unsubscribe = subscribe(() => {
+		if (!released) snapshotRef.value = getSnapshot();
 	});
 	const release = () => {
 		if (released) return;

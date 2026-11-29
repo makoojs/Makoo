@@ -8,7 +8,6 @@ export type {
 	ComponentEachInjection,
 	ComponentEachStatus,
 	ComponentEachStatusHandle,
-	ComponentInjection,
 	ComponentStatus,
 	ComponentStatusHandle,
 	MakooComponentDeclaration,
@@ -23,6 +22,7 @@ export {
 	type MakooErrorTable
 } from './error/defineMakooErrors';
 export { type ErrorCategory, isMakooError, MakooError } from './error/MakooError';
+export type { ComponentInjection, ListenerView } from './injections/inject';
 export type { ListenerInjection } from './injections/listen';
 export { createMakoo } from './instance/createMakoo';
 export type {

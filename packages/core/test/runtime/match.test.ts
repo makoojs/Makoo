@@ -7,9 +7,12 @@ import {
 	match
 } from '../../src/runtime/match';
 import { createDomObserver } from '../../src/runtime/observer';
-import { createScope, type Scope } from '../../src/runtime/scope';
+import { createScope, type Scope, type ScopeOptions } from '../../src/runtime/scope';
 
 const live: Scope[] = [];
+
+const createRootScope = (options: Omit<ScopeOptions, 'setup'> = {}) =>
+	createScope({ ...options, setup: () => {} });
 
 function createTestBed() {
 	const operation = <T>(run: () => T): T => run();
@@ -21,7 +24,7 @@ function createTestBed() {
 		isLocked: (el) => locks.has(el),
 		lock: (el) => locks.add(el)
 	};
-	const scope = createScope();
+	const scope = createRootScope();
 	live.push(scope);
 	return { scope, context, locks };
 }

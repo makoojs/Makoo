@@ -1,70 +1,87 @@
+import type { MountAdapter } from '../adapter/types';
 import { coreErrors } from '../error/coreErrors';
 import type { MakooError } from '../error/MakooError';
+import type { ListenerInjection } from '../injections/listen';
 import type { DOMObserver } from './observer';
 import { createScope, type Scope, type ScopeOutcome } from './scope';
 
-/** Facts a kind exposes to the shell for status derivation (and, later, public reads). */
+/** Fields every injection object shares; a kind's `extend` adds the rest. */
+export type BaseInjection = {
+	readonly kind: string;
+	readonly name: string;
+	readonly status: InjectionStatus;
+	readonly lastError: MakooError | undefined;
+	start(): void;
+	stop(): void;
+	remove(): void;
+	subscribe(fn: () => void): () => void;
+};
+
+/** Facts a kind exposes for status derivation (and, later, public reads). */
 export type InjectionExpose = {
 	// Status facts
 	live?(): boolean;
+	deliver?(): void;
 
 	// Public reads
-	attachedListeners?(): Readonly<Record<string, unknown>>;
 	children?(): readonly unknown[];
+};
+
+/** The instance-level machinery the injection delegates to (built per Core Instance). */
+export type InjectionHost = {
+	// Operations and flush bookkeeping (provided by `createOperationContext`)
+	/** Queues a function for flush time — it runs inside its own operation (deferred starts). */
+	defer(fn: () => void): void;
+	/** Marks an injection as possibly changed; recomputed once at flush via its registered delivery function. */
+	dirty(injection: BaseInjection): void;
+	operation<T>(run: () => T): T;
+	/** Queues a removed injection for registry removal at flush (`injection-removed`). */
+	removed(injection: BaseInjection): void;
+	/** Registers an injection and its deliver function; flush notifies in registration order. */
+	track(injection: BaseInjection, deliver: () => void): void;
+
+	// Instance services
+	/** Throws `MAKOO_INSTANCE_DISPOSED` when the instance is closed; guards every launch (start and deferred start). */
+	assertOpen(): void;
+	adapter(name: string): MountAdapter;
+	diagnostic(error: MakooError, name?: string, child?: string): void;
+	listener(name: string): ListenerInjection;
+	getLocks(key: string | readonly string[]): LockView;
+	readonly observer: DOMObserver;
 };
 
 /**
  * What a new injection type provides: its name, the active word used while running, and
- * a setup that registers lifecycle work on the given scope. The shell owns commands,
+ * a setup that registers lifecycle work on the given scope. The injection owns commands,
  * status derivation and notifications — kinds never write status themselves.
  */
-export type InjectionKind<D = unknown> = {
+export type InjectionKind<Declaration, Injection extends BaseInjection, Resolved = Declaration> = {
 	// Identity
 	readonly active: 'mounted' | 'bound' | 'collecting';
 	readonly kind: string;
 
 	// Lifecycle
-	prepare(declaration: D, context: PrepareContext): D;
-	setup(scope: Scope, declaration: D, context: SetupContext): void;
+	resolve(declaration: Declaration, getAdapter: (name: string) => MountAdapter): Resolved;
+	/** Adds kind-specific fields to the shared public injection. */
+	extend(resolved: Resolved): Omit<Injection, keyof BaseInjection>;
+	setup(scope: Scope, resolved: Resolved, context: SetupContext, injection: Injection): void;
 };
 
 export type InjectionStatus = 'bound' | 'collecting' | 'failed' | 'idle' | 'mounted' | 'waiting';
-
-export type InternalShell = {
-	// Identity
-	readonly kind: string;
-	readonly name: string;
-
-	// Commands
-	remove(): void;
-	start(): void;
-	stop(): void;
-
-	// State
-	readonly lastError: MakooError | undefined;
-	readonly removed: boolean;
-	readonly status: InjectionStatus;
-
-	// Notifications
-	subscribe(fn: () => void): () => void;
-
-	// Flush (called by the operation context)
-	/** Emits a merged notification if the snapshot changed since the last delivery. */
-	deliver(): void;
-	/** Executes a deferred `start()` during flush; the deferred start may have been cancelled. */
-	flushStart(): void;
-};
 
 export type LockView = {
 	isLocked(element: Element): boolean;
 	lock(element: Element): void;
 };
 
-export type PrepareContext = {
-	adapter(name: string): unknown;
+export type OperationContext = Pick<
+	InjectionHost,
+	'defer' | 'dirty' | 'operation' | 'removed' | 'track'
+> & {
+	isRemoved(injection: BaseInjection): boolean;
 };
 
-/** The per-kind view over instance machinery, bound to one injection at setup time. */
+/** Instance machinery provided to setup, bound to one injection. */
 export type SetupContext = {
 	// Reporting
 	changed(): void;
@@ -74,47 +91,74 @@ export type SetupContext = {
 	// Residue locks
 	isLocked(element: Element): boolean;
 	lock(element: Element): void;
+	getLocks(subKey: string): LockView;
 
 	// Instance machinery
+	adapter(name: string): MountAdapter;
+	listener(name: string): ListenerInjection;
 	readonly observer: DOMObserver;
 	operation<T>(run: () => T): T;
 };
 
-/** The instance-level machinery the shell delegates to (built per Core Instance). */
-export type ShellHost = {
-	// Operations and flush bookkeeping (provided by `createOperationContext`)
-	/** Queues a function for flush time — it runs inside its own operation (deferred starts). */
-	defer(fn: () => void): void;
-	/** Marks a shell as possibly changed; recomputed once at flush via `deliver()`. */
-	dirty(shell: InternalShell): void;
-	operation<T>(run: () => T): T;
-	/** Queues a removed shell for registry removal at flush (`injection-removed`). */
-	removed(shell: InternalShell): void;
-
-	// Instance services
-	/** Throws `MAKOO_INSTANCE_DISPOSED` when the instance is closed; guards every launch (start and deferred start). */
-	assertOpen(): void;
-	diagnostic(error: MakooError, name?: string, child?: string): void;
-	locks(key: string | readonly string[]): LockView;
-	readonly observer: DOMObserver;
+type StateSnapshot = {
+	readonly status: InjectionStatus;
+	readonly lastError: MakooError | undefined;
 };
 
-export function createInjectionShell<D>(
-	declaration: D,
-	injectionkind: InjectionKind<D>,
+export type StateNotifier = {
+	subscribe(fn: () => void): () => void;
+	/** Notifies subscribers if the snapshot changed since the last delivery. */
+	deliver(diagnostic: (error: MakooError) => void): void;
+};
+
+export function createStateNotifier(
+	owner: string,
+	getSnapshot: () => StateSnapshot
+): StateNotifier {
+	const subscribers = new Set<() => void>();
+	let lastDelivered: StateSnapshot = { status: 'idle', lastError: undefined };
+
+	return {
+		subscribe(fn) {
+			subscribers.add(fn);
+			return () => subscribers.delete(fn);
+		},
+		deliver(diagnostic) {
+			const snapshot = getSnapshot();
+			if (
+				lastDelivered.status === snapshot.status &&
+				lastDelivered.lastError === snapshot.lastError
+			)
+				return;
+			lastDelivered = snapshot;
+			for (const fn of [...subscribers]) {
+				try {
+					fn();
+				} catch (cause) {
+					const error = coreErrors.create(
+						'MAKOO_STATE_SUBSCRIBER_FAILED',
+						{ owner },
+						{ cause }
+					);
+					console.error(error);
+					diagnostic(error);
+				}
+			}
+		}
+	};
+}
+
+export function createInjection<Injection extends BaseInjection, Resolved>(
+	resolved: Resolved,
+	injectionkind: InjectionKind<unknown, Injection, Resolved>,
 	name: string,
-	host: ShellHost
-): InternalShell {
+	host: InjectionHost
+): Injection {
 	let hasDeferredStart = false;
 	const kindFacts: InjectionExpose = {};
-	let lastDelivered: { status: InjectionStatus; lastError: MakooError | undefined } = {
-		status: 'idle',
-		lastError: undefined
-	};
 	let lastError: MakooError | undefined;
 	let removed = false;
 	let rootScope: Scope | undefined;
-	const subscribers = new Set<() => void>();
 
 	const hasScopeErrors = (outcome: ScopeOutcome | undefined) =>
 		outcome !== undefined && (outcome.error !== undefined || outcome.cleanupErrors.length > 0);
@@ -129,6 +173,10 @@ export function createInjectionShell<D>(
 		}
 		return hasScopeErrors(rootScope?.outcome) ? 'failed' : 'idle';
 	};
+	const notifier = createStateNotifier(`"${name}"`, () => ({
+		status: deriveStatus(),
+		lastError
+	}));
 
 	const launch = () => {
 		// this round clear the lastError
@@ -138,7 +186,7 @@ export function createInjectionShell<D>(
 			setup: (s) => {
 				// Assign the root scope before running setup so stop()/remove() called inside setup can reach it
 				rootScope = s;
-				injectionkind.setup(s, declaration, setupCxt);
+				injectionkind.setup(s, resolved, context, injection);
 			},
 			ended: (outcome) => {
 				if (hasScopeErrors(outcome)) {
@@ -156,45 +204,35 @@ export function createInjectionShell<D>(
 						: (outcome.error as MakooError);
 					console.error(lastError);
 				}
-				// The notification shell status has changed; awaiting re-derivation of the status later.
-				host.dirty(shell);
+				// The injection status has changed; awaiting re-derivation later.
+				host.dirty(injection);
 			},
 			// Setup stopped itself and then threw: the outcome stays "stopped", the error only goes to console (diagnostic is left to ticket 09)
 			uncaughtSetupError: (cause) => console.error(cause)
 		});
-		host.dirty(shell);
+		host.dirty(injection);
 	};
-	// get self lock view
-	const residueLocks = host.locks(name);
-
-	const setupCxt: SetupContext = {
-		changed: () => host.dirty(shell),
-		diagnostic: (error, child) => host.diagnostic(error, name, child),
-		expose: (patch) => Object.assign(kindFacts, patch),
-
-		isLocked: residueLocks.isLocked,
-		lock: residueLocks.lock,
-
-		observer: host.observer,
-		operation: host.operation
+	const deliver = () => {
+		notifier.deliver((error) => host.diagnostic(error, name));
+		kindFacts.deliver?.();
 	};
-
-	const shell: InternalShell = {
+	const flushStart = () => {
+		if (!hasDeferredStart) return;
+		hasDeferredStart = false;
+		// A deferred start is dropped when the run ended with errors: status stays failed until start() is called again
+		if (removed || (rootScope && !rootScope.isEnded) || hasScopeErrors(rootScope?.outcome))
+			return;
+		host.assertOpen();
+		launch();
+	};
+	const base: BaseInjection = {
 		kind: injectionkind.kind,
 		name,
-
-		remove() {
-			host.operation(() => {
-				if (removed) return;
-				removed = true;
-				hasDeferredStart = false;
-				// Settled: consume it like stop(). Live: end it now. Mid-teardown: stop() is a
-				// no-op and the in-flight end settles the outcome; removal never waits for it.
-				if (rootScope?.outcome !== undefined) rootScope = undefined;
-				else rootScope?.stop();
-				// Add to the pending cancellation queue
-				host.removed(shell);
-			});
+		get status() {
+			return deriveStatus();
+		},
+		get lastError() {
+			return lastError;
 		},
 		start() {
 			// A disposed instance answers DISPOSED even for the injections it just removed.
@@ -204,7 +242,7 @@ export function createInjectionShell<D>(
 				// This injection is mid setup/teardown: only set the flag, the start runs at flush time
 				if (!hasDeferredStart) {
 					hasDeferredStart = true;
-					host.defer(() => shell.flushStart());
+					host.defer(flushStart);
 				}
 				return;
 			}
@@ -220,7 +258,7 @@ export function createInjectionShell<D>(
 				if (rootScope?.outcome !== undefined) {
 					// Consume the settled outcome: failed → idle, lastError is kept.
 					rootScope = undefined;
-					host.dirty(shell);
+					host.dirty(injection);
 					return;
 				}
 				// Mid-teardown (isEnded without outcome): a no-op — the in-flight end
@@ -228,58 +266,40 @@ export function createInjectionShell<D>(
 				rootScope?.stop();
 			});
 		},
-
-		get lastError() {
-			return lastError;
+		remove() {
+			host.operation(() => {
+				if (removed) return;
+				removed = true;
+				hasDeferredStart = false;
+				// Settled: consume it like stop(). Live: end it now. Mid-teardown: stop() is a
+				// no-op and the in-flight end settles the outcome; removal never waits for it.
+				if (rootScope?.outcome !== undefined) rootScope = undefined;
+				else rootScope?.stop();
+				host.removed(injection);
+			});
 		},
-		get removed() {
-			return removed;
-		},
-		get status() {
-			return deriveStatus();
-		},
-
-		subscribe(fn) {
-			subscribers.add(fn);
-			return () => {
-				subscribers.delete(fn);
-			};
-		},
-
-		deliver() {
-			const snapshot = { status: deriveStatus(), lastError };
-			if (
-				lastDelivered.status === snapshot.status &&
-				lastDelivered.lastError === snapshot.lastError
-			)
-				return;
-			lastDelivered = snapshot;
-			// Notification to all subscribers
-			for (const fn of [...subscribers]) {
-				try {
-					fn();
-				} catch (cause) {
-					const error = coreErrors.create(
-						'MAKOO_STATE_SUBSCRIBER_FAILED',
-						{ owner: `"${name}"` },
-						{ cause }
-					);
-					console.error(error);
-					host.diagnostic(error, name);
-				}
-			}
-		},
-		flushStart() {
-			if (!hasDeferredStart) return;
-			hasDeferredStart = false;
-			// A deferred start is dropped when the run ended with errors: status stays failed until start() is called again
-			if (removed || (rootScope && !rootScope.isEnded) || hasScopeErrors(rootScope?.outcome))
-				return;
-			host.assertOpen();
-			launch();
-		}
+		subscribe: notifier.subscribe
 	};
-	return shell;
+	const injection = Object.freeze(
+		Object.assign(base, injectionkind.extend(resolved))
+	) as Injection;
+	host.track(injection, deliver);
+	const residueLocks = host.getLocks(name);
+	const context: SetupContext = {
+		changed: () => host.dirty(injection),
+		diagnostic: (error, child) => host.diagnostic(error, name, child),
+		expose: (patch) => Object.assign(kindFacts, patch),
+
+		isLocked: residueLocks.isLocked,
+		lock: residueLocks.lock,
+		getLocks: (subKey) => host.getLocks([name, subKey]),
+
+		adapter: host.adapter,
+		listener: host.listener,
+		observer: host.observer,
+		operation: host.operation
+	};
+	return injection;
 }
 
 /**
@@ -287,25 +307,25 @@ export function createInjectionShell<D>(
  * `operation`, and only the outermost one flushes — deferred starts first, then
  * removals, then merged notifications in registration order.
  */
-export function createOperationContext(registry: {
-	values(): Iterable<InternalShell>;
-	delete(shell: InternalShell): void;
-}): Pick<ShellHost, 'defer' | 'dirty' | 'operation' | 'removed'> {
-	// Three pending queues: filled during operations, drained when the outermost operation ends, in order ① starts → ② removals → ③ notifications
+export function createOperationContext(
+	onRemoved: (injection: BaseInjection) => void
+): OperationContext {
+	// Three pending queues are drained at the outermost operation: starts, removals, then notifications.
 	const deferredTasks: (() => void)[] = [];
-	const dirtyShells = new Set<InternalShell>();
+	const dirtyInjections = new Set<BaseInjection>();
 	let isFlushing = false;
 	let operationDepth = 0;
-	const removedShells = new Set<InternalShell>();
+	const removedInjections = new Set<BaseInjection>();
+	const tracked = new Map<BaseInjection, () => void>();
 
 	const context = {
 		defer(fn: () => void) {
-			// Pending work: run one by one in flush phase ①, each inside its own operation
+			// Pending work runs one by one in flush phase ①, each inside its own operation.
 			deferredTasks.push(fn);
 		},
-		dirty(shell: InternalShell) {
-			// This shell may have changed: re-derived and notified in flush phase ③; flushes right away when already at depth 0
-			dirtyShells.add(shell);
+		dirty(injection: BaseInjection) {
+			// This injection may have changed: re-derive and notify in phase ③, in registration order.
+			dirtyInjections.add(injection);
 			flush();
 		},
 		operation<T>(run: () => T): T {
@@ -317,9 +337,16 @@ export function createOperationContext(registry: {
 				flush();
 			}
 		},
-		removed(shell: InternalShell) {
-			// This shell was removed: deleted from the registry in flush phase ②, emitting injection-removed
-			removedShells.add(shell);
+		removed(injection: BaseInjection) {
+			// This injection was removed: unregister it in flush phase ② and emit injection-removed.
+			removedInjections.add(injection);
+		},
+		track(injection: BaseInjection, deliver: () => void) {
+			// Retain registration order for notification delivery.
+			tracked.set(injection, deliver);
+		},
+		isRemoved(injection: BaseInjection) {
+			return removedInjections.has(injection);
 		}
 	};
 
@@ -327,19 +354,23 @@ export function createOperationContext(registry: {
 		if (operationDepth > 0 || isFlushing) return;
 		isFlushing = true;
 		try {
-			// Flush runs at depth 0: commands issued from subscriber callbacks are new outermost operations (isFlushing blocks nested flushes)
-			while (deferredTasks.length || removedShells.size || dirtyShells.size) {
+			// Flush runs at depth 0: subscriber commands are new outermost operations; isFlushing blocks nested flushes.
+			while (deferredTasks.length || removedInjections.size || dirtyInjections.size) {
+				// Flush phase ①: deferred starts run inside their own operations.
 				while (deferredTasks.length) context.operation(deferredTasks.shift() as () => void);
-				for (const shell of removedShells) {
-					removedShells.delete(shell);
-					registry.delete(shell);
+				// Flush phase ②: notify the instance of removals; they stay tracked until notified below.
+				const unregistered: BaseInjection[] = [];
+				for (const injection of removedInjections) {
+					removedInjections.delete(injection);
+					unregistered.push(injection);
+					onRemoved(injection);
 				}
-				for (const shell of registry.values()) {
-					if (dirtyShells.delete(shell)) shell.deliver();
+				// Flush phase ③: notify in registration order, including injections removed this round.
+				for (const [injection, deliver] of tracked) {
+					if (dirtyInjections.delete(injection)) deliver();
 				}
-				// Removed shells are no longer in the registry but still deliver a final notification to their subscribers
-				for (const shell of dirtyShells) shell.deliver();
-				dirtyShells.clear();
+				for (const injection of unregistered) tracked.delete(injection);
+				dirtyInjections.clear();
 			}
 		} finally {
 			isFlushing = false;

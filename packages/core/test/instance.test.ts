@@ -34,7 +34,9 @@ describe('core instance', () => {
 				listen({ name: 'click', listenAt: '#play', type: 'click', callback: vi.fn() })
 			]);
 
-			expect(core.injection('panel').statusHandle.getSnapshot()).toBe('mounted');
+			const panel = core.injection('panel');
+			if (panel.kind !== 'component') throw new Error('Expected component');
+			expect(panel.status).toBe('mounted');
 			const click = core.listener('click');
 			expect(click.kind).toBe('listener');
 			expect(click.name).toBe('click');

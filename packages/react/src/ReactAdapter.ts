@@ -1,7 +1,7 @@
 import { coreErrors, type MountAdapter } from '@makoojs/core';
 import { type ComponentType, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MakooComponentContext } from './hooks';
+import { injectionName, MakooComponentContext } from './hooks';
 
 /** Any React component; its props come from the declaration's `props`. */
 // biome-ignore lint/suspicious/noExplicitAny: accepts components with any props shape
@@ -45,7 +45,7 @@ export function createReactAdapter(): ReactMountAdapter {
 				} catch (unmountCause) {
 					throw coreErrors.createRecorded(
 						'MAKOO_MOUNT_CLEANUP_FAILED',
-						{ name: injection.command.name },
+						{ name: injectionName(injection) },
 						{ cause, errors: [unmountCause] }
 					);
 				}

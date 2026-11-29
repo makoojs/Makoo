@@ -1,26 +1,19 @@
 import { createAdapterRegistry } from '../adapter/registry';
 import type { MountAdapter } from '../adapter/types';
-import { createComponent } from '../component/component';
 import { createComponentEach } from '../component/componentEach';
-import { checkListeners } from '../component/declaration';
-import type {
-	ComponentEachInjection,
-	ComponentInjection,
-	MakooComponentDeclaration,
-	MakooComponentEachDeclaration
-} from '../component/types';
+import type { ComponentEachInjection, MakooComponentEachDeclaration } from '../component/types';
 import { createDOMObserver } from '../dom/observer';
 import { coreErrors } from '../error/coreErrors';
 import type { MakooError } from '../error/MakooError';
+import type { ComponentInjection } from '../injections/inject';
 import { kinds } from '../injections/kinds';
-import { createListenerInjection, type ListenerInjection } from '../injections/listen';
+import type { ListenerInjection } from '../injections/listen';
 import {
-	createInjectionShell,
+	type BaseInjection,
+	createInjection,
 	createOperationContext,
-	type InjectionKind,
-	type InternalShell,
-	type PrepareContext,
-	type ShellHost
+	type InjectionHost,
+	type InjectionKind
 } from '../runtime/injection';
 import { createDomObserver } from '../runtime/observer';
 import { createResidueLocks } from './residue';
@@ -31,27 +24,25 @@ import type {
 	ObservationNotice
 } from './types';
 
-type LegacyInjection = ComponentInjection | ComponentEachInjection;
+type LegacyInjection = ComponentEachInjection;
+
+type ShellInjection = ComponentInjection | ListenerInjection;
 
 type RegistryEntry =
 	| { readonly pipeline: 'legacy'; readonly injection: LegacyInjection }
-	| {
-			readonly pipeline: 'shell';
-			readonly shell: InternalShell;
-			readonly view: ListenerInjection;
-	  };
+	| { readonly pipeline: 'shell'; readonly injection: ShellInjection };
 
-type ResolvedDeclaration =
+type RoutedDeclaration =
 	| {
 			readonly pipeline: 'legacy';
-			readonly config: MakooComponentDeclaration | MakooComponentEachDeclaration;
+			readonly config: MakooComponentEachDeclaration;
 			readonly adapter: MountAdapter;
 			readonly name: string;
 	  }
 	| {
 			readonly pipeline: 'shell';
-			readonly kind: InjectionKind;
-			readonly declaration: unknown;
+			readonly kind: InjectionKind<unknown, BaseInjection>;
+			readonly resolved: unknown;
 			readonly name: string;
 	  };
 
@@ -81,24 +72,22 @@ export function createMakoo(): MakooRuntime {
 		if (disposed) throw coreErrors.createThrowable('MAKOO_INSTANCE_DISPOSED');
 	};
 
-	const operations = createOperationContext({
-		values() {
-			const shells: InternalShell[] = [];
-			for (const entry of injections.values())
-				if (entry.pipeline === 'shell') shells.push(entry.shell);
-			return shells;
-		},
-		delete(shell) {
-			// Unregister only this shell — a later same-name replacement must stay; the
-			// removal notice still fires since the removed shell did leave the registry.
-			const entry = injections.get(shell.name);
-			if (entry?.pipeline === 'shell' && entry.shell === shell) injections.delete(shell.name);
-			emit({ type: 'injection-removed', name: shell.name });
-		}
+	const operations = createOperationContext((injection) => {
+		// Unregister only this injection — a later same-name replacement must stay; the
+		// removal notice still fires since the removed injection did leave the registry.
+		const entry = injections.get(injection.name);
+		if (entry?.pipeline === 'shell' && entry.injection === injection)
+			injections.delete(injection.name);
+		emit({ type: 'injection-removed', name: injection.name });
 	});
 
-	const host: ShellHost = {
-		...operations,
+	const host: InjectionHost = {
+		defer: operations.defer,
+		dirty: operations.dirty,
+		operation: operations.operation,
+		removed: operations.removed,
+		track: operations.track,
+		adapter: (name) => adapters.get(name),
 		assertOpen,
 		diagnostic: (error, name, child) =>
 			emit({
@@ -107,12 +96,9 @@ export function createMakoo(): MakooRuntime {
 				...(child !== undefined ? { child } : {}),
 				error
 			}),
-		locks: createResidueLocks(),
+		listener: (name) => getListenerInjection(name),
+		getLocks: createResidueLocks(),
 		observer: createDomObserver((run) => operations.operation(run))
-	};
-
-	const prepareContext: PrepareContext = {
-		adapter: (name) => adapters.get(name)
 	};
 
 	return {
@@ -148,13 +134,14 @@ export function createMakoo(): MakooRuntime {
 				reason: 'Expected a non-empty array of declarations'
 			});
 		}
-		const resolvedDecls = declarations.map(resolveDeclaration);
-		// A removed shell's name is free even before the flush unregisters it — its
+		const routedDecls = declarations.map(routeDeclaration);
+		// A removed injection's name is free even before the flush unregisters it — its
 		// replacement may already be applied inside the same outermost operation.
 		const injectionNames = new Set<string>();
 		for (const [key, entry] of injections)
-			if (entry.pipeline !== 'shell' || !entry.shell.removed) injectionNames.add(key);
-		for (const declEntry of resolvedDecls) {
+			if (entry.pipeline !== 'shell' || !operations.isRemoved(entry.injection))
+				injectionNames.add(key);
+		for (const declEntry of routedDecls) {
 			if (injectionNames.has(declEntry.name)) {
 				throw coreErrors.createThrowable('MAKOO_INJECTION_NAME_CONFLICT', {
 					name: declEntry.name
@@ -162,24 +149,16 @@ export function createMakoo(): MakooRuntime {
 			}
 			injectionNames.add(declEntry.name);
 		}
-		for (const entry of resolvedDecls.map(registerDeclaration)) entry.start();
+		for (const entry of routedDecls.map(registerDeclaration)) entry.start();
 	}
 
-	function resolveDeclaration(input: MakooInjectionDeclaration): ResolvedDeclaration {
+	function routeDeclaration(input: MakooInjectionDeclaration): RoutedDeclaration {
 		const injectionKind = kinds[input.kind];
 		if (injectionKind) {
-			const declaration = injectionKind.prepare(input, prepareContext);
-			return { pipeline: 'shell', kind: injectionKind, declaration, name: input.name };
+			const resolved = injectionKind.resolve(input, (name) => adapters.get(name));
+			return { pipeline: 'shell', kind: injectionKind, resolved, name: input.name };
 		}
 		switch (input.kind) {
-			case 'component':
-				checkListeners(input);
-				return {
-					pipeline: 'legacy',
-					config: input,
-					adapter: adapters.get(input.adapter),
-					name: input.name
-				};
 			case 'component-each':
 				return {
 					pipeline: 'legacy',
@@ -193,26 +172,29 @@ export function createMakoo(): MakooRuntime {
 		});
 	}
 
-	function registerDeclaration(resolvedDecl: ResolvedDeclaration): { start(): void } {
-		if (resolvedDecl.pipeline === 'shell') {
-			const shell = createInjectionShell(
-				resolvedDecl.declaration,
-				resolvedDecl.kind,
-				resolvedDecl.name,
+	function registerDeclaration(routedDecl: RoutedDeclaration): { start(): void } {
+		if (routedDecl.pipeline === 'shell') {
+			const injection = createInjection(
+				routedDecl.resolved,
+				routedDecl.kind,
+				routedDecl.name,
 				host
-			);
-			const view = createListenerInjection(shell);
-			injections.set(resolvedDecl.name, { pipeline: 'shell', shell, view });
+			) as ShellInjection;
+			injections.set(routedDecl.name, { pipeline: 'shell', injection });
 			return {
 				start() {
 					// An earlier start in this batch may have removed or replaced this registration.
-					const entry = injections.get(resolvedDecl.name);
-					if (entry?.pipeline === 'shell' && entry.shell === shell && !shell.removed)
-						shell.start();
+					const entry = injections.get(routedDecl.name);
+					if (
+						entry?.pipeline === 'shell' &&
+						entry.injection === injection &&
+						!operations.isRemoved(injection)
+					)
+						injection.start();
 				}
 			};
 		}
-		const injection = registerLegacyInjection(resolvedDecl);
+		const injection = registerLegacyInjection(routedDecl);
 		return {
 			start() {
 				const entry = injections.get(injection.command.name);
@@ -223,34 +205,23 @@ export function createMakoo(): MakooRuntime {
 	}
 
 	function registerLegacyInjection(
-		resolvedDecl: Extract<ResolvedDeclaration, { pipeline: 'legacy' }>
+		routedDecl: Extract<RoutedDeclaration, { pipeline: 'legacy' }>
 	): LegacyInjection {
 		const onDiagnostic = (name: string, error: MakooError) => {
 			emit({ type: 'diagnostic', name, error });
 		};
 		const onRemoved = () => unregisterInjection(injection);
 		const listener = (name: string) => getListenerInjection(name);
-		const injection: LegacyInjection =
-			resolvedDecl.config.kind === 'component-each'
-				? createComponentEach(
-						resolvedDecl.config,
-						resolvedDecl.adapter,
-						dom,
-						onRemoved,
-						() => disposed,
-						listener,
-						onDiagnostic
-					)
-				: createComponent(
-						resolvedDecl.config,
-						resolvedDecl.adapter,
-						dom,
-						onRemoved,
-						() => disposed,
-						listener,
-						onDiagnostic
-					);
-		injections.set(resolvedDecl.name, { pipeline: 'legacy', injection });
+		const injection: LegacyInjection = createComponentEach(
+			routedDecl.config,
+			routedDecl.adapter,
+			dom,
+			onRemoved,
+			() => disposed,
+			listener,
+			onDiagnostic
+		);
+		injections.set(routedDecl.name, { pipeline: 'legacy', injection });
 		return injection;
 	}
 
@@ -263,20 +234,20 @@ export function createMakoo(): MakooRuntime {
 		emit({ type: 'injection-removed', name });
 	}
 
-	function getComponentInjection(name: string): LegacyInjection {
+	function getComponentInjection(name: string): ComponentInjection | ComponentEachInjection {
 		const entry = injections.get(name);
-		if (entry?.pipeline !== 'legacy') {
-			throw coreErrors.createThrowable('MAKOO_INJECTION_NOT_FOUND', { name });
-		}
-		return entry.injection;
+		if (entry?.pipeline === 'shell' && entry.injection.kind === 'component')
+			return entry.injection;
+		if (entry?.pipeline === 'legacy') return entry.injection;
+		throw coreErrors.createThrowable('MAKOO_INJECTION_NOT_FOUND', { name });
 	}
 
 	function getListenerInjection(name: string): ListenerInjection {
 		const entry = injections.get(name);
-		if (entry?.pipeline !== 'shell' || entry.shell.kind !== 'listener') {
+		if (entry?.pipeline !== 'shell' || entry.injection.kind !== 'listener') {
 			throw coreErrors.createThrowable('MAKOO_INJECTION_NOT_FOUND', { name });
 		}
-		return entry.view;
+		return entry.injection;
 	}
 
 	function disposeInstance(): Promise<void> {
@@ -296,9 +267,9 @@ export function createMakoo(): MakooRuntime {
 				try {
 					if (entry.pipeline === 'shell') {
 						// lastError survives a consumed failure; only a fresh one is this removal's
-						const before = entry.shell.lastError;
-						entry.shell.remove();
-						const after = entry.shell.lastError;
+						const before = entry.injection.lastError;
+						entry.injection.remove();
+						const after = entry.injection.lastError;
 						if (after !== before && after?.code === 'MAKOO_INJECTION_CLEANUP_FAILED')
 							cleanupErrors.push(after);
 					} else {

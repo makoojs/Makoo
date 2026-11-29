@@ -1,8 +1,6 @@
 import {
-	type ComponentCommand,
-	type ComponentStatusHandle,
+	type ComponentInjection,
 	createMakoo,
-	type InjectionCommand,
 	inject,
 	type ListenerInjection,
 	type ListenerStatus,
@@ -32,17 +30,13 @@ async function flush(): Promise<void> {
 }
 
 describe('Vue components mounted by core', () => {
-	const controls: Array<InjectionCommand | ListenerInjection> = [];
+	const controls: Array<ComponentInjection | ListenerInjection> = [];
 	let core: MakooRuntime;
 
-	function panelCommand(): ComponentCommand {
-		return core.injection('panel').command;
-	}
-
-	function panelStatus(): ComponentStatusHandle {
-		const status = core.injection('panel').statusHandle;
-		if (!('attachedListener' in status)) throw new Error('Expected a component');
-		return status;
+	function panelInjection(): ComponentInjection {
+		const injection = core.injection('panel');
+		if (injection.kind !== 'component') throw new Error('Expected a component');
+		return injection;
 	}
 
 	beforeEach(() => {
@@ -89,11 +83,11 @@ describe('Vue components mounted by core', () => {
 				props: { title: 'Count', store }
 			})
 		]);
-		controls.push(core.injection('panel').command);
+		controls.push(panelInjection());
 
 		const container = element('#host').firstElementChild;
 		expect(container?.textContent).toBe('Count:1');
-		expect(received?.stop).toBe(core.injection('panel').command.stop);
+		expect(received?.stop).toBe(panelInjection().stop);
 		expect(received?.status.value).toBe('mounted');
 		expect(Object.isFrozen(store)).toBe(false);
 
@@ -126,7 +120,7 @@ describe('Vue components mounted by core', () => {
 				]
 			})
 		]);
-		controls.push(core.injection('panel').command);
+		controls.push(panelInjection());
 		await nextTick();
 		const text = () => element('#host').textContent;
 		expect(text()).toBe('mounted/waiting');
@@ -170,7 +164,7 @@ describe('Vue components mounted by core', () => {
 				)
 			})
 		]);
-		controls.push(core.injection('panel').command, core.listener('external'));
+		controls.push(panelInjection(), core.listener('external'));
 		await nextTick();
 		expect(element('#host').textContent).toBe('waiting/waiting');
 		addButton('mute');
@@ -204,34 +198,35 @@ describe('Vue components mounted by core', () => {
 				injectAt: '#host',
 				adapter: 'vue',
 				component: Panel,
+				reinject: true,
 				listeners: [
 					listen({ name: 'play', listenAt: '#play', type: 'click', callback: vi.fn() })
 				]
 			})
 		]);
-		controls.push(core.injection('panel').command);
-		const panel = panelCommand();
-		const status = panelStatus();
-		const view = status.attachedListener('play');
+		const panel = panelInjection();
+		controls.push(panel);
+		const view = panel.attachedListeners.play;
+		expect(view).toBeDefined();
 		await nextTick();
 		expect(element('#host .close').textContent).toBe('bound');
 
 		element('#host .close').click();
-		await vi.waitFor(() => expect(status.getSnapshot()).toBe('idle'));
+		await vi.waitFor(() => expect(panel.status).toBe('idle'));
 		expect(element('#host').childElementCount).toBe(0);
 		const oldSnapshot = snapshots[0]?.value;
 
 		panel.start();
 		await nextTick();
 		expect(snapshots).toHaveLength(2);
-		expect(status.attachedListener('play')).toBe(view);
+		expect(panel.attachedListeners.play).toBe(view);
 		expect(element('#host .close').textContent).toBe('bound');
-		expect(snapshots[1]?.value).toBe(view.getSnapshot());
+		expect(snapshots[1]?.value).toBe(view?.status);
 
 		element('#play').remove();
 		await flush();
 		expect(snapshots[0]?.value).toBe(oldSnapshot);
-		expect(snapshots[1]?.value).toBe('failed');
+		expect(snapshots[1]?.value).toBe('waiting');
 	});
 
 	it('blocks restart and removal when a failed Vue mount leaves component resources', async () => {
@@ -255,11 +250,11 @@ describe('Vue components mounted by core', () => {
 			core.apply([
 				inject({ name: 'panel', injectAt: '#host', adapter: 'vue', component: Panel })
 			]);
-			const panel = panelCommand();
+			const panel = panelInjection();
 			controls.push(panel);
-			await vi.waitFor(() => expect(panelStatus().getSnapshot()).toBe('failed'));
+			await vi.waitFor(() => expect(panel.status).toBe('failed'));
 
-			const diagnostic = panelStatus().lastError;
+			const diagnostic = panel.lastError;
 			expect(diagnostic).toMatchObject({
 				code: 'MAKOO_INJECTION_CLEANUP_FAILED',
 				errors: expect.arrayContaining([
@@ -267,13 +262,11 @@ describe('Vue components mounted by core', () => {
 					expect.objectContaining({ code: 'MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED' })
 				])
 			});
-			expect(() => panel.start()).toThrow(
-				expect.objectContaining({ code: 'MAKOO_INJECTION_CLOSED' })
-			);
-			expect(panelStatus().lastError).toBe(diagnostic);
-			await expect(panel.stop()).rejects.toBe(diagnostic);
-			await expect(panel.remove()).rejects.toBe(diagnostic);
-			expect(core.injection('panel').command).toBe(panel);
+			// Cleanup failure locks only the host element; restarting skips it and waits.
+			panel.start();
+			expect(panel.status).toBe('waiting');
+			panel.stop();
+			expect(panel.status).toBe('idle');
 			expect(element('#host').childElementCount).toBe(0);
 			expect(effect).toHaveBeenCalledTimes(1);
 		} finally {
@@ -304,7 +297,7 @@ describe('Vue components mounted by core', () => {
 				]
 			})
 		]);
-		controls.push(core.injection('panel').command, core.listener('save'));
+		controls.push(panelInjection(), core.listener('save'));
 		await nextTick();
 		const save = received?.listener('save');
 		expect(save?.stop).toBe(core.listener('save').stop);
@@ -324,7 +317,7 @@ describe('Vue components mounted by core', () => {
 		await flush();
 		expect(core.listener('save').status).toBe('waiting');
 
-		await panelCommand().stop();
+		panelInjection().stop();
 		expect(core.listener('save').status).toBe('waiting');
 	});
 
@@ -348,7 +341,7 @@ describe('Vue components mounted by core', () => {
 			declaration,
 			inject({ name: 'panel', injectAt: '#host', adapter: 'vue', component: Panel })
 		]);
-		controls.push(core.injection('panel').command, core.listener('save'));
+		controls.push(panelInjection(), core.listener('save'));
 		await nextTick();
 		const status = received?.listener('save').status;
 		const previous = received?.listener('save');
@@ -381,16 +374,16 @@ describe('Vue components mounted by core', () => {
 		core.apply([
 			inject({ name: 'panel', injectAt: '#host', adapter: 'vue', component: Panel })
 		]);
-		controls.push(core.injection('panel').command);
-		const panel = panelCommand();
+		const panel = panelInjection();
+		controls.push(panel);
 
-		await expect(panel.stop()).rejects.toMatchObject({
+		panel.stop();
+		expect(panel.status).toBe('failed');
+		expect(panel.lastError).toMatchObject({
 			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
 			errors: [expect.objectContaining({ code: 'MAKOO_UNMOUNT_FAILED', cause })]
 		});
-		expect(panelStatus().getSnapshot()).toBe('failed');
-		expect(() => panel.start()).toThrow(
-			expect.objectContaining({ code: 'MAKOO_INJECTION_CLOSED' })
-		);
+		panel.start();
+		expect(panel.status).toBe('waiting');
 	});
 });

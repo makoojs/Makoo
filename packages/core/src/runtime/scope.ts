@@ -43,7 +43,7 @@ export type Scope = {
 
 export type ScopeOptions = {
 	// Behavior
-	readonly setup?: (scope: Scope) => void;
+	readonly setup: (scope: Scope) => void;
 	readonly supervision?: 'escalate' | 'isolate';
 
 	// Callbacks
@@ -66,7 +66,7 @@ export type ScopeOutcome = {
 	readonly cleanupErrors: readonly unknown[];
 };
 
-export function createScope(options: ScopeOptions = {}): Scope {
+export function createScope(options: ScopeOptions): Scope {
 	return createScopeNode(undefined, options);
 }
 
@@ -146,17 +146,15 @@ function createScopeNode(parent: ScopeNode | undefined, options: ScopeOptions): 
 		}
 		parent.childScopes.add(node);
 	}
-	if (options.setup) {
-		tree.depth++;
-		try {
-			options.setup(node);
-		} catch (error) {
-			tree.depth--;
-			if (node.isEnded) node.uncaughtSetupError(error);
-			else endScope(node, 'failed', error);
-			return node;
-		}
+	tree.depth++;
+	try {
+		options.setup(node);
+	} catch (error) {
 		tree.depth--;
+		if (node.isEnded) node.uncaughtSetupError(error);
+		else endScope(node, 'failed', error);
+		return node;
 	}
+	tree.depth--;
 	return node;
 }

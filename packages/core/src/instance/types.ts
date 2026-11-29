@@ -3,12 +3,11 @@ import type {
 	ComponentCommand,
 	ComponentEachInjection,
 	ComponentEachStatusHandle,
-	ComponentInjection,
-	ComponentStatusHandle,
 	MakooComponentDeclaration,
 	MakooComponentEachDeclaration
 } from '../component/types';
 import type { MakooError } from '../error/MakooError';
+import type { ComponentInjection } from '../injections/inject';
 import type { ListenerInjection } from '../injections/listen';
 import type { MakooListenerDeclaration } from '../listener/types';
 
@@ -23,8 +22,8 @@ export type Injection = ComponentInjection | ComponentEachInjection | ListenerIn
 /** The command of a top-level component or Each Injection; narrow by how the injection was declared. */
 export type InjectionCommand = ComponentCommand;
 
-/** The status handle of a top-level component or Each Injection; narrow by how the injection was declared. */
-export type InjectionStatusHandle = ComponentStatusHandle | ComponentEachStatusHandle;
+/** The status handle of a top-level Each Injection; narrow by how the injection was declared. */
+export type InjectionStatusHandle = ComponentEachStatusHandle;
 
 /**
  * An instance-level notice, delivered after the fact it reports has been committed.

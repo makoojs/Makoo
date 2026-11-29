@@ -19,7 +19,7 @@ describe('instance observation', () => {
 		return { name: 'plain', mount, unmount };
 	}
 
-	it('notifies injection-removed only after a successful remove unregisters the name', async () => {
+	it('notifies injection-removed only after a successful remove unregisters the name', () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		document.body.append(host);
@@ -28,16 +28,18 @@ describe('instance observation', () => {
 		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
 		const notices: ObservationNotice[] = [];
 		core.observe((notice) => {
-			expect(() => core.injection('panel').command).toThrow(
+			expect(() => core.injection('panel')).toThrow(
 				expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
 			);
 			notices.push(notice);
 		});
-		await core.injection('panel').command.remove();
+		const panel = core.injection('panel');
+		if (panel.kind !== 'component') throw new Error('Expected component');
+		panel.remove();
 		expect(notices).toEqual([{ type: 'injection-removed', name: 'panel' }]);
 	});
 
-	it('does not notify injection-removed when cleanup failure retains the name', async () => {
+	it('notifies injection-removed even when remove cleanup fails and locks the element', () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		document.body.append(host);
@@ -51,11 +53,15 @@ describe('instance observation', () => {
 		core.observe((notice) => {
 			notices.push(notice);
 		});
-		await expect(core.injection('panel').command.remove()).rejects.toMatchObject({
-			code: 'MAKOO_INJECTION_CLEANUP_FAILED'
-		});
-		expect(core.injection('panel').statusHandle.getSnapshot()).toBe('failed');
-		expect(notices).toEqual([]);
+		const panel = core.injection('panel');
+		if (panel.kind !== 'component') throw new Error('Expected component');
+		panel.remove();
+		expect(panel.status).toBe('failed');
+		expect(panel.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
+		expect(() => core.injection('panel')).toThrow(
+			expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
+		);
+		expect(notices).toEqual([{ type: 'injection-removed', name: 'panel' }]);
 	});
 
 	it('does not notify after unsubscribe', async () => {

@@ -2,10 +2,8 @@ import type {
 	ChildCommand,
 	ChildInjection,
 	ChildStatusHandle,
-	ComponentCommand,
 	ComponentInjection,
 	ComponentStatus,
-	ComponentStatusHandle,
 	ListenerInjection,
 	ListenerStatus,
 	MakooError,
@@ -29,20 +27,47 @@ type ReactStandaloneListener = Pick<
 
 export const MakooComponentContext = createContext<MakooComponentContextValue | null>(null);
 
+export function isChildInjection(
+	injection: ComponentInjection | ChildInjection
+): injection is ChildInjection {
+	return 'command' in injection;
+}
+
+export function injectionName(injection: ComponentInjection | ChildInjection): string {
+	return isChildInjection(injection) ? injection.command.name : injection.name;
+}
+
+type ReactComponentCommand =
+	| Pick<ComponentInjection, 'name' | 'remove' | 'start' | 'stop'>
+	| ChildCommand;
+
 /**
- * Returns the stable command for this mount: a full `ComponentCommand` for a top-level
- * injection, or a `ChildCommand` (`{ name, stop }`) inside an Each Child.
+ * Returns the stable command for this mount: a top-level component command (`name`, `start`,
+ * `stop`, `remove`), or a `ChildCommand` (`{ name, stop }`) inside an Each Child.
  *
  * Every Makoo hook throws a {@link MakooError} with `REACT_HOOK_OUTSIDE_COMPONENT` when called
  * outside a component tree mounted by the React adapter.
  */
-export function useComponentCommand(): ComponentCommand | ChildCommand {
-	return useComponentContext().injection.command;
+export function useComponentCommand(): ReactComponentCommand {
+	const { injection } = useComponentContext();
+	return useMemo<ReactComponentCommand>(
+		() =>
+			isChildInjection(injection)
+				? injection.command
+				: {
+						name: injection.name,
+						start: injection.start,
+						stop: injection.stop,
+						remove: injection.remove
+					},
+		[injection]
+	);
 }
 
-/** Returns the raw status handle for this mount; reading it, including lastError, does not subscribe. */
-export function useComponentStatusHandle(): ComponentStatusHandle | ChildStatusHandle {
-	return useComponentContext().injection.statusHandle;
+/** Returns the injection or child status handle for this mount; reading it, including lastError, does not subscribe. */
+export function useComponentStatusHandle(): ComponentInjection | ChildStatusHandle {
+	const { injection } = useComponentContext();
+	return isChildInjection(injection) ? injection.statusHandle : injection;
 }
 
 /**
@@ -52,8 +77,15 @@ export function useComponentStatusHandle(): ComponentStatusHandle | ChildStatusH
 export function useComponentStatus(): ComponentStatus;
 export function useComponentStatus<T>(select: (status: ComponentStatus) => T): T;
 export function useComponentStatus<T>(select?: (status: ComponentStatus) => T) {
-	const { statusHandle } = useComponentContext().injection;
-	return useSelectedSnapshot(statusHandle, select);
+	const { injection } = useComponentContext();
+	const view = useMemo<StateView<ComponentStatus>>(
+		() =>
+			isChildInjection(injection)
+				? injection.statusHandle
+				: { getSnapshot: () => injection.status, subscribe: injection.subscribe },
+		[injection]
+	);
+	return useSelectedSnapshot(view, select);
 }
 
 /**
@@ -67,17 +99,18 @@ export function useAttachedListenerStatus<T>(
 	select: (status: ListenerStatus) => T
 ): T;
 export function useAttachedListenerStatus<T>(name: string, select?: (status: ListenerStatus) => T) {
-	const { command, statusHandle } = useComponentContext().injection;
-	const view =
-		'attachedListener' in statusHandle && statusHandle.attachedListenerNames.includes(name)
-			? statusHandle.attachedListener(name)
-			: null;
-	if (!view) {
+	const { injection } = useComponentContext();
+	const listener = isChildInjection(injection) ? undefined : injection.attachedListeners[name];
+	if (!listener) {
 		throw reactErrors.createThrowable('MAKOO_REACT_LISTENER_NOT_FOUND', {
 			name,
-			injection: command.name
+			injection: injectionName(injection)
 		});
 	}
+	const view = useMemo<StateView<ListenerStatus>>(
+		() => ({ getSnapshot: () => listener.status, subscribe: listener.subscribe }),
+		[listener]
+	);
 	return useSelectedSnapshot(view, select);
 }
 

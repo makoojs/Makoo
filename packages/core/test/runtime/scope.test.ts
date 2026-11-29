@@ -1,16 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import { coreErrors, MakooError } from '../../src';
-import { createScope } from '../../src/runtime/scope';
+import { createScope, type ScopeOptions } from '../../src/runtime/scope';
 
 const boom = (label: string) => () => {
 	throw new Error(label);
 };
 
+const createRootScope = (options: Omit<ScopeOptions, 'setup'> = {}) =>
+	createScope({ ...options, setup: () => {} });
+
 describe('scope', () => {
 	describe('stop order and aggregation', () => {
 		it('stops child scopes before its own cleanups, which run in reverse order', () => {
 			const order: string[] = [];
-			const scope = createScope();
+			const scope = createRootScope();
 			scope.onCleanup(() => order.push('first'));
 			scope.onCleanup(() => order.push('second'));
 			const child = scope.spawn({ setup: (s) => s.onCleanup(() => order.push('child')) });
@@ -24,7 +27,7 @@ describe('scope', () => {
 
 		it('stops a whole subtree depth-first', () => {
 			const order: string[] = [];
-			const scope = createScope();
+			const scope = createRootScope();
 			scope.onCleanup(() => order.push('root'));
 			scope.spawn({
 				setup: (s) => {
@@ -39,7 +42,7 @@ describe('scope', () => {
 		});
 
 		it('runs every cleanup even when earlier ones throw, and collects the errors', () => {
-			const scope = createScope();
+			const scope = createRootScope();
 			const reached = vi.fn();
 			scope.onCleanup(boom('one'));
 			scope.onCleanup(reached);
@@ -60,7 +63,7 @@ describe('scope', () => {
 
 	describe('end reasons', () => {
 		it('records a stopped outcome after stop', () => {
-			const scope = createScope();
+			const scope = createRootScope();
 			scope.stop();
 			expect(scope.outcome).toEqual({
 				reason: 'stopped',
@@ -70,13 +73,13 @@ describe('scope', () => {
 		});
 
 		it('records a left outcome after leave', () => {
-			const scope = createScope();
+			const scope = createRootScope();
 			scope.leave();
 			expect(scope.outcome).toEqual({ reason: 'left', error: undefined, cleanupErrors: [] });
 		});
 
 		it('records a failed outcome with the error after fail', () => {
-			const scope = createScope();
+			const scope = createRootScope();
 			const error = coreErrors.createRecorded('MAKOO_MOUNT_TARGET_DETACHED', { name: 'x' });
 			scope.fail(error);
 			expect(scope.outcome).toEqual({ reason: 'failed', error, cleanupErrors: [] });
@@ -85,7 +88,7 @@ describe('scope', () => {
 		it('fails a scope whose setup throws and still runs its cleanups', () => {
 			const cleanup = vi.fn();
 			const thrown = new MakooError('setup exploded', { code: 'MAKOO_X' });
-			const scope = createScope();
+			const scope = createRootScope();
 			const child = scope.spawn({
 				setup: (s) => {
 					s.onCleanup(cleanup);
@@ -100,7 +103,7 @@ describe('scope', () => {
 		it('routes a setup error thrown after stopping itself to uncaughtSetupError, keeping the stopped outcome', () => {
 			const thrown = new Error('uncaught setup error');
 			const uncaughtSetupError = vi.fn();
-			const scope = createScope();
+			const scope = createRootScope();
 			const child = scope.spawn({
 				setup: (s) => {
 					s.stop();
@@ -115,7 +118,7 @@ describe('scope', () => {
 
 		it('calls ended exactly once with the final outcome', () => {
 			const ended = vi.fn();
-			const scope = createScope({ ended });
+			const scope = createRootScope({ ended });
 			scope.leave();
 			scope.stop();
 			expect(ended).toHaveBeenCalledTimes(1);
@@ -127,7 +130,7 @@ describe('scope', () => {
 
 	describe('idempotence and reentry', () => {
 		it('ignores a second stop and a stop during cleanup', () => {
-			const scope = createScope();
+			const scope = createRootScope();
 			scope.onCleanup(() => scope.stop());
 			const cleanup = vi.fn();
 			scope.onCleanup(cleanup);
@@ -139,7 +142,7 @@ describe('scope', () => {
 		});
 
 		it('runs onCleanup immediately on an ended scope', () => {
-			const scope = createScope();
+			const scope = createRootScope();
 			scope.stop();
 			const fn = vi.fn();
 			scope.onCleanup(fn);
@@ -147,13 +150,13 @@ describe('scope', () => {
 		});
 
 		it('propagates a throw from cleanup registered after the scope ended to the caller', () => {
-			const scope = createScope();
+			const scope = createRootScope();
 			scope.stop();
 			expect(() => scope.onCleanup(boom('late'))).toThrow('late');
 		});
 
 		it('returns a born-ended child without running its setup', () => {
-			const scope = createScope();
+			const scope = createRootScope();
 			scope.stop();
 			const setup = vi.fn();
 			const ended = vi.fn();
@@ -170,7 +173,7 @@ describe('scope', () => {
 
 	describe('supervision', () => {
 		it('escalate (default): a child failure ends the parent with the same error', () => {
-			const scope = createScope();
+			const scope = createRootScope();
 			const error = new MakooError('child failed', { code: 'MAKOO_X' });
 			scope.spawn({
 				setup: () => {
@@ -183,7 +186,7 @@ describe('scope', () => {
 		});
 
 		it('escalate: child cleanup errors join the parent outcome', () => {
-			const scope = createScope();
+			const scope = createRootScope();
 			scope.spawn({ setup: (s) => s.onCleanup(boom('child-cleanup')) });
 
 			scope.stop();
@@ -195,7 +198,7 @@ describe('scope', () => {
 		});
 
 		it('escalate: a child ending on leave with cleanup errors fails the parent', () => {
-			const scope = createScope();
+			const scope = createRootScope();
 			const child = scope.spawn({ setup: (s) => s.onCleanup(boom('residue')) });
 			child.leave();
 
@@ -206,7 +209,7 @@ describe('scope', () => {
 		});
 
 		it('isolate: a failing child leaves the parent running and still reports its outcome', () => {
-			const scope = createScope();
+			const scope = createRootScope();
 			const ended = vi.fn();
 			const child = scope.spawn({
 				supervision: 'isolate',
@@ -223,7 +226,7 @@ describe('scope', () => {
 		});
 
 		it('isolate: child cleanup errors stay out of the parent outcome', () => {
-			const scope = createScope();
+			const scope = createRootScope();
 			scope.spawn({
 				supervision: 'isolate',
 				setup: (s) => s.onCleanup(boom('child-cleanup'))
@@ -234,7 +237,7 @@ describe('scope', () => {
 		});
 
 		it('merges errors passed to addCleanupErrors during teardown into the outcome', () => {
-			const scope = createScope();
+			const scope = createRootScope();
 			scope.spawn({
 				supervision: 'isolate',
 				setup: (s) => s.onCleanup(boom('child-cleanup'))
@@ -251,7 +254,7 @@ describe('scope', () => {
 	describe('in-operation tracking', () => {
 		it('reports the tree as busy while setup or teardown is running', () => {
 			const seen: boolean[] = [];
-			const scope = createScope();
+			const scope = createRootScope();
 			scope.spawn({
 				setup: (s) => {
 					seen.push(scope.isTransitioning);

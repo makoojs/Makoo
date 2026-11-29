@@ -1,6 +1,6 @@
 import { coreErrors, type MountAdapter } from '@makoojs/core';
 import { type App, type Component, createApp } from 'vue';
-import { componentContextKey } from './composables';
+import { componentContextKey, injectionName } from './composables';
 import { vueErrors } from './error';
 import { VuePlugin } from './VuePlugin';
 
@@ -53,7 +53,7 @@ export function createVueAdapter(): VueMountAdapter {
 				if (cleanupErrors.length === 0) throw cause;
 				throw coreErrors.createRecorded(
 					'MAKOO_MOUNT_CLEANUP_FAILED',
-					{ name: injection.command.name },
+					{ name: injectionName(injection) },
 					{ cause, errors: cleanupErrors }
 				);
 			}

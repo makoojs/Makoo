@@ -1,5 +1,5 @@
 import {
-	type ComponentStatusHandle,
+	type ComponentInjection,
 	createMakoo,
 	inject,
 	listen,
@@ -19,13 +19,10 @@ function element(selector: string): HTMLElement {
 	return target;
 }
 
-function componentStatus(
-	core: ReturnType<typeof createMakoo>,
-	name: string
-): ComponentStatusHandle {
+function componentOf(core: ReturnType<typeof createMakoo>, name: string): ComponentInjection {
 	const injection = core.injection(name);
 	if (injection.kind !== 'component') throw new Error('Expected a component');
-	return injection.statusHandle;
+	return injection;
 }
 
 function listenerStatus(
@@ -170,12 +167,12 @@ describe('mixed Vue, React, and listener runtime', () => {
 
 		expect(element('#vue-host').textContent).toBe('mounted:bound');
 		expect(element('#react-host').textContent).toBe('mounted:bound');
-		expect(componentStatus(core, 'vue-panel').attachedListener('play')).toBe(
-			componentStatus(core, 'vue-panel').attachedListener('play')
+		expect(componentOf(core, 'vue-panel').attachedListeners.play).toBe(
+			componentOf(core, 'vue-panel').attachedListeners.play
 		);
-		expect(componentStatus(core, 'vue-panel').attachedListenerNames).toEqual(['play']);
-		expect(componentStatus(core, 'react-panel').attachedListener('play')).not.toBe(
-			componentStatus(core, 'vue-panel').attachedListener('play')
+		expect(Object.keys(componentOf(core, 'vue-panel').attachedListeners)).toEqual(['play']);
+		expect(componentOf(core, 'react-panel').attachedListeners.play).not.toBe(
+			componentOf(core, 'vue-panel').attachedListeners.play
 		);
 		element('#standalone').click();
 		expect(standalone).toHaveBeenCalledOnce();
@@ -184,11 +181,9 @@ describe('mixed Vue, React, and listener runtime', () => {
 
 		element('#vue-play').remove();
 		await vi.waitFor(() =>
-			expect(componentStatus(core, 'vue-panel').attachedListener('play').getSnapshot()).toBe(
-				'waiting'
-			)
+			expect(componentOf(core, 'vue-panel').attachedListeners.play?.status).toBe('waiting')
 		);
-		expect(componentStatus(core, 'vue-panel').getSnapshot()).toBe('mounted');
+		expect(componentOf(core, 'vue-panel').status).toBe('mounted');
 		expect(element('#react-host').textContent).toBe('mounted:bound');
 		const vuePlay = document.createElement('button');
 		vuePlay.id = 'vue-play';
@@ -204,16 +199,18 @@ describe('mixed Vue, React, and listener runtime', () => {
 		});
 		await act(async () => {
 			await vi.waitFor(
-				() => expect(componentStatus(core, 'react-panel').getSnapshot()).toBe('mounted'),
-				{ interval: 1 }
+				() => expect(componentOf(core, 'react-panel').status).toBe('mounted'),
+				{
+					interval: 1
+				}
 			);
 		});
 		await act(async () => {});
 		expect(nextReactHost.textContent).toBe('mounted:bound');
-		expect(componentStatus(core, 'vue-panel').getSnapshot()).toBe('mounted');
+		expect(componentOf(core, 'vue-panel').status).toBe('mounted');
 
 		await act(async () => {
-			await core.injection('vue-panel').command.stop();
+			componentOf(core, 'vue-panel').stop();
 		});
 		await nextTick();
 		expect(element('#vue-host').childElementCount).toBe(0);

@@ -1,9 +1,10 @@
 import { coreErrors } from '../error/coreErrors';
 import type { MakooError } from '../error/MakooError';
 import type { ListenerStatus, MakooListenerDeclaration } from '../listener/types';
-import type { InjectionKind, InternalShell, SetupContext } from '../runtime/injection';
+import type { InjectionKind, SetupContext } from '../runtime/injection';
 import { type MatchHandle, match } from '../runtime/match';
 import type { Scope } from '../runtime/scope';
+import { checkSelector } from '../runtime/selector';
 
 /**
  * A standalone host listener: the flattened control, status and subscription of one
@@ -20,38 +21,15 @@ export type ListenerInjection = {
 	subscribe(fn: () => void): () => void;
 };
 
-/** Projects an internal listener shell into the public {@link ListenerInjection} object. */
-export function createListenerInjection(shell: InternalShell): ListenerInjection {
-	return Object.freeze({
-		kind: 'listener',
-		name: shell.name,
-		get status() {
-			return shell.status as ListenerStatus;
-		},
-		get lastError() {
-			return shell.lastError;
-		},
-		start: () => shell.start(),
-		stop: () => shell.stop(),
-		remove: () => shell.remove(),
-		subscribe: (fn: () => void) => shell.subscribe(fn)
-	});
-}
-
 /** The `listen` injection kind: `first`-mode match + an event binding per appearance. */
-export const listenerKind: InjectionKind<MakooListenerDeclaration> = {
+export const listenerKind: InjectionKind<MakooListenerDeclaration, ListenerInjection> = {
 	kind: 'listener',
 	active: 'bound',
-	prepare(declaration) {
-		try {
-			document.createDocumentFragment().querySelector(declaration.listenAt);
-		} catch {
-			throw coreErrors.createThrowable('MAKOO_DECLARATION_INVALID', {
-				reason: `listenAt: Expected a valid CSS selector, got "${declaration.listenAt}"`
-			});
-		}
+	resolve(declaration) {
+		checkSelector('listenAt', declaration.listenAt);
 		return declaration;
 	},
+	extend: () => ({}),
 	setup(scope, declaration, context) {
 		const handle = setupListener(scope, declaration, context);
 		context.expose({ live: () => handle.appearances().length > 0 });

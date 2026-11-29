@@ -2,10 +2,11 @@ import type {
 	ChildCommand,
 	ChildStatusHandle,
 	ComponentCommand,
+	ComponentInjection,
 	ComponentStatus,
-	ComponentStatusHandle,
 	ListenerInjection,
 	ListenerStatus,
+	ListenerView,
 	StateView
 } from '@makoojs/core';
 import { coreErrors, type MakooError } from '@makoojs/core';
@@ -60,9 +61,9 @@ function componentCommandOf(command: ComponentCommand | ChildCommand): Component
 }
 
 function componentStatusHandleOf(
-	handle: ComponentStatusHandle | ChildStatusHandle
-): ComponentStatusHandle {
-	if (!('attachedListener' in handle)) throw new Error('Expected a component');
+	handle: ComponentInjection | ChildStatusHandle
+): ComponentInjection {
+	if (!('attachedListeners' in handle)) throw new Error('Expected a component');
 	return handle;
 }
 
@@ -72,9 +73,25 @@ describe('React hook subscriptions at the adapter boundary', () => {
 	let componentState: ReturnType<typeof stateSource<ComponentStatus>>;
 	let playState: ReturnType<typeof stateSource<ListenerStatus>>;
 	let muteState: ReturnType<typeof stateSource<ListenerStatus>>;
-	let command: ComponentCommand;
-	let status: ComponentStatusHandle;
+	let command: {
+		name: string;
+		start: ReturnType<typeof vi.fn<() => void>>;
+		stop: ReturnType<typeof vi.fn<() => void>>;
+		remove: ReturnType<typeof vi.fn<() => void>>;
+	};
+	let lastErrorValue: MakooError | undefined;
+	let injection: ComponentInjection;
 	let container: HTMLDivElement;
+
+	function toListenerView(source: ReturnType<typeof stateSource<ListenerStatus>>): ListenerView {
+		return {
+			get status() {
+				return source.view.getSnapshot();
+			},
+			lastError: undefined,
+			subscribe: source.view.subscribe
+		};
+	}
 
 	async function mount(component: ComponentType) {
 		await act(async () => {
@@ -83,7 +100,7 @@ describe('React hook subscriptions at the adapter boundary', () => {
 					component: () => createElement(StrictMode, null, createElement(component)),
 					props: undefined,
 					container,
-					injection: { kind: 'component', command, statusHandle: status },
+					injection,
 					listener: () => ({}) as ListenerInjection
 				})
 			);
@@ -109,19 +126,26 @@ describe('React hook subscriptions at the adapter boundary', () => {
 		command = {
 			name: 'panel',
 			start: vi.fn(),
-			stop: vi.fn(async () => {}),
-			remove: vi.fn(async () => {})
+			stop: vi.fn(),
+			remove: vi.fn()
 		};
-		status = {
-			getSnapshot: componentState.view.getSnapshot,
-			subscribe: componentState.view.subscribe,
-			lastError: undefined,
-			attachedListenerNames: ['play', 'mute'],
-			attachedListener(name) {
-				if (name === 'play') return playState.view;
-				if (name === 'mute') return muteState.view;
-				throw new Error(`Unknown listener: ${name}`);
-			}
+		lastErrorValue = undefined;
+		const playView = toListenerView(playState);
+		const muteView = toListenerView(muteState);
+		injection = {
+			kind: 'component',
+			name: 'panel',
+			get status() {
+				return componentState.view.getSnapshot();
+			},
+			get lastError() {
+				return lastErrorValue;
+			},
+			attachedListeners: { play: playView, mute: muteView },
+			start: command.start,
+			stop: command.stop,
+			remove: command.remove,
+			subscribe: componentState.view.subscribe
 		};
 	});
 	afterEach(async () => {
@@ -170,14 +194,7 @@ describe('React hook subscriptions at the adapter boundary', () => {
 	});
 
 	it('exposes a stable status handle whose lastError reads do not subscribe', async () => {
-		let lastError: MakooError | undefined;
-		status = {
-			...status,
-			get lastError() {
-				return lastError;
-			}
-		};
-		const received: ComponentStatusHandle[] = [];
+		const received: ComponentInjection[] = [];
 		const readErrors: Array<MakooError | undefined> = [];
 		function Panel() {
 			const handle = componentStatusHandleOf(useComponentStatusHandle());
@@ -193,13 +210,12 @@ describe('React hook subscriptions at the adapter boundary', () => {
 		await mount(Panel);
 		expect(componentState.subscriptions).toBe(0);
 		const initialRenders = received.length;
-		lastError = coreErrors.createRecorded('MAKOO_MOUNT_FAILED', { name: 'panel' });
+		lastErrorValue = coreErrors.createRecorded('MAKOO_MOUNT_FAILED', { name: 'panel' });
 		await act(async () => componentState.publish('failed'));
 		expect(received).toHaveLength(initialRenders);
 		await act(async () => container.querySelector('button')?.click());
 		expect(received.at(-1)).toBe(received[0]);
-		expect(received[0]).toBe(status);
-		expect(readErrors.at(-1)).toBe(lastError);
+		expect(readErrors.at(-1)).toBe(lastErrorValue);
 		expect(componentState.subscriptions).toBe(0);
 	});
 

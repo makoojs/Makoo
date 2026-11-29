@@ -3,15 +3,13 @@ import {
 	type ChildCommand,
 	type ComponentCommand,
 	type ComponentInjection,
-	type ComponentStatusHandle,
 	createMakoo,
-	type InjectionCommand,
 	inject,
 	type ListenerInjection,
 	type ListenerStatus,
+	type ListenerView,
 	listen,
-	type MakooRuntime,
-	type StateView
+	type MakooRuntime
 } from '@makoojs/core';
 import { act, createElement, useEffect, useState } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,23 +40,19 @@ const playListener = () =>
 	listen({ name: 'play', listenAt: '#play', type: 'click', callback: vi.fn() });
 
 describe('React components mounted by core', () => {
-	const controls: Array<InjectionCommand | ListenerInjection> = [];
+	const controls: Array<ComponentInjection | ListenerInjection> = [];
 	let core: MakooRuntime;
 
-	function panelCommand(): ComponentCommand {
-		return core.injection('panel').command;
-	}
-
-	function panelStatus(): ComponentStatusHandle {
-		const status = core.injection('panel').statusHandle;
-		if (!('attachedListener' in status)) throw new Error('Expected a component');
-		return status;
+	function panelInjection(): ComponentInjection {
+		const injection = core.injection('panel');
+		if (injection.kind !== 'component') throw new Error('Expected a component');
+		return injection;
 	}
 
 	function isComponentInjection(
 		injection: AdapterMountParams['injection']
 	): injection is ComponentInjection {
-		return 'attachedListener' in injection.statusHandle;
+		return !('command' in injection);
 	}
 
 	function componentCommandOf(command: ComponentCommand | ChildCommand): ComponentCommand {
@@ -78,7 +72,7 @@ describe('React components mounted by core', () => {
 					listeners: [playListener()]
 				})
 			]);
-			controls.push(core.injection('panel').command);
+			controls.push(panelInjection());
 		});
 	}
 
@@ -124,10 +118,10 @@ describe('React components mounted by core', () => {
 				})
 			]);
 		});
-		controls.push(core.injection('panel').command);
+		controls.push(panelInjection());
 
 		expect(element('#host').textContent).toBe('hello');
-		expect(received?.stop).toBe(core.injection('panel').command.stop);
+		expect(received?.stop).toBe(panelInjection().stop);
 		expect(status).toBe('mounted');
 	});
 
@@ -141,23 +135,22 @@ describe('React components mounted by core', () => {
 		}
 		addButton('play');
 		await applyPanel(Panel);
-		const oldCommand = panelCommand();
-		const oldView = panelStatus().attachedListener('play');
-		await act(async () => oldCommand.remove());
+		const oldPanel = panelInjection();
+		const oldView = oldPanel.attachedListeners.play;
+		await act(async () => oldPanel.remove());
 
 		await applyPanel(Panel);
-		const replacement = panelCommand();
-		const replacementStatus = panelStatus();
-		expect(replacement).not.toBe(oldCommand);
-		expect(replacementStatus.attachedListener('play')).not.toBe(oldView);
+		const replacement = panelInjection();
+		expect(replacement).not.toBe(oldPanel);
+		expect(replacement.attachedListeners.play).not.toBe(oldView);
 		expect(received.at(-1)?.stop).toBe(replacement.stop);
 		expect(element('#host').textContent).toBe('bound');
 
-		expect(() => oldCommand.start()).toThrow(
+		expect(() => oldPanel.start()).toThrow(
 			expect.objectContaining({ code: 'MAKOO_INJECTION_REMOVED' })
 		);
-		await act(async () => oldCommand.stop());
-		expect(replacementStatus.getSnapshot()).toBe('mounted');
+		await act(async () => oldPanel.stop());
+		expect(replacement.status).toBe('mounted');
 		expect(element('#host').textContent).toBe('bound');
 	});
 
@@ -179,7 +172,7 @@ describe('React components mounted by core', () => {
 
 		await act(async () => addButton('play'));
 		expect(text()).toBe('mounted/bound');
-		const bound = panelStatus().attachedListener('play').getSnapshot();
+		const bound = panelInjection().attachedListeners.play?.status;
 		expect(seen.at(-1)).toBe(bound);
 
 		await act(async () => element('#play').remove());
@@ -216,7 +209,7 @@ describe('React components mounted by core', () => {
 				})
 			]);
 		});
-		controls.push(core.injection('panel').command, core.listener('external'));
+		controls.push(panelInjection(), core.listener('external'));
 		expect(element('#host').textContent).toBe('play:waiting');
 		const playRenders = renders;
 		await act(async () => addButton('mute'));
@@ -243,12 +236,17 @@ describe('React components mounted by core', () => {
 	it('drops the old subscription on unmount and connects the component after reinjection', async () => {
 		const renders: string[] = [];
 		let subscriptions = 0;
-		const counted = new WeakMap<StateView<ListenerStatus>, StateView<ListenerStatus>>();
-		function countSubscriptions(view: StateView<ListenerStatus>): StateView<ListenerStatus> {
+		const counted = new WeakMap<ListenerView, ListenerView>();
+		function countSubscriptions(view: ListenerView): ListenerView {
 			let wrapped = counted.get(view);
 			if (!wrapped) {
 				wrapped = {
-					getSnapshot: view.getSnapshot,
+					get status() {
+						return view.status;
+					},
+					get lastError() {
+						return view.lastError;
+					},
 					subscribe(notify) {
 						subscriptions += 1;
 						const unsubscribe = view.subscribe(notify);
@@ -269,15 +267,26 @@ describe('React components mounted by core', () => {
 			mount(params) {
 				const injection = params.injection;
 				if (!isComponentInjection(injection)) return adapter.mount(params);
+				const wrappedListeners: Record<string, ListenerView | undefined> = {};
+				for (const [k, v] of Object.entries(injection.attachedListeners)) {
+					if (v) wrappedListeners[k] = countSubscriptions(v);
+				}
 				return adapter.mount({
 					...params,
 					injection: {
-						...injection,
-						statusHandle: {
-							...injection.statusHandle,
-							attachedListener: (name) =>
-								countSubscriptions(injection.statusHandle.attachedListener(name))
-						}
+						kind: 'component',
+						name: injection.name,
+						get status() {
+							return injection.status;
+						},
+						get lastError() {
+							return injection.lastError;
+						},
+						attachedListeners: wrappedListeners,
+						start: injection.start,
+						stop: injection.stop,
+						remove: injection.remove,
+						subscribe: injection.subscribe
 					}
 				});
 			}
@@ -294,22 +303,21 @@ describe('React components mounted by core', () => {
 		}
 		addButton('play');
 		await applyPanel(Panel, true);
-		const panel = panelCommand();
-		const status = panelStatus();
-		const view = status.attachedListener('play');
+		const panel = panelInjection();
+		const view = panel.attachedListeners.play;
 		expect(element('#host .close').textContent).toBe('bound');
 		expect(subscriptions).toBe(1);
 
 		await act(async () => element('#host').replaceChildren());
 		await vi.waitFor(() => expect(element('#host .close').textContent).toBe('bound'));
-		expect(status.attachedListener('play')).toBe(view);
+		expect(panel.attachedListeners.play).toBe(view);
 		expect(subscriptions).toBe(1);
 
 		await act(async () => {
 			element('#host .close').click();
 			await Promise.resolve();
 		});
-		await vi.waitFor(() => expect(status.getSnapshot()).toBe('idle'));
+		await vi.waitFor(() => expect(panel.status).toBe('idle'));
 		expect(element('#host').childElementCount).toBe(0);
 		expect(subscriptions).toBe(0);
 		const rendersAfterStop = renders.length;
@@ -351,7 +359,7 @@ describe('React components mounted by core', () => {
 				})
 			]);
 		});
-		controls.push(core.injection('panel').command, core.listener('save'));
+		controls.push(panelInjection(), core.listener('save'));
 		expect(saveCommand?.stop).toBe(core.listener('save').stop);
 		expect(element('#host').textContent).toBe('waiting');
 
@@ -361,7 +369,7 @@ describe('React components mounted by core', () => {
 		await act(async () => saveCommand?.start());
 		expect(core.listener('save').status).toBe('waiting');
 
-		await act(async () => panelCommand().stop());
+		await act(async () => panelInjection().stop());
 		expect(core.listener('save').status).toBe('waiting');
 	});
 
@@ -389,7 +397,7 @@ describe('React components mounted by core', () => {
 				inject({ name: 'panel', injectAt: '#host', adapter: 'react', component: Panel })
 			]);
 		});
-		controls.push(core.injection('panel').command, core.listener('save'));
+		controls.push(panelInjection(), core.listener('save'));
 		await act(async () => addButton('save'));
 		expect(element('#host').textContent).toBe('bound');
 		const previousStop = saveStop;
@@ -434,6 +442,6 @@ describe('React components mounted by core', () => {
 				]);
 			})
 		).rejects.toThrow(expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' }));
-		controls.push(core.listener('save'), core.injection('panel').command);
+		controls.push(core.listener('save'), panelInjection());
 	});
 });
