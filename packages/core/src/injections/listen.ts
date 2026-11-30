@@ -29,10 +29,10 @@ export const listenerKind: InjectionKind<MakooListenerDeclaration, ListenerInjec
 		checkSelector('listenAt', declaration.listenAt);
 		return declaration;
 	},
-	extend: () => ({}),
+	expose: () => ({}),
 	setup(scope, declaration, context) {
 		const handle = setupListener(scope, declaration, context);
-		context.expose({ live: () => handle.appearances().length > 0 });
+		context.internalExpose({ live: () => handle.appearances().length > 0 });
 	}
 };
 

@@ -55,9 +55,9 @@ function fakeKind(active: 'mounted' | 'bound' | 'collecting' = 'mounted') {
 		kind: 'test',
 		active,
 		resolve: (declaration) => declaration,
-		extend: () => ({}),
+		expose: () => ({}),
 		setup: (scope, _declaration, context) => {
-			context.expose({ live: () => state.live });
+			context.internalExpose({ live: () => state.live });
 			for (const fn of hooks.cleanups) scope.onCleanup(fn);
 			hooks.setup?.(scope, context);
 		}

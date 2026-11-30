@@ -70,7 +70,7 @@ export const componentKind: InjectionKind<
 			)
 		};
 	},
-	extend(resolved) {
+	expose(resolved) {
 		const attachedListeners: Record<string, ListenerView | undefined> = {};
 		for (const controller of resolved.attached) {
 			attachedListeners[controller.name] = controller.view;
@@ -109,7 +109,7 @@ export const componentKind: InjectionKind<
 			}
 		);
 
-		context.expose({
+		context.internalExpose({
 			live: () => handle.appearances().length > 0,
 			deliver: () => {
 				for (const controller of controllers) controller.deliver(context.diagnostic);
@@ -161,7 +161,7 @@ function createAttachedController(
 				...context,
 				isLocked: residueLocks.isLocked,
 				lock: residueLocks.lock,
-				expose: () => {}
+				internalExpose: () => {}
 			};
 			lastError = undefined;
 			currentHandle = undefined;

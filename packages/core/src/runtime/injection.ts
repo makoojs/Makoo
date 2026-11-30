@@ -5,7 +5,7 @@ import type { ListenerInjection } from '../injections/listen';
 import type { DOMObserver } from './observer';
 import { createScope, type Scope, type ScopeOutcome } from './scope';
 
-/** Fields every injection object shares; a kind's `extend` adds the rest. */
+/** Fields every injection object shares; a kind's `expose` adds the rest. */
 export type BaseInjection = {
 	readonly kind: string;
 	readonly name: string;
@@ -17,14 +17,10 @@ export type BaseInjection = {
 	subscribe(fn: () => void): () => void;
 };
 
-/** Facts a kind exposes for status derivation (and, later, public reads). */
-export type InjectionExpose = {
-	// Status facts
+/** Facts a kind exposes to the injection for status derivation and notification delivery. */
+export type InternalExpose = {
 	live?(): boolean;
 	deliver?(): void;
-
-	// Public reads
-	children?(): readonly unknown[];
 };
 
 /** The instance-level machinery the injection delegates to (built per Core Instance). */
@@ -63,7 +59,7 @@ export type InjectionKind<Declaration, Injection extends BaseInjection, Resolved
 	// Lifecycle
 	resolve(declaration: Declaration, getAdapter: (name: string) => MountAdapter): Resolved;
 	/** Adds kind-specific fields to the shared public injection. */
-	extend(resolved: Resolved): Omit<Injection, keyof BaseInjection>;
+	expose(resolved: Resolved): Omit<Injection, keyof BaseInjection>;
 	setup(scope: Scope, resolved: Resolved, context: SetupContext, injection: Injection): void;
 };
 
@@ -86,7 +82,7 @@ export type SetupContext = {
 	// Reporting
 	changed(): void;
 	diagnostic(error: MakooError, child?: string): void;
-	expose(patch: InjectionExpose): void;
+	internalExpose(patch: InternalExpose): void;
 
 	// Residue locks
 	isLocked(element: Element): boolean;
@@ -155,7 +151,7 @@ export function createInjection<Injection extends BaseInjection, Resolved>(
 	host: InjectionHost
 ): Injection {
 	let hasDeferredStart = false;
-	const kindFacts: InjectionExpose = {};
+	const kindFacts: InternalExpose = {};
 	let lastError: MakooError | undefined;
 	let removed = false;
 	let rootScope: Scope | undefined;
@@ -281,14 +277,14 @@ export function createInjection<Injection extends BaseInjection, Resolved>(
 		subscribe: notifier.subscribe
 	};
 	const injection = Object.freeze(
-		Object.assign(base, injectionkind.extend(resolved))
+		Object.assign(base, injectionkind.expose(resolved))
 	) as Injection;
 	host.track(injection, deliver);
 	const residueLocks = host.getLocks(name);
 	const context: SetupContext = {
 		changed: () => host.dirty(injection),
 		diagnostic: (error, child) => host.diagnostic(error, name, child),
-		expose: (patch) => Object.assign(kindFacts, patch),
+		internalExpose: (patch) => Object.assign(kindFacts, patch),
 
 		isLocked: residueLocks.isLocked,
 		lock: residueLocks.lock,
