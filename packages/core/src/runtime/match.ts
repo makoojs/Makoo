@@ -153,12 +153,7 @@ export function match(
 		// `stoppedElements` covers a child's own stop(); the whole WeakSet dies with this match instance,
 		// so group teardown adding entries is harmless.
 		if (options.mode === 'all' && outcome.reason === 'stopped') stoppedElements.add(element);
-		if (outcome.cleanupErrors.length) {
-			context.lock(element);
-			// Under isolate, per-child failures are not merged into the host; only child cleanup errors that arrive while the host is mid-teardown join the group aggregate
-			if (options.mode === 'all' && scope.isEnded)
-				scope.addCleanupErrors(outcome.cleanupErrors);
-		}
+		if (outcome.cleanupErrors.length) context.lock(element);
 		options.ended?.(element, outcome);
 		context.changed();
 		if (

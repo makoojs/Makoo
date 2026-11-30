@@ -2,7 +2,8 @@
  * The lifecycle ownership tree. Every resource registers on a scope; stopping a scope
  * ends its child scopes first, then runs its own cleanups in reverse registration order.
  * Supervision is a spawn-time option: under `escalate` a child's failure or cleanup
- * errors end the parent with them; under `isolate` they stay on the child.
+ * errors end a live parent; under `isolate` a child's own end leaves a live parent running.
+ * When a parent ends, cleanup errors from its child scopes join its outcome under either policy.
  */
 type ScopeNode = {
 	-readonly [K in keyof Scope]: Scope[K];
@@ -29,7 +30,7 @@ export type Scope = {
 	stop(): void;
 
 	// Registration
-	/** Merges cleanup errors collected elsewhere into this scope's outcome (used by `match`). */
+	/** Merges cleanup errors collected elsewhere into this scope's outcome (used by `mount` for adapter-reported errors). */
 	addCleanupErrors(errors: readonly unknown[]): void;
 	onCleanup(fn: () => void): void;
 	spawn(options: ScopeOptions): Scope;
@@ -80,8 +81,11 @@ function endScope(node: ScopeNode, reason: ScopeOutcome['reason'], error: unknow
 	if (node.isEnded) return;
 	node.isEnded = true;
 	node.tree.depth++;
-	// notify the childScopes stop
-	for (const child of [...node.childScopes]) endScope(child, 'stopped', undefined);
+	// Stop the child scopes; their cleanup errors belong to this teardown.
+	for (const child of [...node.childScopes]) {
+		endScope(child, 'stopped', undefined);
+		node.cleanupErrors.push(...child.cleanupErrors);
+	}
 	node.childScopes.clear();
 	// clean the childrens
 	for (const fn of node.cleanups.reverse()) {
@@ -95,13 +99,13 @@ function endScope(node: ScopeNode, reason: ScopeOutcome['reason'], error: unknow
 	node.outcome = { reason, error, cleanupErrors: [...node.cleanupErrors] };
 	node.ended?.(node.outcome);
 	const parent = node.parent;
-	//
+	// Escalating while still in the parent's childScopes lets the parent's teardown loop collect this scope's cleanup errors.
 	if (
 		parent &&
+		!parent.isEnded &&
 		node.supervision === 'escalate' &&
 		(error !== undefined || node.cleanupErrors.length)
 	) {
-		parent.addCleanupErrors(node.cleanupErrors);
 		endScope(
 			parent,
 			'failed',
@@ -110,6 +114,7 @@ function endScope(node: ScopeNode, reason: ScopeOutcome['reason'], error: unknow
 				: error
 		);
 	}
+	parent?.childScopes.delete(node);
 }
 
 function createScopeNode(parent: ScopeNode | undefined, options: ScopeOptions): ScopeNode {

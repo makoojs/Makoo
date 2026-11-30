@@ -242,12 +242,13 @@ describe('scope', () => {
 			expect(escalate).not.toHaveBeenCalled();
 		});
 
-		it('escalate: child cleanup errors join the parent outcome', () => {
+		it('escalate: child cleanup errors are counted once when the parent tears down', () => {
 			const scope = createRootScope();
 			scope.spawn({ setup: (s) => s.onCleanup(boom('child-cleanup')) });
 
 			scope.stop();
 
+			expect(scope.outcome?.cleanupErrors).toHaveLength(1);
 			expect(scope.outcome).toMatchObject({
 				reason: 'stopped',
 				cleanupErrors: [expect.objectContaining({ message: 'child-cleanup' })]
@@ -282,7 +283,7 @@ describe('scope', () => {
 			expect(scope.outcome).toBeUndefined();
 		});
 
-		it('isolate: child cleanup errors stay out of the parent outcome', () => {
+		it('isolate: child cleanup errors join the parent outcome when the parent tears down', () => {
 			const scope = createRootScope();
 			scope.spawn({
 				supervision: 'isolate',
@@ -290,17 +291,30 @@ describe('scope', () => {
 			});
 			scope.stop();
 
+			expect(scope.outcome?.cleanupErrors).toEqual([
+				expect.objectContaining({ message: 'child-cleanup' })
+			]);
+		});
+
+		it('isolate: a child cleanup failure on its own stop leaves the parent running', () => {
+			const scope = createRootScope();
+			const child = scope.spawn({
+				supervision: 'isolate',
+				setup: (s) => s.onCleanup(boom('child-cleanup'))
+			});
+
+			child.stop();
+
+			expect(scope.isEnded).toBe(false);
+			expect(scope.outcome).toBeUndefined();
+			scope.stop();
 			expect(scope.outcome?.cleanupErrors).toEqual([]);
 		});
 
 		it('merges errors passed to addCleanupErrors during teardown into the outcome', () => {
 			const scope = createRootScope();
-			scope.spawn({
-				supervision: 'isolate',
-				setup: (s) => s.onCleanup(boom('child-cleanup'))
-			});
-			// match merges child cleanup errors collected during group teardown into the host outcome
-			scope.onCleanup(() => scope.addCleanupErrors([new Error('child-cleanup')]));
+			// mount merges adapter-reported cleanup errors this way
+			scope.onCleanup(() => scope.addCleanupErrors([new Error('adapter-cleanup')]));
 
 			scope.stop();
 
