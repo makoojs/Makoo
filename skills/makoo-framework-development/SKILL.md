@@ -81,6 +81,7 @@ Tests guard public behavior and package contracts:
 - Assert exact outcomes: status values, error `code` via `toThrow(expect.objectContaining({ code }))`, the `cause` chain or aggregate `errors` when the behavior includes them, and call counts or order.
 - Reach every branch with a scenario the real environment can produce. If the only way in is forcing a DOM primitive into an impossible state, such as `isConnected` changing between two consecutive reads, the branch is unreachable: delete it.
 - Keep changes narrow: update tests for changed observable behavior without expanding unrelated coverage.
+- Never bend production design, signatures, optional parameters, or business logic to accommodate tests or avoid updating existing test call sites. Tests adapt to production code, never the reverse.
 
 `skills/makoo-test-review/SKILL.md` holds the review process, the smell list, and the mutation-testing workflow.
 
