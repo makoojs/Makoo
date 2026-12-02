@@ -189,30 +189,30 @@ describe('scope', () => {
 			const scope = createRootScope();
 			const error = new Error('child failed');
 			const mappedError = new Error('mapped child failure');
-			const escalate = vi.fn((_error: unknown) => mappedError);
+			const escalateAs = vi.fn((_error: unknown) => mappedError);
 			const child = scope.spawn({
 				setup: () => {
 					throw error;
 				},
-				errorHandles: { escalate }
+				errorHandles: { escalateAs }
 			});
 
 			expect(scope.outcome).toMatchObject({ reason: 'failed', error: mappedError });
 			expect(child.outcome).toMatchObject({ reason: 'failed', error });
-			expect(escalate).toHaveBeenCalledTimes(1);
-			expect(escalate).toHaveBeenCalledWith(error);
+			expect(escalateAs).toHaveBeenCalledTimes(1);
+			expect(escalateAs).toHaveBeenCalledWith(error);
 		});
 
 		it('does not map cleanup-only escalation', () => {
 			const scope = createRootScope();
 			const cleanupError = new Error('child cleanup failed');
-			const escalate = vi.fn((_error: unknown) => new Error('mapped'));
+			const escalateAs = vi.fn((_error: unknown) => new Error('mapped'));
 			const child = scope.spawn({
 				setup: (s) =>
 					s.onCleanup(() => {
 						throw cleanupError;
 					}),
-				errorHandles: { escalate }
+				errorHandles: { escalateAs }
 			});
 
 			child.stop();
@@ -222,24 +222,24 @@ describe('scope', () => {
 				error: undefined,
 				cleanupErrors: [cleanupError]
 			});
-			expect(escalate).not.toHaveBeenCalled();
+			expect(escalateAs).not.toHaveBeenCalled();
 		});
 
 		it('does not map an error under isolate supervision', () => {
 			const scope = createRootScope();
 			const error = new Error('isolated child failed');
-			const escalate = vi.fn((_error: unknown) => new Error('mapped'));
+			const escalateAs = vi.fn((_error: unknown) => new Error('mapped'));
 			const child = scope.spawn({
 				supervision: 'isolate',
 				setup: () => {
 					throw error;
 				},
-				errorHandles: { escalate }
+				errorHandles: { escalateAs }
 			});
 
 			expect(scope.isEnded).toBe(false);
 			expect(child.outcome).toMatchObject({ reason: 'failed', error });
-			expect(escalate).not.toHaveBeenCalled();
+			expect(escalateAs).not.toHaveBeenCalled();
 		});
 
 		it('escalate: child cleanup errors are counted once when the parent tears down', () => {

@@ -1,16 +1,14 @@
 import type { AdapterMountParams, MountAdapter } from '../adapter/types';
 import { coreErrors } from '../error/coreErrors';
 import { isMakooError } from '../error/MakooError';
-import type { Appearance } from '../runtime/match';
+import type { MountTarget } from '../runtime/injection';
 import type { DOMObserver } from '../runtime/observer';
 import type { ListenerInjection } from './listen';
 
 export type MountOptions = {
 	readonly adapter: MountAdapter;
 	readonly component: unknown;
-	readonly injection: AdapterMountParams['injection'];
 	readonly listener: (name: string) => ListenerInjection;
-	readonly name: string;
 	readonly observer: DOMObserver;
 	readonly props: unknown;
 };
@@ -20,8 +18,11 @@ export type MountOptions = {
  * component container, excludes it from self-matching, watches for host-side container
  * removal, calls `adapter.mount`, and registers unmount before container removal.
  */
-export function mount(element: Element, appearance: Appearance, options: MountOptions): void {
-	const { adapter, component, injection, listener, name, observer, props } = options;
+export function mount(target: MountTarget, options: MountOptions): void {
+	const { appearance, element, name } = target;
+	// Only component kinds mount; their public object is a ComponentInjection or ChildInjection
+	const injection = target.injection as AdapterMountParams['injection'];
+	const { adapter, component, listener, observer, props } = options;
 	const container = document.createElement('div');
 	element.append(container);
 	appearance.exclude(container);

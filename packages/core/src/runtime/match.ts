@@ -7,9 +7,6 @@ import type { Scope, ScopeOutcome } from './scope';
 export type AllMatchOptions = {
 	// Mode
 	mode: 'all';
-
-	// Callbacks
-	ended?(element: Element, outcome: ScopeOutcome): void;
 };
 
 export type FirstMatchOptions = {
@@ -19,13 +16,6 @@ export type FirstMatchOptions = {
 	// Waiting and reinjection
 	reinject?: boolean;
 	timeout?: number;
-
-	// Error reporting
-	detachedCode: 'MAKOO_MOUNT_TARGET_DETACHED' | 'MAKOO_LISTENER_TARGET_DETACHED';
-	name: string;
-
-	// Callbacks
-	ended?(element: Element, outcome: ScopeOutcome): void;
 };
 
 export type MatchOptions = AllMatchOptions | FirstMatchOptions;
@@ -34,9 +24,14 @@ export const DEFAULT_MATCH_TIMEOUT = 15_000;
 
 // Context
 
+/** Framework-side wiring of one `match` call: reporting, locks and instance machinery. */
 export type MatchContext = {
 	// Reporting
 	changed(): void;
+	/** Called once per appearance with its outcome, before `changed`. */
+	ended(element: Element, outcome: ScopeOutcome): void;
+	/** Owner name used in wait-timeout and detached errors. */
+	name: string;
 
 	// Residue locks
 	isLocked(element: Element): boolean;
@@ -154,7 +149,7 @@ export function match(
 		// so group teardown adding entries is harmless.
 		if (options.mode === 'all' && outcome.reason === 'stopped') stoppedElements.add(element);
 		if (outcome.cleanupErrors.length) context.lock(element);
-		options.ended?.(element, outcome);
+		context.ended(element, outcome);
 		context.changed();
 		if (
 			options.mode === 'first' &&
@@ -164,7 +159,12 @@ export function match(
 		) {
 			if (options.reinject) scan();
 			else
-				scope.fail(coreErrors.createRecorded(options.detachedCode, { name: options.name }));
+				scope.fail(
+					coreErrors.createRecorded('MAKOO_TARGET_DETACHED', {
+						name: context.name,
+						selector
+					})
+				);
 		}
 	};
 
@@ -185,7 +185,7 @@ export function match(
 				if (scope.isEnded || hasLiveAppearance()) return;
 				scope.fail(
 					coreErrors.createRecorded('MAKOO_TARGET_WAIT_TIMEOUT', {
-						name: options.name,
+						name: context.name,
 						selector,
 						timeout,
 						...(lockedSkipCount ? { lockedSkipped: lockedSkipCount } : {})

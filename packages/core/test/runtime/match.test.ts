@@ -21,6 +21,8 @@ function createTestBed() {
 		observer: createDomObserver(operation),
 		operation,
 		changed: vi.fn(),
+		ended: vi.fn(),
+		name: 'mount',
 		isLocked: (el) => locks.has(el),
 		lock: (el) => locks.add(el)
 	};
@@ -46,11 +48,7 @@ describe('match', () => {
 	});
 
 	describe('first mode', () => {
-		const first = {
-			mode: 'first' as const,
-			name: 'mount',
-			detachedCode: 'MAKOO_MOUNT_TARGET_DETACHED' as const
-		};
+		const first = { mode: 'first' as const };
 
 		it('runs setup synchronously on an already-connected element', () => {
 			document.body.innerHTML = '<div class="t"></div>';
@@ -119,7 +117,10 @@ describe('match', () => {
 			await flush();
 
 			expect(scope.outcome?.reason).toBe('failed');
-			expect(lastError(scope).code).toBe('MAKOO_MOUNT_TARGET_DETACHED');
+			expect(lastError(scope)).toMatchObject({
+				code: 'MAKOO_TARGET_DETACHED',
+				details: { name: 'mount', selector: '.t' }
+			});
 		});
 
 		it('reinjects after leave and restarts the timeout each round', async () => {
@@ -203,23 +204,6 @@ describe('match', () => {
 			expect(lastError(scope).details).toMatchObject({ lockedSkipped: 1 });
 		});
 
-		it('supports the listener detached code', async () => {
-			document.body.innerHTML = '<div class="t"></div>';
-			const { scope, context } = createTestBed();
-			match(
-				scope,
-				'.t',
-				{ mode: 'first', name: 'l', detachedCode: 'MAKOO_LISTENER_TARGET_DETACHED' },
-				context,
-				vi.fn()
-			);
-
-			document.querySelector('.t')?.remove();
-			await flush();
-
-			expect(lastError(scope).code).toBe('MAKOO_LISTENER_TARGET_DETACHED');
-		});
-
 		it('stops matching once its scope is stopped', async () => {
 			const { scope, context } = createTestBed();
 			const setup = vi.fn();
@@ -266,8 +250,8 @@ describe('match', () => {
 			const setup = vi.fn(() => {
 				throw new Error('mount exploded');
 			});
-			const ended = vi.fn();
-			match(scope, '.t', { mode: 'all', ended }, context, setup);
+			const ended = vi.mocked(context.ended);
+			match(scope, '.t', { mode: 'all' }, context, setup);
 
 			// isolate: the host scope is unaffected
 			expect(scope.isEnded).toBe(false);
@@ -296,8 +280,8 @@ describe('match', () => {
 			document.body.innerHTML = '<div class="t"></div>';
 			const { scope, context } = createTestBed();
 			const el = document.querySelector('.t') as Element;
-			const ended = vi.fn();
-			const handle = match(scope, '.t', { mode: 'all', ended }, context, vi.fn());
+			const ended = vi.mocked(context.ended);
+			const handle = match(scope, '.t', { mode: 'all' }, context, vi.fn());
 
 			el.remove();
 			await flush();
@@ -431,8 +415,8 @@ describe('match', () => {
 		it('ends every appearance when the host scope is stopped', () => {
 			document.body.innerHTML = '<div class="t">a</div><div class="t">b</div>';
 			const { scope, context } = createTestBed();
-			const ended = vi.fn();
-			match(scope, '.t', { mode: 'all', ended }, context, vi.fn());
+			const ended = vi.mocked(context.ended);
+			match(scope, '.t', { mode: 'all' }, context, vi.fn());
 
 			scope.stop();
 

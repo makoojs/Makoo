@@ -1,9 +1,8 @@
-import type { MountAdapter } from '../adapter/types';
 import { coreErrors } from '../error/coreErrors';
 import type { MakooError } from '../error/MakooError';
-import type { ListenerInjection } from '../injections/listen';
+import type { Appearance } from './match';
 import type { DOMObserver } from './observer';
-import { createScope, type Scope, type ScopeOutcome } from './scope';
+import { createStateTree, type StateTree } from './stateNode';
 
 /** Fields every injection object shares; a kind's `expose` adds the rest. */
 export type BaseInjection = {
@@ -17,10 +16,9 @@ export type BaseInjection = {
 	subscribe(fn: () => void): () => void;
 };
 
-/** Facts a kind exposes to the injection for status derivation and notification delivery. */
-export type InternalExpose = {
-	live?(): boolean;
-	deliver?(): void;
+/** Injection-lifetime capabilities handed to `create`: valid from registration until `remove`. */
+export type InjectionContext = {
+	stateNode: StateTree['stateNode'];
 };
 
 /** The instance-level machinery the injection delegates to (built per Core Instance). */
@@ -39,17 +37,17 @@ export type InjectionHost = {
 	// Instance services
 	/** Throws `MAKOO_INSTANCE_DISPOSED` when the instance is closed; guards every launch (start and deferred start). */
 	assertOpen(): void;
-	adapter(name: string): MountAdapter;
 	diagnostic(error: MakooError, name?: string, child?: string): void;
-	listener(name: string): ListenerInjection;
 	getLocks(key: string | readonly string[]): LockView;
+	/** Mounts a component into the target Appearance; wired by the instance to the adapter registry. */
+	mount(target: MountTarget, declaration: MountDeclaration): void;
 	readonly observer: DOMObserver;
 };
 
 /**
- * What a new injection type provides: its name, the active word used while running, and
- * a setup that registers lifecycle work on the given scope. The injection owns commands,
- * status derivation and notifications — kinds never write status themselves.
+ * What a new injection type provides: its name, the active word used while running, a
+ * batch-time `resolve`, and a `create` that returns the kind's fields and per-round setup.
+ * The framework owns commands, status derivation, notifications, locks and scopes.
  */
 export type InjectionKind<Declaration, Injection extends BaseInjection, Resolved = Declaration> = {
 	// Identity
@@ -57,17 +55,35 @@ export type InjectionKind<Declaration, Injection extends BaseInjection, Resolved
 	readonly kind: string;
 
 	// Lifecycle
-	resolve(declaration: Declaration, getAdapter: (name: string) => MountAdapter): Resolved;
-	/** Adds kind-specific fields to the shared public injection. */
-	expose(resolved: Resolved): Omit<Injection, keyof BaseInjection>;
-	setup(scope: Scope, resolved: Resolved, context: SetupContext, injection: Injection): void;
+	resolve(declaration: Declaration, getAdapter: (name: string) => unknown): Resolved;
+	create(resolved: Resolved, injectionContext: InjectionContext): KindContribution<Injection>;
 };
 
 export type InjectionStatus = 'bound' | 'collecting' | 'failed' | 'idle' | 'mounted' | 'waiting';
 
+/** What a kind hands the framework for one injection: its public fields and its per-round setup. */
+export type KindContribution<Injection extends BaseInjection> = {
+	expose: Omit<Injection, keyof BaseInjection>;
+	setup(setupContext: SetupContext): void;
+};
+
 export type LockView = {
 	isLocked(element: Element): boolean;
 	lock(element: Element): void;
+};
+
+export type MountDeclaration = {
+	readonly adapter: string;
+	readonly component: unknown;
+	readonly props?: unknown;
+};
+
+export type MountTarget = {
+	readonly appearance: Appearance;
+	readonly element: Element;
+	/** The current scope's public object, handed through to the adapter unread. */
+	readonly injection: object;
+	readonly name: string;
 };
 
 export type OperationContext = Pick<
@@ -77,72 +93,19 @@ export type OperationContext = Pick<
 	isRemoved(injection: BaseInjection): boolean;
 };
 
-/** Instance machinery provided to setup, bound to one injection. */
+/** One setup round's capabilities; `match`, `mount` and `onCleanup` act on the current scope. */
 export type SetupContext = {
-	// Reporting
-	changed(): void;
-	diagnostic(error: MakooError, child?: string): void;
-	internalExpose(patch: InternalExpose): void;
-
-	// Residue locks
-	isLocked(element: Element): boolean;
-	lock(element: Element): void;
-	getLocks(subKey: string): LockView;
-
-	// Instance machinery
-	adapter(name: string): MountAdapter;
-	listener(name: string): ListenerInjection;
-	readonly observer: DOMObserver;
-	operation<T>(run: () => T): T;
+	diagnostic(error: MakooError): void;
+	match(
+		mode: 'first',
+		selector: string,
+		declaration: { readonly reinject?: boolean; readonly timeout?: number },
+		setup: (element: Element) => void
+	): void;
+	match(mode: 'all', selector: string, setup: (element: Element) => void): void;
+	mount(declaration: MountDeclaration): void;
+	onCleanup(fn: () => void): void;
 };
-
-type StateSnapshot = {
-	readonly status: InjectionStatus;
-	readonly lastError: MakooError | undefined;
-};
-
-export type StateNotifier = {
-	subscribe(fn: () => void): () => void;
-	/** Notifies subscribers if the snapshot changed since the last delivery. */
-	deliver(diagnostic: (error: MakooError) => void): void;
-};
-
-export function createStateNotifier(
-	owner: string,
-	getSnapshot: () => StateSnapshot
-): StateNotifier {
-	const subscribers = new Set<() => void>();
-	let lastDelivered: StateSnapshot = { status: 'idle', lastError: undefined };
-
-	return {
-		subscribe(fn) {
-			subscribers.add(fn);
-			return () => subscribers.delete(fn);
-		},
-		deliver(diagnostic) {
-			const snapshot = getSnapshot();
-			if (
-				lastDelivered.status === snapshot.status &&
-				lastDelivered.lastError === snapshot.lastError
-			)
-				return;
-			lastDelivered = snapshot;
-			for (const fn of [...subscribers]) {
-				try {
-					fn();
-				} catch (cause) {
-					const error = coreErrors.create(
-						'MAKOO_STATE_SUBSCRIBER_FAILED',
-						{ owner },
-						{ cause }
-					);
-					console.error(error);
-					diagnostic(error);
-				}
-			}
-		}
-	};
-}
 
 export function createInjection<Injection extends BaseInjection, Resolved>(
 	resolved: Resolved,
@@ -151,90 +114,34 @@ export function createInjection<Injection extends BaseInjection, Resolved>(
 	host: InjectionHost
 ): Injection {
 	let hasDeferredStart = false;
-	const kindFacts: InternalExpose = {};
-	let lastError: MakooError | undefined;
 	let removed = false;
-	let rootScope: Scope | undefined;
 
-	const hasScopeErrors = (outcome: ScopeOutcome | undefined) =>
-		outcome !== undefined && (outcome.error !== undefined || outcome.cleanupErrors.length > 0);
-	// Per-injection busy flag: only this injection's scope tree running setup or teardown counts; calls across injections are never deferred
-	const isTransitioning = () => rootScope?.isTransitioning ?? false;
+	const tree = createStateTree({
+		active: injectionkind.active,
+		changed: () => host.dirty(injection),
+		host,
+		name
+	});
+	const root = tree.root;
+	const contribution = injectionkind.create(resolved, { stateNode: tree.stateNode });
 
-	// auto State derivation
-	const deriveStatus = (): InjectionStatus => {
-		if (rootScope && !rootScope.isEnded) {
-			if (injectionkind.active === 'collecting') return 'collecting';
-			return kindFacts.live?.() ? injectionkind.active : 'waiting';
-		}
-		return hasScopeErrors(rootScope?.outcome) ? 'failed' : 'idle';
-	};
-	const notifier = createStateNotifier(`"${name}"`, () => ({
-		status: deriveStatus(),
-		lastError
-	}));
-
-	const launch = () => {
-		// this round clear the lastError
-		lastError = undefined;
-		// create root scope
-		rootScope = createScope({
-			setup: (s) => {
-				// Assign the root scope before running setup so stop()/remove() called inside setup can reach it
-				rootScope = s;
-				injectionkind.setup(s, resolved, context, injection);
-			},
-			ended: (outcome) => {
-				if (hasScopeErrors(outcome)) {
-					// The execution failure that triggered teardown comes first, cleanup errors follow
-					lastError = outcome.cleanupErrors.length
-						? coreErrors.createRecorded(
-								'MAKOO_INJECTION_CLEANUP_FAILED',
-								{ name },
-								{
-									errors: [outcome.error, ...outcome.cleanupErrors].filter(
-										(e) => e !== undefined
-									)
-								}
-							)
-						: (outcome.error as MakooError);
-					console.error(lastError);
-				}
-				// The injection status has changed; awaiting re-derivation later.
-				host.dirty(injection);
-			},
-			// Setup stopped itself and then threw: the outcome stays "stopped", the error only goes to console (diagnostic is left to ticket 09)
-			errorHandles: { uncaughtSetup: (cause) => console.error(cause) }
-		});
-		host.dirty(injection);
-	};
-	const deliver = () => {
-		notifier.deliver((error) => host.diagnostic(error, name));
-		kindFacts.deliver?.();
-	};
+	const launch = () => root.run(contribution.setup, injection);
 	const flushStart = () => {
 		if (!hasDeferredStart) return;
 		hasDeferredStart = false;
 		// A deferred start is dropped when the run ended with errors: status stays failed until start() is called again
-		if (removed || (rootScope && !rootScope.isEnded) || hasScopeErrors(rootScope?.outcome))
-			return;
+		if (removed || root.isRunning || root.hasErrors) return;
 		host.assertOpen();
 		launch();
 	};
-	const base: BaseInjection = {
+	const commands = {
 		kind: injectionkind.kind,
 		name,
-		get status() {
-			return deriveStatus();
-		},
-		get lastError() {
-			return lastError;
-		},
 		start() {
 			// A disposed instance answers DISPOSED even for the injections it just removed.
 			host.assertOpen();
 			if (removed) throw coreErrors.createThrowable('MAKOO_INJECTION_REMOVED', { name });
-			if (isTransitioning()) {
+			if (root.isTransitioning) {
 				// This injection is mid setup/teardown: only set the flag, the start runs at flush time
 				if (!hasDeferredStart) {
 					hasDeferredStart = true;
@@ -244,22 +151,22 @@ export function createInjection<Injection extends BaseInjection, Resolved>(
 			}
 			host.operation(() => {
 				host.assertOpen();
-				if (rootScope && !rootScope.isEnded) return;
+				if (root.isRunning) return;
 				launch();
 			});
 		},
 		stop() {
 			host.operation(() => {
 				hasDeferredStart = false;
-				if (rootScope?.outcome !== undefined) {
+				if (root.scope?.outcome !== undefined) {
 					// Consume the settled outcome: failed → idle, lastError is kept.
-					rootScope = undefined;
+					root.consume();
 					host.dirty(injection);
 					return;
 				}
 				// Mid-teardown (isEnded without outcome): a no-op — the in-flight end
 				// delivers its outcome, including any cleanup failure, through ended.
-				rootScope?.stop();
+				root.scope?.stop();
 			});
 		},
 		remove() {
@@ -269,32 +176,15 @@ export function createInjection<Injection extends BaseInjection, Resolved>(
 				hasDeferredStart = false;
 				// Settled: consume it like stop(). Live: end it now. Mid-teardown: stop() is a
 				// no-op and the in-flight end settles the outcome; removal never waits for it.
-				if (rootScope?.outcome !== undefined) rootScope = undefined;
-				else rootScope?.stop();
+				if (root.scope?.outcome !== undefined) root.consume();
+				else root.scope?.stop();
 				host.removed(injection);
 			});
-		},
-		subscribe: notifier.subscribe
+		}
 	};
-	const injection = Object.freeze(
-		Object.assign(base, injectionkind.expose(resolved))
-	) as Injection;
-	host.track(injection, deliver);
-	const residueLocks = host.getLocks(name);
-	const context: SetupContext = {
-		changed: () => host.dirty(injection),
-		diagnostic: (error, child) => host.diagnostic(error, name, child),
-		internalExpose: (patch) => Object.assign(kindFacts, patch),
-
-		isLocked: residueLocks.isLocked,
-		lock: residueLocks.lock,
-		getLocks: (subKey) => host.getLocks([name, subKey]),
-
-		adapter: host.adapter,
-		listener: host.listener,
-		observer: host.observer,
-		operation: host.operation
-	};
+	// Copy by descriptor so getters in `expose` (e.g. a live list) stay live
+	const injection = root.flatten(commands, contribution.expose) as unknown as Injection;
+	host.track(injection, tree.deliver);
 	return injection;
 }
 

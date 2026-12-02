@@ -8,6 +8,7 @@ import type { MakooError } from '../error/MakooError';
 import type { ComponentInjection } from '../injections/inject';
 import { kinds } from '../injections/kinds';
 import type { ListenerInjection } from '../injections/listen';
+import { mount } from '../injections/mount';
 import {
 	type BaseInjection,
 	createInjection,
@@ -81,13 +82,13 @@ export function createMakoo(): MakooRuntime {
 		emit({ type: 'injection-removed', name: injection.name });
 	});
 
+	const observer = createDomObserver((run) => operations.operation(run));
 	const host: InjectionHost = {
 		defer: operations.defer,
 		dirty: operations.dirty,
 		operation: operations.operation,
 		removed: operations.removed,
 		track: operations.track,
-		adapter: (name) => adapters.get(name),
 		assertOpen,
 		diagnostic: (error, name, child) =>
 			emit({
@@ -96,9 +97,16 @@ export function createMakoo(): MakooRuntime {
 				...(child !== undefined ? { child } : {}),
 				error
 			}),
-		listener: (name) => getListenerInjection(name),
 		getLocks: createResidueLocks(),
-		observer: createDomObserver((run) => operations.operation(run))
+		mount: (target, declaration) =>
+			mount(target, {
+				adapter: adapters.get(declaration.adapter),
+				component: declaration.component,
+				listener: (name) => getListenerInjection(name),
+				observer,
+				props: declaration.props
+			}),
+		observer
 	};
 
 	return {

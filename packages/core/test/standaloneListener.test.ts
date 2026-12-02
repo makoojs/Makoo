@@ -355,4 +355,28 @@ describe('standalone host listeners', () => {
 		expect(fresh).toHaveBeenCalledOnce(); // bound to the second host only, never stacked on the first
 		consoleError.mockRestore();
 	});
+
+	it('fails with MAKOO_TARGET_DETACHED when the target disconnects without reinject', async () => {
+		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const core = createMakoo();
+		core.apply([
+			listen({
+				name: 'play',
+				listenAt: '.host',
+				type: 'click',
+				reinject: false,
+				callback: vi.fn()
+			})
+		]);
+		const handle = core.listener('play');
+		expect(handle.status).toBe('bound');
+
+		document.querySelector('.host')?.remove();
+		await vi.waitFor(() => expect(handle.status).toBe('failed'), { interval: 1 });
+		expect(handle.lastError).toMatchObject({
+			code: 'MAKOO_TARGET_DETACHED',
+			details: { name: 'play', selector: '.host' }
+		});
+		consoleError.mockRestore();
+	});
 });

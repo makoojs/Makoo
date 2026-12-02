@@ -2,8 +2,6 @@ import { coreErrors } from '../error/coreErrors';
 import type { MakooError } from '../error/MakooError';
 import type { ListenerStatus, MakooListenerDeclaration } from '../listener/types';
 import type { InjectionKind, SetupContext } from '../runtime/injection';
-import { type MatchHandle, match } from '../runtime/match';
-import type { Scope } from '../runtime/scope';
 import { checkSelector } from '../runtime/selector';
 
 /**
@@ -29,42 +27,29 @@ export const listenerKind: InjectionKind<MakooListenerDeclaration, ListenerInjec
 		checkSelector('listenAt', declaration.listenAt);
 		return declaration;
 	},
-	expose: () => ({}),
-	setup(scope, declaration, context) {
-		const handle = setupListener(scope, declaration, context);
-		context.internalExpose({ live: () => handle.appearances().length > 0 });
-	}
+	create: (declaration) => ({
+		expose: {},
+		setup: (setupContext) => setupListener(setupContext, declaration)
+	})
 };
 
 /**
  * Seeks the first listener target and binds the event handler; also used by `inject`
- * for attached listeners. Cleanup failures residue-lock the element via `match`.
+ * for attached listeners.
  */
 export function setupListener(
-	scope: Scope,
-	declaration: MakooListenerDeclaration,
-	context: SetupContext
-): MatchHandle {
-	return match(
-		scope,
-		declaration.listenAt,
-		{
-			mode: 'first',
-			reinject: declaration.reinject,
-			timeout: declaration.timeout,
-			detachedCode: 'MAKOO_LISTENER_TARGET_DETACHED',
-			name: declaration.name
-		},
-		context,
-		(element, appearance) => bindListener(element, appearance, declaration, context)
+	setupContext: SetupContext,
+	declaration: MakooListenerDeclaration
+): void {
+	setupContext.match('first', declaration.listenAt, declaration, (element) =>
+		bindListener(element, declaration, setupContext)
 	);
 }
 
 function bindListener(
 	element: Element,
-	appearance: Scope,
 	declaration: MakooListenerDeclaration,
-	context: SetupContext
+	setupContext: SetupContext
 ): void {
 	const handler = (event: Event) => {
 		const report = (cause: unknown) => {
@@ -74,7 +59,7 @@ function bindListener(
 				{ cause }
 			);
 			console.error(error);
-			context.diagnostic(error);
+			setupContext.diagnostic(error);
 		};
 		try {
 			const result = declaration.callback.call(element, event);
@@ -92,7 +77,7 @@ function bindListener(
 			{ cause }
 		);
 	}
-	appearance.onCleanup(() => {
+	setupContext.onCleanup(() => {
 		try {
 			element.removeEventListener(declaration.type, handler, {
 				capture: declaration.capture

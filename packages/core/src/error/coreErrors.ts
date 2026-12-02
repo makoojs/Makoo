@@ -10,6 +10,16 @@ const coreErrorTable = {
 		category: 'configuration',
 		message: (d: { name: string }) => `Unknown adapter "${d.name}"`
 	},
+	MAKOO_CALL_OUTSIDE_MATCH: {
+		category: 'configuration',
+		message: (d: { call: 'bind' | 'mount' }) =>
+			`${d.call}() must be called synchronously inside a match callback`
+	},
+	MAKOO_CALL_OUTSIDE_SETUP: {
+		category: 'configuration',
+		message: (d: { call: 'bind' | 'launch' | 'match' | 'mount' | 'onCleanup' }) =>
+			`${d.call}() must be called synchronously inside a setup`
+	},
 	MAKOO_DECLARATION_INVALID: {
 		category: 'configuration',
 		message: (d: { reason: string }) => d.reason
@@ -18,6 +28,10 @@ const coreErrorTable = {
 		category: 'configuration',
 		message: (d: { name: string; at?: string }) =>
 			`Injection name "${d.name}" is already occupied${d.at === undefined ? '' : ` (${d.at})`}`
+	},
+	MAKOO_STATE_NODE_ALREADY_BOUND: {
+		category: 'configuration',
+		message: (d: { name: string }) => `State node "${d.name}" is already bound`
 	},
 
 	// control：当前状态下不允许的调用，抛出
@@ -65,6 +79,11 @@ const coreErrorTable = {
 	MAKOO_MOUNT_TARGET_DETACHED: {
 		category: 'execution',
 		message: (d: { name: string }) => `Mount target "${d.name}" disconnected`
+	},
+	MAKOO_TARGET_DETACHED: {
+		category: 'execution',
+		message: (d: { name: string; selector: string }) =>
+			`Target "${d.selector}" of "${d.name}" disconnected`
 	},
 	MAKOO_TARGET_WAIT_TIMEOUT: {
 		category: 'execution',

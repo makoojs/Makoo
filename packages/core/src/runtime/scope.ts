@@ -44,7 +44,7 @@ export type Scope = {
 
 export type ScopeErrorHandles = {
 	/** Maps this scope's error when it escalates to the parent; the parent ends with the mapped error. Not called for cleanup-only escalation or under `isolate`. This scope's own outcome keeps the original error. */
-	readonly escalate?: (error: unknown) => unknown;
+	readonly escalateAs?: (error: unknown) => unknown;
 	/**
 	 * Called when `setup` throws after this scope has already ended — typically because
 	 * setup stopped its own scope and then threw. The outcome is settled and cannot change,
@@ -109,8 +109,8 @@ function endScope(node: ScopeNode, reason: ScopeOutcome['reason'], error: unknow
 		endScope(
 			parent,
 			'failed',
-			error !== undefined && node.errorHandles.escalate
-				? node.errorHandles.escalate(error)
+			error !== undefined && node.errorHandles.escalateAs
+				? node.errorHandles.escalateAs(error)
 				: error
 		);
 	}

@@ -9,7 +9,6 @@ import {
 	type SetupContext
 } from '../../src/runtime/injection';
 import { createDomObserver } from '../../src/runtime/observer';
-import type { Scope } from '../../src/runtime/scope';
 
 function createHarness() {
 	const removed: BaseInjection[] = [];
@@ -23,15 +22,12 @@ function createHarness() {
 		operation: ops.operation,
 		removed: ops.removed,
 		track: ops.track,
-		adapter: () => {
-			throw new Error('unused adapter');
-		},
 		observer: createDomObserver(ops.operation),
 		assertOpen: () => {
 			if (!open.value) throw coreErrors.createThrowable('MAKOO_INSTANCE_DISPOSED');
 		},
-		listener: () => {
-			throw new Error('unused listener');
+		mount: () => {
+			throw new Error('unused mount');
 		},
 		getLocks: () => ({ isLocked: (el) => locks.has(el), lock: (el) => locks.add(el) }),
 		diagnostic: (error) => diagnostics.push(error)
@@ -44,34 +40,35 @@ function createHarness() {
 	return { host, ops, spawn, removed, diagnostics, open, locks };
 }
 
-/** Fake injection kind: `live` is controlled by an external flag; extra setup behavior can be injected. */
+/** Fake injection kind: live once a `.live` element is matched; extra setup behavior can be injected. */
 function fakeKind(active: 'mounted' | 'bound' | 'collecting' = 'mounted') {
-	const state = { live: false };
 	const hooks = {
-		setup: undefined as undefined | ((scope: Scope, context: SetupContext) => void),
+		setup: undefined as undefined | ((setupContext: SetupContext) => void),
 		cleanups: [] as (() => void)[]
 	};
 	const kind: InjectionKind<unknown, BaseInjection> = {
 		kind: 'test',
 		active,
 		resolve: (declaration) => declaration,
-		expose: () => ({}),
-		setup: (scope, _declaration, context) => {
-			context.internalExpose({ live: () => state.live });
-			for (const fn of hooks.cleanups) scope.onCleanup(fn);
-			hooks.setup?.(scope, context);
-		}
+		create: () => ({
+			expose: {},
+			setup: (setupContext) => {
+				setupContext.match('first', '.live', { reinject: true }, () => {});
+				for (const fn of hooks.cleanups) setupContext.onCleanup(fn);
+				hooks.setup?.(setupContext);
+			}
+		})
 	};
-	return { kind, state, hooks };
+	return { kind, hooks };
 }
 
-// The changed signal goes through the injection's dirty: simulates match's facts changing
-const markChanged = (injection: BaseInjection, host: InjectionHost) =>
-	host.operation(() => host.dirty(injection));
+const showLiveTarget = () =>
+	document.body.insertAdjacentHTML('beforeend', '<div class="live"></div>');
 
 describe('injection', () => {
 	let consoleError: { mockRestore(): unknown } | undefined;
 	afterEach(() => {
+		document.body.innerHTML = '';
 		consoleError?.mockRestore();
 		consoleError = undefined;
 	});
@@ -91,17 +88,16 @@ describe('injection', () => {
 			expect(setup).toHaveBeenCalledTimes(1);
 		});
 
-		it('derives waiting while live() is false and the active word once live', () => {
+		it('derives waiting until its match is live, then the active word', async () => {
 			const harness = createHarness();
-			const { kind, state } = fakeKind();
+			const { kind } = fakeKind();
 			const injection = harness.spawn('d', kind, 'a');
 
 			injection.start();
 			expect(injection.status).toBe('waiting');
 
-			state.live = true;
-			markChanged(injection, harness.host);
-			expect(injection.status).toBe('mounted');
+			showLiveTarget();
+			await vi.waitFor(() => expect(injection.status).toBe('mounted'));
 		});
 
 		it('returns the collecting word while running regardless of live', () => {
@@ -234,8 +230,8 @@ describe('injection', () => {
 			const setup = vi.fn();
 			hooks.setup = setup;
 			const injection = harness.spawn('d', kind, 'a');
-			hooks.setup = (scope) => {
-				setup(scope);
+			hooks.setup = (setupContext) => {
+				setup(setupContext);
 				injection.start(); // this injection is mid-transition → only sets the flag; the scope is already live, so the deferred start is a no-op
 			};
 
@@ -411,18 +407,17 @@ describe('injection', () => {
 	});
 
 	describe('notifications', () => {
-		it('notifies subscribers once per change with merged final state', () => {
+		it('notifies subscribers once per change with merged final state', async () => {
 			const harness = createHarness();
-			const { kind, state } = fakeKind();
+			const { kind } = fakeKind();
 			const injection = harness.spawn('d', kind, 'a');
 			const seen: string[] = [];
 			injection.subscribe(() => seen.push(injection.status));
 
 			injection.start();
-			state.live = true;
-			markChanged(injection, harness.host);
+			showLiveTarget();
 
-			expect(seen).toEqual(['waiting', 'mounted']);
+			await vi.waitFor(() => expect(seen).toEqual(['waiting', 'mounted']));
 		});
 
 		it('notifies in registration order when several injections change in one operation', () => {

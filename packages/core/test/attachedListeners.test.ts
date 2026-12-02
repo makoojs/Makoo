@@ -340,7 +340,10 @@ describe('attached host listeners', () => {
 		play.remove();
 		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
 		expect(listenerOf(panel, 'play').status).toBe('failed');
-		expect(listenerOf(panel, 'play').lastError?.code).toBe('MAKOO_LISTENER_UNBIND_FAILED');
+		expect(listenerOf(panel, 'play').lastError).toMatchObject({
+			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
+			errors: [expect.objectContaining({ code: 'MAKOO_LISTENER_UNBIND_FAILED', cause })]
+		});
 		expect(unmount).toHaveBeenCalledOnce();
 		expect(panel.lastError).toMatchObject({
 			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
@@ -541,7 +544,7 @@ describe('attached host listeners', () => {
 			expect.objectContaining({
 				code: 'MAKOO_STATE_SUBSCRIBER_FAILED',
 				cause: subscriberError,
-				message: expect.stringContaining('"panel" listener "play"')
+				message: expect.stringContaining('"play" in "panel"')
 			})
 		);
 	});

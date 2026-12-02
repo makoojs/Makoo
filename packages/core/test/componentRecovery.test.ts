@@ -189,7 +189,7 @@ describe('injection target recovery', () => {
 		controls.push(panel);
 		expect(unmount).toHaveBeenCalledOnce();
 		expect(panel.status).toBe('failed');
-		expect(panel.lastError?.code).toBe('MAKOO_MOUNT_TARGET_DETACHED');
+		expect(panel.lastError?.code).toBe('MAKOO_TARGET_DETACHED');
 	});
 
 	it('starts validity observation on the shared observer and cleans it up on stop', async () => {
@@ -222,7 +222,7 @@ describe('injection target recovery', () => {
 		expect(unmount).toHaveBeenCalledExactlyOnceWith(container);
 		expect(container.isConnected).toBe(false);
 		expect(panel.status).toBe('failed');
-		expect(panel.lastError?.code).toBe('MAKOO_MOUNT_TARGET_DETACHED');
+		expect(panel.lastError?.code).toBe('MAKOO_TARGET_DETACHED');
 		expect(mount).toHaveBeenCalledOnce();
 	});
 });
