@@ -1,7 +1,5 @@
 import type {
-	ChildCommand,
-	ChildStatusHandle,
-	ComponentCommand,
+	ChildInjection,
 	ComponentInjection,
 	ComponentStatus,
 	ListenerInjection,
@@ -55,15 +53,15 @@ function stateSource<T>(initial: Readonly<T>) {
 	};
 }
 
-function componentCommandOf(command: ComponentCommand | ChildCommand): ComponentCommand {
+function componentCommandOf(
+	command: ReturnType<typeof useComponentCommand>
+): Pick<ComponentInjection, 'name' | 'remove' | 'start' | 'stop'> {
 	if (!('start' in command)) throw new Error('Expected a component');
 	return command;
 }
 
-function componentStatusHandleOf(
-	handle: ComponentInjection | ChildStatusHandle
-): ComponentInjection {
-	if (!('attachedListeners' in handle)) throw new Error('Expected a component');
+function componentStatusHandleOf(handle: ComponentInjection | ChildInjection): ComponentInjection {
+	if (handle.kind !== 'component') throw new Error('Expected a component');
 	return handle;
 }
 

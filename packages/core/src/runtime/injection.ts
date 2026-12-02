@@ -55,7 +55,7 @@ export type InjectionKind<Declaration, Injection extends BaseInjection, Resolved
 	readonly kind: string;
 
 	// Lifecycle
-	resolve(declaration: Declaration, getAdapter: (name: string) => unknown): Resolved;
+	resolve(declaration: Declaration, checkAdapter: (name: string) => void): Resolved;
 	create(resolved: Resolved, injectionContext: InjectionContext): KindContribution<Injection>;
 };
 

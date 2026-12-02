@@ -1,4 +1,4 @@
-import type { MountAdapter } from '../adapter/types';
+import type { AdapterMountParams, MountAdapter } from '../adapter/types';
 import type { DOMObserver } from '../dom/observer';
 import { coreErrors } from '../error/coreErrors';
 import type { MakooError } from '../error/MakooError';
@@ -102,7 +102,7 @@ export function createComponent(
 					component: config.component,
 					props: config.props,
 					container,
-					injection,
+					injection: injection as unknown as AdapterMountParams['injection'],
 					listener
 				});
 			},

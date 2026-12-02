@@ -1,5 +1,5 @@
-import type { ChildInjection } from '../component/types';
 import type { ComponentInjection } from '../injections/inject';
+import type { ChildInjection } from '../injections/injectEach';
 import type { ListenerInjection } from '../injections/listen';
 
 /** What Core passes to {@link MountAdapter.mount} for one component execution. */

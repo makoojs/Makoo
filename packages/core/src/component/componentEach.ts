@@ -1,4 +1,4 @@
-import type { MountAdapter } from '../adapter/types';
+import type { AdapterMountParams, MountAdapter } from '../adapter/types';
 import type { DOMObserver } from '../dom/observer';
 import { coreErrors } from '../error/coreErrors';
 import type { MakooError } from '../error/MakooError';
@@ -261,7 +261,7 @@ function startChild(each: ComponentEach, element: Element): void {
 						component: each.config.component,
 						props: each.config.props,
 						container,
-						injection,
+						injection: injection as unknown as AdapterMountParams['injection'],
 						listener: each.listener
 					}),
 				unmount: (mountHandle) => each.adapter.unmount(mountHandle)

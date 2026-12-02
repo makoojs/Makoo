@@ -1,5 +1,4 @@
 import type {
-	ChildCommand,
 	ChildInjection,
 	ComponentInjection,
 	ComponentStatus,
@@ -28,23 +27,13 @@ export type VueComponentContext = {
 
 export const componentContextKey: InjectionKey<VueComponentContext> = Symbol('makoo-component');
 
-export function isChildInjection(
-	injection: ComponentInjection | ChildInjection
-): injection is ChildInjection {
-	return 'command' in injection;
-}
-
-export function injectionName(injection: ComponentInjection | ChildInjection): string {
-	return isChildInjection(injection) ? injection.command.name : injection.name;
-}
-
 type VueComponentControls =
 	| Pick<ComponentInjection, 'name' | 'remove' | 'start' | 'stop'>
-	| ChildCommand;
+	| Pick<ChildInjection, 'name' | 'stop'>;
 
 /**
  * The current component's command, plus reactive status refs.
- * Inside a Child Injection the command is a {@link ChildCommand}: `stop` only, no `start`/`remove`.
+ * Inside a Child Injection the controls are `name` and `stop` only (no `start`/`remove`).
  */
 export type VueMakooComponent = VueComponentControls & {
 	/** The error that ended the last execution; not reactive. */
@@ -101,60 +90,54 @@ export function useMakooComponent(): VueMakooComponent {
 		throw vueErrors.createThrowable('MAKOO_VUE_HOOK_OUTSIDE_SCOPE');
 	}
 	const { injection } = context;
-	const isChild = isChildInjection(injection);
-	const componentName = injectionName(injection);
-	const componentStatus = isChild
-		? subscribeSnapshot(
-				() => injection.statusHandle.getSnapshot(),
-				(fn) => injection.statusHandle.subscribe(fn),
-				context.subscriptions
-			)
-		: subscribeSnapshot(
-				() => injection.status,
-				(fn) => injection.subscribe(fn),
-				context.subscriptions
-			);
-	const attached: [string, Readonly<Ref<ListenerStatus>>][] = isChild
-		? []
-		: Object.entries(injection.attachedListeners).flatMap(([name, view]) =>
-				view
-					? [
-							[
-								name,
-								subscribeSnapshot(
-									() => view.status,
-									(fn) => view.subscribe(fn),
-									context.subscriptions
-								)
+	const componentStatus = subscribeSnapshot(
+		() => injection.status,
+		(fn) => injection.subscribe(fn),
+		context.subscriptions
+	);
+	const attached: [string, Readonly<Ref<ListenerStatus>>][] =
+		injection.kind === 'component-child'
+			? []
+			: Object.entries(injection.attachedListeners).flatMap(([name, view]) =>
+					view
+						? [
+								[
+									name,
+									subscribeSnapshot(
+										() => view.status,
+										(fn) => view.subscribe(fn),
+										context.subscriptions
+									)
+								]
 							]
-						]
-					: []
-			);
+						: []
+				);
 	const listeners = new Map(attached);
 	const standaloneListeners = new Map<string, StandaloneSubscription>();
 	onScopeDispose(() => {
 		for (const entry of [...standaloneListeners.values()]) entry.release();
 	});
-	const controls: VueComponentControls = isChild
-		? { name: injection.command.name, stop: injection.command.stop }
-		: {
-				name: injection.name,
-				start: injection.start,
-				stop: injection.stop,
-				remove: injection.remove
-			};
+	const controls: VueComponentControls =
+		injection.kind === 'component-child'
+			? { name: injection.name, stop: injection.stop }
+			: {
+					name: injection.name,
+					start: injection.start,
+					stop: injection.stop,
+					remove: injection.remove
+				};
 	return {
 		...controls,
 		status: componentStatus,
 		get lastError() {
-			return isChild ? injection.statusHandle.lastError : injection.lastError;
+			return injection.lastError;
 		},
 		attachedListener(name) {
 			const listener = listeners.get(name);
 			if (!listener)
 				throw vueErrors.createThrowable('MAKOO_VUE_LISTENER_NOT_FOUND', {
 					name,
-					injection: componentName
+					injection: injection.name
 				});
 			return listener;
 		},

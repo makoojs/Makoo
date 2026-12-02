@@ -1,13 +1,13 @@
 import type { MountAdapter } from '../adapter/types';
 import type {
 	ComponentCommand,
-	ComponentEachInjection,
 	ComponentEachStatusHandle,
 	MakooComponentDeclaration,
 	MakooComponentEachDeclaration
 } from '../component/types';
 import type { MakooError } from '../error/MakooError';
 import type { ComponentInjection } from '../injections/inject';
+import type { ComponentEachInjection } from '../injections/injectEach';
 import type { ListenerInjection } from '../injections/listen';
 import type { MakooListenerDeclaration } from '../listener/types';
 

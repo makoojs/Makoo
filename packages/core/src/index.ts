@@ -2,10 +2,8 @@ export type { AdapterMountParams, MountAdapter } from './adapter/types';
 export { inject, injectEach } from './component/declaration';
 export type {
 	ChildCommand,
-	ChildInjection,
 	ChildStatusHandle,
 	ComponentCommand,
-	ComponentEachInjection,
 	ComponentEachStatus,
 	ComponentEachStatusHandle,
 	ComponentStatus,
@@ -23,6 +21,11 @@ export {
 } from './error/defineMakooErrors';
 export { type ErrorCategory, isMakooError, MakooError } from './error/MakooError';
 export type { ComponentInjection, ListenerView } from './injections/inject';
+export type {
+	ChildInjection,
+	ChildStatus,
+	ComponentEachInjection
+} from './injections/injectEach';
 export type { ListenerInjection } from './injections/listen';
 export { createMakoo } from './instance/createMakoo';
 export type {

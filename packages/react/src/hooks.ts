@@ -1,7 +1,5 @@
 import type {
-	ChildCommand,
 	ChildInjection,
-	ChildStatusHandle,
 	ComponentInjection,
 	ComponentStatus,
 	ListenerInjection,
@@ -27,23 +25,13 @@ type ReactStandaloneListener = Pick<
 
 export const MakooComponentContext = createContext<MakooComponentContextValue | null>(null);
 
-export function isChildInjection(
-	injection: ComponentInjection | ChildInjection
-): injection is ChildInjection {
-	return 'command' in injection;
-}
-
-export function injectionName(injection: ComponentInjection | ChildInjection): string {
-	return isChildInjection(injection) ? injection.command.name : injection.name;
-}
-
 type ReactComponentCommand =
 	| Pick<ComponentInjection, 'name' | 'remove' | 'start' | 'stop'>
-	| ChildCommand;
+	| Pick<ChildInjection, 'name' | 'stop'>;
 
 /**
  * Returns the stable command for this mount: a top-level component command (`name`, `start`,
- * `stop`, `remove`), or a `ChildCommand` (`{ name, stop }`) inside an Each Child.
+ * `stop`, `remove`), or `{ name, stop }` inside an Each Child.
  *
  * Every Makoo hook throws a {@link MakooError} with `REACT_HOOK_OUTSIDE_COMPONENT` when called
  * outside a component tree mounted by the React adapter.
@@ -52,8 +40,8 @@ export function useComponentCommand(): ReactComponentCommand {
 	const { injection } = useComponentContext();
 	return useMemo<ReactComponentCommand>(
 		() =>
-			isChildInjection(injection)
-				? injection.command
+			injection.kind === 'component-child'
+				? { name: injection.name, stop: injection.stop }
 				: {
 						name: injection.name,
 						start: injection.start,
@@ -64,10 +52,9 @@ export function useComponentCommand(): ReactComponentCommand {
 	);
 }
 
-/** Returns the injection or child status handle for this mount; reading it, including lastError, does not subscribe. */
-export function useComponentStatusHandle(): ComponentInjection | ChildStatusHandle {
-	const { injection } = useComponentContext();
-	return isChildInjection(injection) ? injection.statusHandle : injection;
+/** Returns the injection or child handle for this mount; reading it, including lastError, does not subscribe. */
+export function useComponentStatusHandle(): ComponentInjection | ChildInjection {
+	return useComponentContext().injection;
 }
 
 /**
@@ -79,10 +66,7 @@ export function useComponentStatus<T>(select: (status: ComponentStatus) => T): T
 export function useComponentStatus<T>(select?: (status: ComponentStatus) => T) {
 	const { injection } = useComponentContext();
 	const view = useMemo<StateView<ComponentStatus>>(
-		() =>
-			isChildInjection(injection)
-				? injection.statusHandle
-				: { getSnapshot: () => injection.status, subscribe: injection.subscribe },
+		() => ({ getSnapshot: () => injection.status, subscribe: injection.subscribe }),
 		[injection]
 	);
 	return useSelectedSnapshot(view, select);
@@ -100,11 +84,12 @@ export function useAttachedListenerStatus<T>(
 ): T;
 export function useAttachedListenerStatus<T>(name: string, select?: (status: ListenerStatus) => T) {
 	const { injection } = useComponentContext();
-	const listener = isChildInjection(injection) ? undefined : injection.attachedListeners[name];
+	const listener =
+		injection.kind === 'component-child' ? undefined : injection.attachedListeners[name];
 	if (!listener) {
 		throw reactErrors.createThrowable('MAKOO_REACT_LISTENER_NOT_FOUND', {
 			name,
-			injection: injectionName(injection)
+			injection: injection.name
 		});
 	}
 	const view = useMemo<StateView<ListenerStatus>>(

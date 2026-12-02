@@ -34,9 +34,9 @@ export type ListenerView = {
 export const componentKind: InjectionKind<MakooComponentDeclaration, ComponentInjection> = {
 	kind: 'component',
 	active: 'mounted',
-	resolve(declaration, getAdapter) {
+	resolve(declaration, checkAdapter) {
 		checkSelector('injectAt', declaration.injectAt);
-		getAdapter(declaration.adapter);
+		checkAdapter(declaration.adapter);
 		checkListeners(declaration);
 		declaration.listeners?.forEach((listener, index) => {
 			checkSelector(`listeners[${index}].listenAt`, listener.listenAt);

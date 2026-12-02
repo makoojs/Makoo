@@ -337,13 +337,13 @@ function snapshotInjection(
 				// Core emits no child-added event: reading children on every submission is
 				// what discovers new ones, and reading subscribes them.
 				children: injection.children.map((child) => ({
-					lastError: serializeError(child.statusHandle.lastError),
-					status: snapshotOf(child.statusHandle)
+					lastError: serializeError(child.lastError),
+					status: snapshotOf(statusView(child))
 				})),
 				kind: 'component-each',
-				lastError: serializeError(injection.statusHandle.lastError),
+				lastError: serializeError(injection.lastError),
 				name,
-				status: snapshotOf(injection.statusHandle)
+				status: snapshotOf(statusView(injection))
 			};
 		case 'listener':
 			return {

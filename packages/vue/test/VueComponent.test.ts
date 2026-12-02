@@ -2,6 +2,7 @@ import {
 	type ComponentInjection,
 	createMakoo,
 	inject,
+	injectEach,
 	type ListenerInjection,
 	type ListenerStatus,
 	listen,
@@ -385,5 +386,37 @@ describe('Vue components mounted by core', () => {
 		});
 		panel.start();
 		expect(panel.status).toBe('waiting');
+	});
+
+	it('mounts injectEach children with child controls and status', async () => {
+		const controlsSeen: VueMakooComponent[] = [];
+		const Badge = defineComponent({
+			setup() {
+				const control = useMakooComponent();
+				controlsSeen.push(control);
+				return () => h('span', `${control.name}:${control.status.value}`);
+			}
+		});
+		core.apply([
+			injectEach({ name: 'badges', injectAt: '#host', adapter: 'vue', component: Badge })
+		]);
+		const badges = core.injection('badges');
+		if (badges.kind !== 'component-each') throw new Error('Expected component-each');
+		await nextTick();
+
+		expect(badges.children).toHaveLength(1);
+		expect(controlsSeen).toHaveLength(1);
+		const control = controlsSeen[0];
+		if (!control) throw new Error('Expected child control');
+		expect(control.name).toBe('badges#0');
+		expect('start' in control).toBe(false);
+		expect('remove' in control).toBe(false);
+		expect(control.status.value).toBe('mounted');
+		expect(() => control.attachedListener('play')).toThrow(
+			expect.objectContaining({ code: 'MAKOO_VUE_LISTENER_NOT_FOUND' })
+		);
+		control.stop();
+		expect(badges.children).toHaveLength(0);
+		badges.remove();
 	});
 });

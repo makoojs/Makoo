@@ -1,10 +1,9 @@
 import {
 	type AdapterMountParams,
-	type ChildCommand,
-	type ComponentCommand,
 	type ComponentInjection,
 	createMakoo,
 	inject,
+	injectEach,
 	type ListenerInjection,
 	type ListenerStatus,
 	type ListenerView,
@@ -23,6 +22,7 @@ import {
 } from '../src';
 
 type ActEnvironment = typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+type ComponentControls = Pick<ComponentInjection, 'name' | 'remove' | 'start' | 'stop'>;
 
 function element(selector: string): HTMLElement {
 	const target = document.querySelector<HTMLElement>(selector);
@@ -52,10 +52,12 @@ describe('React components mounted by core', () => {
 	function isComponentInjection(
 		injection: AdapterMountParams['injection']
 	): injection is ComponentInjection {
-		return !('command' in injection);
+		return injection.kind === 'component';
 	}
 
-	function componentCommandOf(command: ComponentCommand | ChildCommand): ComponentCommand {
+	function componentCommandOf(
+		command: ReturnType<typeof useComponentCommand>
+	): ComponentControls {
 		if (!('start' in command)) throw new Error('Expected a component');
 		return command;
 	}
@@ -100,7 +102,7 @@ describe('React components mounted by core', () => {
 	});
 
 	it('passes props and the owning control to a real component', async () => {
-		let received: ComponentCommand | undefined;
+		let received: ComponentControls | undefined;
 		let status: string | undefined;
 		function Panel({ title }: { title: string }) {
 			received = componentCommandOf(useComponentCommand());
@@ -126,7 +128,7 @@ describe('React components mounted by core', () => {
 	});
 
 	it('connects a same-name replacement to its own control and state only', async () => {
-		const received: ComponentCommand[] = [];
+		const received: ComponentControls[] = [];
 		function Panel() {
 			const control = componentCommandOf(useComponentCommand());
 			const play = useAttachedListenerStatus('play');
@@ -443,5 +445,39 @@ describe('React components mounted by core', () => {
 			})
 		).rejects.toThrow(expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' }));
 		controls.push(core.listener('save'), panelInjection());
+	});
+
+	it('mounts injectEach children with child controls and status', async () => {
+		let receivedCommand: ReturnType<typeof useComponentCommand> | undefined;
+		function Badge() {
+			const command = useComponentCommand();
+			const status = useComponentStatus();
+			receivedCommand = command;
+			return createElement('span', null, `${command.name}:${status}`);
+		}
+		await act(async () => {
+			core.apply([
+				injectEach({
+					name: 'badges',
+					injectAt: '#host',
+					adapter: 'react',
+					component: Badge
+				})
+			]);
+		});
+		const badges = core.injection('badges');
+		if (badges.kind !== 'component-each') throw new Error('Expected component-each');
+		expect(badges.children).toHaveLength(1);
+		expect(receivedCommand?.name).toBe('badges#0');
+		expect(receivedCommand && 'start' in receivedCommand).toBe(false);
+		expect(receivedCommand && 'remove' in receivedCommand).toBe(false);
+		expect(element('#host').textContent).toBe('badges#0:mounted');
+		await act(async () => {
+			receivedCommand?.stop();
+		});
+		expect(badges.children).toHaveLength(0);
+		await act(async () => {
+			badges.remove();
+		});
 	});
 });
