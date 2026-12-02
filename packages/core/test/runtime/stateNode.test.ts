@@ -15,7 +15,10 @@ import { createDomObserver } from '../../src/runtime/observer';
 const declaration = { adapter: 'test', component: 'Panel' };
 
 function createHarness() {
-	const ops = createOperationContext(() => {});
+	const ops = createOperationContext(
+		() => {},
+		() => {}
+	);
 	const diagnostics: { error: MakooError; name?: string; child?: string }[] = [];
 	const mounts: MountTarget[] = [];
 	const host: InjectionHost = {

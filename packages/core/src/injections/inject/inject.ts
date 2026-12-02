@@ -1,11 +1,41 @@
-import { checkListeners } from '../component/declaration';
-import type { ComponentStatus, MakooComponentDeclaration } from '../component/types';
-import { coreErrors } from '../error/coreErrors';
-import type { MakooError } from '../error/MakooError';
-import type { ListenerStatus, MakooListenerDeclaration } from '../listener/types';
-import type { InjectionKind } from '../runtime/injection';
-import { checkSelector } from '../runtime/selector';
-import { setupListener } from './listen';
+import { coreErrors } from '../../error/coreErrors';
+import type { MakooError } from '../../error/MakooError';
+import type { InjectionKind } from '../../runtime/injection';
+import { checkSelector } from '../../runtime/selector';
+import type { ListenerDeclaration } from '../listen/declaration';
+import type { ListenerStatus } from '../listen/listen';
+import { setupListener } from '../listen/listen';
+import type { ComponentDeclaration } from './declaration';
+
+/**
+ * The run phase of a component.
+ *
+ * - `idle`: not started yet, or stopped.
+ * - `waiting`: looking for the mount target, or mounting into it.
+ * - `mounted`: mounted, with every attached listener started.
+ * - `failed`: the last execution ended in an execution failure or a cleanup failure; see
+ *   `lastError`.
+ */
+export type ComponentStatus = 'idle' | 'waiting' | 'mounted' | 'failed';
+
+/** Rejects attached listeners with duplicate names or their own `reinject`. */
+function checkListeners(declaration: ComponentDeclaration): void {
+	const names = new Set<string>();
+	declaration.listeners?.forEach((listener, index) => {
+		if (names.has(listener.name)) {
+			throw coreErrors.createThrowable('MAKOO_INJECTION_NAME_CONFLICT', {
+				name: listener.name,
+				at: `listeners[${index}]`
+			});
+		}
+		if ('reinject' in listener && listener.reinject !== undefined) {
+			throw coreErrors.createThrowable('MAKOO_DECLARATION_INVALID', {
+				reason: `Attached listeners inherit the component recovery setting (listeners[${index}].reinject)`
+			});
+		}
+		names.add(listener.name);
+	});
+}
 
 /**
  * A top-level component injection: flattened control, status, subscription, and read-only
@@ -31,7 +61,7 @@ export type ListenerView = {
 };
 
 /** The `inject` injection kind: `first`-mode match + shared `mount` + attached listeners. */
-export const componentKind: InjectionKind<MakooComponentDeclaration, ComponentInjection> = {
+export const componentKind: InjectionKind<ComponentDeclaration, ComponentInjection> = {
 	kind: 'component',
 	active: 'mounted',
 	resolve(declaration, checkAdapter) {
@@ -46,7 +76,7 @@ export const componentKind: InjectionKind<MakooComponentDeclaration, ComponentIn
 	create(declaration, injectionContext) {
 		const listeners = (declaration.listeners ?? []).map((listener) => {
 			// An attached listener inherits the component's reinject.
-			const listenerDecl: MakooListenerDeclaration = {
+			const listenerDecl: ListenerDeclaration = {
 				...listener,
 				reinject: declaration.reinject
 			};

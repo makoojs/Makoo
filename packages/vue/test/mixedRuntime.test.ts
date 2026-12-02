@@ -218,8 +218,8 @@ describe('mixed Vue, React, and listener runtime', () => {
 		element('#standalone').click();
 		expect(standalone).toHaveBeenCalledTimes(2);
 
-		await act(async () => {
-			await core.dispose();
+		await act(() => {
+			core.dispose();
 		});
 		expect(document.body.querySelector('#vue-host p, #react-host p')).toBeNull();
 		element('#standalone').click();

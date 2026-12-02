@@ -194,9 +194,10 @@ export function createInjection<Injection extends BaseInjection, Resolved>(
  * removals, then merged notifications in registration order.
  */
 export function createOperationContext(
-	onRemoved: (injection: BaseInjection) => void
+	onRemoved: (injection: BaseInjection) => void,
+	onFlushed: () => void
 ): OperationContext {
-	// Three pending queues are drained at the outermost operation: starts, removals, then notifications.
+	// Pending queues drained at the outermost operation: starts, removals, then notifications.
 	const deferredTasks: (() => void)[] = [];
 	const dirtyInjections = new Set<BaseInjection>();
 	let isFlushing = false;
@@ -258,6 +259,7 @@ export function createOperationContext(
 				for (const injection of unregistered) tracked.delete(injection);
 				dirtyInjections.clear();
 			}
+			onFlushed();
 		} finally {
 			isFlushing = false;
 		}

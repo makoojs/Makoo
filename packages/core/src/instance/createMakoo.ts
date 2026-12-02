@@ -1,9 +1,11 @@
 import { createAdapterRegistry } from '../adapter/registry';
 import { coreErrors } from '../error/coreErrors';
-import type { ComponentInjection } from '../injections/inject';
-import type { ComponentEachInjection } from '../injections/injectEach';
+import type { MakooError } from '../error/MakooError';
+import type { ComponentInjection } from '../injections/inject/inject';
+import type { ComponentEachInjection } from '../injections/injectEach/injectEach';
+import type { Injection, InjectionDeclaration } from '../injections/kinds';
 import { kinds } from '../injections/kinds';
-import type { ListenerInjection } from '../injections/listen';
+import type { ListenerInjection } from '../injections/listen/listen';
 import { mount } from '../injections/mount';
 import {
 	type BaseInjection,
@@ -14,13 +16,7 @@ import {
 } from '../runtime/injection';
 import { createDomObserver } from '../runtime/observer';
 import { createResidueLocks } from './residue';
-import type {
-	Injection,
-	MakooInjectionDeclaration,
-	MakooRuntime,
-	ObservationHandler,
-	ObservationNotice
-} from './types';
+import type { MakooRuntime, ObservationHandler, ObservationNotice } from './types';
 
 type RoutedDeclaration = {
 	readonly kind: InjectionKind<unknown, BaseInjection>;
@@ -34,7 +30,8 @@ export function createMakoo(): MakooRuntime {
 	const adapters = createAdapterRegistry();
 	const observers = new Set<ObservationHandler>();
 	let disposed = false;
-	let disposal: Promise<void> | undefined;
+	// Set while a dispose awaits its final flush; collects this disposal's cleanup failures
+	let disposeErrors: MakooError[] | undefined;
 
 	const emit = (notice: ObservationNotice): void => {
 		for (const handler of [...observers]) {
@@ -53,12 +50,29 @@ export function createMakoo(): MakooRuntime {
 		if (disposed) throw coreErrors.createThrowable('MAKOO_INSTANCE_DISPOSED');
 	};
 
-	const operations = createOperationContext((injection) => {
-		// Unregister only this injection — a later same-name replacement must stay; the
-		// removal notice still fires since the removed injection did leave the registry.
-		if (injections.get(injection.name) === injection) injections.delete(injection.name);
-		emit({ type: 'injection-removed', name: injection.name });
-	});
+	const operations = createOperationContext(
+		(injection) => {
+			// Unregister only this injection — a later same-name replacement must stay; the
+			// removal notice still fires since the removed injection did leave the registry.
+			if (injections.get(injection.name) === injection) injections.delete(injection.name);
+			// Teardown has settled by phase ②; failed here means this removal's cleanup failed
+			if (disposeErrors && injection.status === 'failed')
+				disposeErrors.push(injection.lastError as MakooError);
+			emit({ type: 'injection-removed', name: injection.name });
+		},
+		() => {
+			if (!disposeErrors) return;
+			const aggregate = disposeErrors.length
+				? coreErrors.createRecorded('MAKOO_INSTANCE_CLEANUP_FAILED', {
+						errors: disposeErrors
+					})
+				: undefined;
+			disposeErrors = undefined;
+			if (aggregate) console.error(aggregate);
+			emit({ type: 'instance-disposed', ...(aggregate ? { error: aggregate } : {}) });
+			observers.clear();
+		}
+	);
 
 	const observer = createDomObserver((run) => operations.operation(run));
 	const host: InjectionHost = {
@@ -114,7 +128,7 @@ export function createMakoo(): MakooRuntime {
 		dispose: () => disposeInstance()
 	};
 
-	function applyDeclarations(declarations: readonly MakooInjectionDeclaration[]): void {
+	function applyDeclarations(declarations: readonly InjectionDeclaration[]): void {
 		if (declarations.length === 0) {
 			throw coreErrors.createThrowable('MAKOO_DECLARATION_INVALID', {
 				reason: 'Expected a non-empty array of declarations'
@@ -137,7 +151,7 @@ export function createMakoo(): MakooRuntime {
 		for (const entry of routedDecls.map(registerDeclaration)) entry.start();
 	}
 
-	function routeDeclaration(input: MakooInjectionDeclaration): RoutedDeclaration {
+	function routeDeclaration(input: InjectionDeclaration): RoutedDeclaration {
 		const injectionKind = kinds[input.kind];
 		if (!injectionKind) {
 			throw coreErrors.createThrowable('MAKOO_DECLARATION_INVALID', {
@@ -183,41 +197,13 @@ export function createMakoo(): MakooRuntime {
 		return injection;
 	}
 
-	function disposeInstance(): Promise<void> {
-		if (disposal) return disposal;
+	function disposeInstance(): void {
+		if (disposed) return;
 		disposed = true;
-		let resolveDisposal!: () => void;
-		let rejectDisposal!: (error: unknown) => void;
-		const pending = new Promise<void>((resolve, reject) => {
-			resolveDisposal = resolve;
-			rejectDisposal = reject;
-		});
-		disposal = pending;
-		void (async () => {
-			const cleanupErrors: unknown[] = [];
+		disposeErrors = [];
+		operations.operation(() => {
 			// Tear down in registration order so injection-removed notices stay deterministic.
-			for (const injection of [...injections.values()]) {
-				try {
-					// lastError survives a consumed failure; only a fresh one is this removal's
-					const before = injection.lastError;
-					injection.remove();
-					const after = injection.lastError;
-					if (after !== before && after?.code === 'MAKOO_INJECTION_CLEANUP_FAILED')
-						cleanupErrors.push(after);
-				} catch (error) {
-					cleanupErrors.push(error);
-				}
-			}
-			const aggregate = cleanupErrors.length
-				? coreErrors.createRecorded('MAKOO_INSTANCE_CLEANUP_FAILED', {
-						errors: cleanupErrors
-					})
-				: undefined;
-			emit({ type: 'instance-disposed', ...(aggregate ? { error: aggregate } : {}) });
-			observers.clear();
-			if (aggregate) rejectDisposal(aggregate);
-			else resolveDisposal();
-		})();
-		return pending;
+			for (const injection of [...injections.values()]) injection.remove();
+		});
 	}
 }

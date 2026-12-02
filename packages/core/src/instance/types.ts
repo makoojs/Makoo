@@ -1,29 +1,9 @@
 import type { MountAdapter } from '../adapter/types';
-import type {
-	ComponentCommand,
-	ComponentEachStatusHandle,
-	MakooComponentDeclaration,
-	MakooComponentEachDeclaration
-} from '../component/types';
 import type { MakooError } from '../error/MakooError';
-import type { ComponentInjection } from '../injections/inject';
-import type { ComponentEachInjection } from '../injections/injectEach';
-import type { ListenerInjection } from '../injections/listen';
-import type { MakooListenerDeclaration } from '../listener/types';
-
-/** A declaration accepted by {@link MakooRuntime.apply}, created with `listen()`, `inject()`, or `injectEach()`. */
-export type MakooInjectionDeclaration =
-	| MakooListenerDeclaration
-	| MakooComponentDeclaration
-	| MakooComponentEachDeclaration;
-
-export type Injection = ComponentInjection | ComponentEachInjection | ListenerInjection;
-
-/** The command of a top-level component or Each Injection; narrow by how the injection was declared. */
-export type InjectionCommand = ComponentCommand;
-
-/** The status handle of a top-level Each Injection; narrow by how the injection was declared. */
-export type InjectionStatusHandle = ComponentEachStatusHandle;
+import type { ComponentInjection } from '../injections/inject/inject';
+import type { ComponentEachInjection } from '../injections/injectEach/injectEach';
+import type { InjectionDeclaration } from '../injections/kinds';
+import type { ListenerInjection } from '../injections/listen/listen';
 
 /**
  * An instance-level notice, delivered after the fact it reports has been committed.
@@ -62,7 +42,7 @@ export interface MakooRuntime {
 	 * @throws {@link MakooError} `DECLARATION_INVALID`, `INJECTION_NAME_CONFLICT`,
 	 * `ADAPTER_NOT_FOUND`, or `INSTANCE_DISPOSED`.
 	 */
-	apply(declarations: readonly MakooInjectionDeclaration[]): void;
+	apply(declarations: readonly InjectionDeclaration[]): void;
 	/**
 	 * Returns the component or Each Injection currently registered under `name`.
 	 *
@@ -92,11 +72,9 @@ export interface MakooRuntime {
 	 */
 	observe(handler: ObservationHandler): () => void;
 	/**
-	 * Closes the instance and removes every injection in registration order.
-	 * Repeated calls return the same promise.
-	 *
-	 * @returns A promise that rejects with a `MakooError`
-	 * (`INSTANCE_CLEANUP_FAILED`) whose `errors` list each removal that failed.
+	 * Closes the instance and removes every injection in registration order in one outermost
+	 * operation. Cleanup failures are reported via `console.error` and the `instance-disposed`
+	 * notice's `error` (`MAKOO_INSTANCE_CLEANUP_FAILED`). Idempotent once disposed.
 	 */
-	dispose(): Promise<void>;
+	dispose(): void;
 }

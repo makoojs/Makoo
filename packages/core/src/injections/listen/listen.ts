@@ -1,8 +1,20 @@
-import { coreErrors } from '../error/coreErrors';
-import type { MakooError } from '../error/MakooError';
-import type { ListenerStatus, MakooListenerDeclaration } from '../listener/types';
-import type { InjectionKind, SetupContext } from '../runtime/injection';
-import { checkSelector } from '../runtime/selector';
+import { coreErrors } from '../../error/coreErrors';
+import type { MakooError } from '../../error/MakooError';
+import type { InjectionKind, SetupContext } from '../../runtime/injection';
+import { checkSelector } from '../../runtime/selector';
+import type { ListenerDeclaration } from './declaration';
+
+/**
+ * The availability of a host listener.
+ *
+ * - `idle`: not started yet, or stopped.
+ * - `waiting`: looking for the listener target.
+ * - `bound`: the event listener is attached to the target.
+ * - `failed`: the last execution ended in an execution failure or a cleanup failure; see
+ *   `lastError`. A standalone listener may start again after a cleanup failure; the
+ *   affected element stays residue-locked.
+ */
+export type ListenerStatus = 'idle' | 'waiting' | 'bound' | 'failed';
 
 /**
  * A standalone host listener: the flattened control, status and subscription of one
@@ -20,7 +32,7 @@ export type ListenerInjection = {
 };
 
 /** The `listen` injection kind: `first`-mode match + an event binding per appearance. */
-export const listenerKind: InjectionKind<MakooListenerDeclaration, ListenerInjection> = {
+export const listenerKind: InjectionKind<ListenerDeclaration, ListenerInjection> = {
 	kind: 'listener',
 	active: 'bound',
 	resolve(declaration) {
@@ -37,10 +49,7 @@ export const listenerKind: InjectionKind<MakooListenerDeclaration, ListenerInjec
  * Seeks the first listener target and binds the event handler; also used by `inject`
  * for attached listeners.
  */
-export function setupListener(
-	setupContext: SetupContext,
-	declaration: MakooListenerDeclaration
-): void {
+export function setupListener(setupContext: SetupContext, declaration: ListenerDeclaration): void {
 	setupContext.match('first', declaration.listenAt, declaration, (element) =>
 		bindListener(element, declaration, setupContext)
 	);
@@ -48,7 +57,7 @@ export function setupListener(
 
 function bindListener(
 	element: Element,
-	declaration: MakooListenerDeclaration,
+	declaration: ListenerDeclaration,
 	setupContext: SetupContext
 ): void {
 	const handler = (event: Event) => {

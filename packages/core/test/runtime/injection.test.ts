@@ -14,7 +14,10 @@ function createHarness() {
 	const removed: BaseInjection[] = [];
 	const diagnostics: MakooError[] = [];
 	const open = { value: true };
-	const ops = createOperationContext((injection) => removed.push(injection));
+	const ops = createOperationContext(
+		(injection) => removed.push(injection),
+		() => {}
+	);
 	const locks = new WeakSet<Element>();
 	const host: InjectionHost = {
 		defer: ops.defer,

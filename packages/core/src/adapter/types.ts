@@ -1,6 +1,6 @@
-import type { ComponentInjection } from '../injections/inject';
-import type { ChildInjection } from '../injections/injectEach';
-import type { ListenerInjection } from '../injections/listen';
+import type { ComponentInjection } from '../injections/inject/inject';
+import type { ChildInjection } from '../injections/injectEach/injectEach';
+import type { ListenerInjection } from '../injections/listen/listen';
 
 /** What Core passes to {@link MountAdapter.mount} for one component execution. */
 export interface AdapterMountParams<TComponent = unknown, TProps = unknown> {

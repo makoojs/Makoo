@@ -108,7 +108,7 @@ describe('instance observation', () => {
 		expect(midFanOut).toEqual([{ type: 'injection-removed', name: 'two' }]);
 	});
 
-	it('on dispose emits injection-removed for each success then one instance-disposed', async () => {
+	it('on dispose emits injection-removed for each success then one instance-disposed', () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		const play = document.createElement('button');
@@ -124,7 +124,7 @@ describe('instance observation', () => {
 		core.observe((notice) => {
 			notices.push(notice);
 		});
-		await core.dispose();
+		core.dispose();
 		expect(notices).toEqual([
 			{ type: 'injection-removed', name: 'panel' },
 			{ type: 'injection-removed', name: 'click' },
@@ -135,7 +135,7 @@ describe('instance observation', () => {
 		);
 	});
 
-	it('emits instance-disposed once across nested and repeated dispose', async () => {
+	it('emits instance-disposed once across nested and repeated dispose', () => {
 		const play = document.createElement('button');
 		play.id = 'play';
 		document.body.append(play);
@@ -146,14 +146,12 @@ describe('instance observation', () => {
 		const disposed: ObservationNotice[] = [];
 		core.observe((notice) => {
 			if (notice.type === 'injection-removed') {
-				void core.dispose();
+				core.dispose();
 			}
 			if (notice.type === 'instance-disposed') disposed.push(notice);
 		});
-		const first = core.dispose();
-		const second = core.dispose();
-		await expect(first).resolves.toBeUndefined();
-		await expect(second).resolves.toBeUndefined();
+		core.dispose();
+		core.dispose();
 		expect(disposed).toEqual([{ type: 'instance-disposed' }]);
 	});
 

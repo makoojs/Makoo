@@ -3,7 +3,7 @@ import { coreErrors } from '../error/coreErrors';
 import { isMakooError } from '../error/MakooError';
 import type { MountTarget } from '../runtime/injection';
 import type { DOMObserver } from '../runtime/observer';
-import type { ListenerInjection } from './listen';
+import type { ListenerInjection } from './listen/listen';
 
 export type MountOptions = {
 	readonly adapter: MountAdapter;

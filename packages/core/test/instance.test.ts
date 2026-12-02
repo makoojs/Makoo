@@ -282,9 +282,7 @@ describe('core instance', () => {
 			]);
 			const notices: ObservationNotice[] = [];
 			core.observe((notice) => notices.push(notice));
-			await expect(core.dispose()).rejects.toMatchObject({
-				code: 'MAKOO_INSTANCE_CLEANUP_FAILED'
-			});
+			core.dispose();
 			expect(notices.at(-1)).toMatchObject({
 				type: 'instance-disposed',
 				error: expect.objectContaining({ code: 'MAKOO_INSTANCE_CLEANUP_FAILED' })
@@ -334,7 +332,7 @@ describe('core instance', () => {
 	});
 
 	describe('dispose', () => {
-		it('removes injections in registration order across both pipelines', async () => {
+		it('removes injections in registration order across all kinds', () => {
 			const host = document.createElement('section');
 			host.id = 'host';
 			const play = document.createElement('button');
@@ -349,7 +347,7 @@ describe('core instance', () => {
 			]);
 			const notices: ObservationNotice[] = [];
 			core.observe((notice) => notices.push(notice));
-			await core.dispose();
+			core.dispose();
 			expect(notices).toEqual([
 				{ type: 'injection-removed', name: 'first' },
 				{ type: 'injection-removed', name: 'panel' },
@@ -358,7 +356,7 @@ describe('core instance', () => {
 			]);
 		});
 
-		it('rejects later calls once disposed and stays idempotent', async () => {
+		it('rejects later calls once disposed and stays idempotent', () => {
 			const play = document.createElement('button');
 			play.id = 'play';
 			document.body.append(play);
@@ -367,10 +365,8 @@ describe('core instance', () => {
 				listen({ name: 'click', listenAt: '#play', type: 'click', callback: vi.fn() })
 			]);
 			const click = core.listener('click');
-			const first = core.dispose();
-			const second = core.dispose();
-			expect(second).toBe(first);
-			await first;
+			expect(core.dispose()).toBeUndefined();
+			expect(core.dispose()).toBeUndefined();
 			expect(() => click.start()).toThrow(
 				expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' })
 			);

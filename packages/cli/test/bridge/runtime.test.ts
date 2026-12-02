@@ -226,7 +226,7 @@ describe('instrument', () => {
 		runtime.listener('save-click').remove();
 		expect(last()?.[0]?.injections).toEqual([]);
 
-		await runtime.dispose();
+		runtime.dispose();
 		expect(last()).toEqual([]);
 	});
 

@@ -4,11 +4,15 @@ import type {
 	ComponentStatus,
 	ListenerInjection,
 	ListenerStatus,
-	MakooError,
-	StateView
+	MakooError
 } from '@makoojs/core';
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import { reactErrors } from './error';
+
+type StateView<T> = {
+	getSnapshot(): Readonly<T>;
+	subscribe(listener: () => void): () => void;
+};
 
 type MakooComponentContextValue = {
 	injection: ComponentInjection | ChildInjection;

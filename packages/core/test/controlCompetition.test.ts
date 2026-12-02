@@ -38,7 +38,7 @@ describe('control races and cleanup failure', () => {
 	function isComponentInjection(
 		injection: AdapterMountParams['injection']
 	): injection is ComponentInjection {
-		return !('command' in injection);
+		return injection.kind === 'component';
 	}
 
 	function hostElement() {

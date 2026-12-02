@@ -4,8 +4,7 @@ import type {
 	ComponentStatus,
 	ListenerInjection,
 	ListenerStatus,
-	ListenerView,
-	StateView
+	ListenerView
 } from '@makoojs/core';
 import { coreErrors, type MakooError } from '@makoojs/core';
 import {
@@ -32,9 +31,9 @@ import {
 function stateSource<T>(initial: Readonly<T>) {
 	let snapshot = initial;
 	const subscribers = new Set<() => void>();
-	const view: StateView<T> = {
+	const view = {
 		getSnapshot: () => snapshot,
-		subscribe(notify) {
+		subscribe(notify: () => void) {
 			subscribers.add(notify);
 			return () => {
 				subscribers.delete(notify);

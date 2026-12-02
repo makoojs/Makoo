@@ -3,8 +3,7 @@ import {
 	type Injection,
 	isMakooError,
 	type MakooError,
-	type MakooRuntime,
-	type StateView
+	type MakooRuntime
 } from '@makoojs/core';
 import { connectDevframe } from 'devframe/client';
 import {
@@ -38,6 +37,11 @@ export type DevframeReporterDeps = {
 export type PageReporter = {
 	close(): void;
 	submit(rows: PageRuntimeRow[]): void;
+};
+
+type StateView<T> = {
+	getSnapshot(): Readonly<T>;
+	subscribe(listener: () => void): () => void;
 };
 
 type SnapshotOf = <T>(handle: StateView<T>) => Readonly<T>;

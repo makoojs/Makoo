@@ -1,7 +1,17 @@
-import type { ComponentEachStatus, MakooComponentEachDeclaration } from '../component/types';
-import type { MakooError } from '../error/MakooError';
-import type { InjectionKind } from '../runtime/injection';
-import { checkSelector } from '../runtime/selector';
+import type { MakooError } from '../../error/MakooError';
+import type { InjectionKind } from '../../runtime/injection';
+import { checkSelector } from '../../runtime/selector';
+import type { ComponentEachDeclaration } from './declaration';
+
+/**
+ * The run phase of an Each Injection.
+ *
+ * - `idle`: not started yet, or stopped.
+ * - `collecting`: started; mounting current matches and (when continuous collect is active)
+ *   waiting for later ones. Zero matches stay here without a target-wait timeout.
+ * - `failed`: a group-level orchestration or cleanup failure; see `lastError`.
+ */
+export type ComponentEachStatus = 'idle' | 'collecting' | 'failed';
 
 /** The run phase of one Child Injection under an Each Injection. */
 export type ChildStatus = 'idle' | 'mounted' | 'failed';
@@ -36,10 +46,7 @@ export type ComponentEachInjection = {
 };
 
 /** The `injectEach` injection kind: `all`-mode match + one bound Child unit per element. */
-export const componentEachKind: InjectionKind<
-	MakooComponentEachDeclaration,
-	ComponentEachInjection
-> = {
+export const componentEachKind: InjectionKind<ComponentEachDeclaration, ComponentEachInjection> = {
 	kind: 'component-each',
 	active: 'collecting',
 	resolve(declaration, checkAdapter) {

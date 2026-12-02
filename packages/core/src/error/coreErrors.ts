@@ -35,11 +35,6 @@ const coreErrorTable = {
 	},
 
 	// control：当前状态下不允许的调用，抛出
-	MAKOO_INJECTION_CLOSED: {
-		category: 'control',
-		message: (d: { name: string }) =>
-			`Injection "${d.name}" cannot restart after cleanup failed`
-	},
 	MAKOO_INJECTION_NOT_FOUND: {
 		category: 'control',
 		message: (d: { name: string }) => `Unknown injection "${d.name}"`
@@ -52,11 +47,6 @@ const coreErrorTable = {
 		category: 'control',
 		message: () => 'Core instance is disposed'
 	},
-	MAKOO_LISTENER_NOT_FOUND: {
-		category: 'control',
-		message: (d: { name: string; injection: string }) =>
-			`Unknown listener "${d.name}" in "${d.injection}"`
-	},
 
 	// execution：执行失败，写入注入的 lastError（Child 走 diagnostic）
 	MAKOO_ATTACHED_LISTENER_FAILED: {
@@ -68,17 +58,9 @@ const coreErrorTable = {
 		category: 'execution',
 		message: (d: { name: string }) => `Failed to bind listener "${d.name}"`
 	},
-	MAKOO_LISTENER_TARGET_DETACHED: {
-		category: 'execution',
-		message: (d: { name: string }) => `Listener target "${d.name}" disconnected`
-	},
 	MAKOO_MOUNT_FAILED: {
 		category: 'execution',
 		message: (d: { name: string }) => `Failed to mount "${d.name}"`
-	},
-	MAKOO_MOUNT_TARGET_DETACHED: {
-		category: 'execution',
-		message: (d: { name: string }) => `Mount target "${d.name}" disconnected`
 	},
 	MAKOO_TARGET_DETACHED: {
 		category: 'execution',

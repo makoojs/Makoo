@@ -4,10 +4,10 @@ import {
 	type ComponentInjection,
 	createMakoo,
 	inject,
+	type ListenerDeclaration,
 	type ListenerInjection,
 	type ListenerView,
-	listen,
-	type MakooListenerDeclaration
+	listen
 } from '../src';
 
 describe('attached host listeners', () => {
@@ -30,9 +30,9 @@ describe('attached host listeners', () => {
 	function isComponentInjection(
 		injection: AdapterMountParams['injection']
 	): injection is ComponentInjection {
-		return !('command' in injection);
+		return injection.kind === 'component';
 	}
-	function setup(listeners: readonly MakooListenerDeclaration[], reinject = false) {
+	function setup(listeners: readonly ListenerDeclaration[], reinject = false) {
 		const core = createMakoo();
 		let panel!: ComponentInjection;
 		const mount = vi.fn(({ injection }: AdapterMountParams) => {
@@ -761,5 +761,52 @@ describe('attached host listeners', () => {
 		panel.stop();
 		button.click();
 		expect(callback).toHaveBeenCalledOnce();
+	});
+
+	it('reports attached listener callback errors as diagnostic only without setting lastError', () => {
+		const core = createMakoo();
+		const cause = new Error('handler exploded');
+		const notices: unknown[] = [];
+		core.observe((notice) => notices.push(notice));
+		core.useAdapter({ name: 'plain', mount: () => 'handle', unmount: () => {} });
+		core.apply([
+			inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: 'plain',
+				component: {},
+				listeners: [
+					listen({
+						name: 'play',
+						listenAt: '#play',
+						type: 'click',
+						callback() {
+							throw cause;
+						}
+					})
+				]
+			})
+		]);
+		const panel = componentOf(core, 'panel');
+		controls.push(panel);
+		const play = listenerOf(panel, 'play');
+		element('#play').click();
+		expect(play.status).toBe('bound');
+		expect(play.lastError).toBeUndefined();
+		expect(panel.status).toBe('mounted');
+		expect(panel.lastError).toBeUndefined();
+		expect(notices).toEqual([
+			expect.objectContaining({
+				type: 'diagnostic',
+				name: 'panel',
+				error: expect.objectContaining({
+					code: 'MAKOO_LISTENER_CALLBACK_FAILED',
+					cause
+				})
+			})
+		]);
+		expect(console.error).toHaveBeenCalledWith(
+			expect.objectContaining({ code: 'MAKOO_LISTENER_CALLBACK_FAILED', cause })
+		);
 	});
 });

@@ -1,18 +1,4 @@
 export type { AdapterMountParams, MountAdapter } from './adapter/types';
-export { inject, injectEach } from './component/declaration';
-export type {
-	ChildCommand,
-	ChildStatusHandle,
-	ComponentCommand,
-	ComponentEachStatus,
-	ComponentEachStatusHandle,
-	ComponentStatus,
-	ComponentStatusHandle,
-	MakooComponentDeclaration,
-	MakooComponentEachDeclaration,
-	MakooComponentEachInput,
-	MakooComponentInput
-} from './component/types';
 export { type CoreError, type CoreErrorCode, coreErrors } from './error/coreErrors';
 export {
 	defineMakooErrors,
@@ -20,29 +6,40 @@ export {
 	type MakooErrorTable
 } from './error/defineMakooErrors';
 export { type ErrorCategory, isMakooError, MakooError } from './error/MakooError';
-export type { ComponentInjection, ListenerView } from './injections/inject';
+export type {
+	ComponentDeclaration,
+	ComponentInput
+} from './injections/inject/declaration';
+export { inject } from './injections/inject/declaration';
+export type {
+	ComponentInjection,
+	ComponentStatus,
+	ListenerView
+} from './injections/inject/inject';
+export type {
+	ComponentEachDeclaration,
+	ComponentEachInput
+} from './injections/injectEach/declaration';
+export { injectEach } from './injections/injectEach/declaration';
 export type {
 	ChildInjection,
 	ChildStatus,
-	ComponentEachInjection
-} from './injections/injectEach';
-export type { ListenerInjection } from './injections/listen';
+	ComponentEachInjection,
+	ComponentEachStatus
+} from './injections/injectEach/injectEach';
+export type { Injection, InjectionDeclaration } from './injections/kinds';
+export type {
+	ListenerDeclaration,
+	ListenerInput
+} from './injections/listen/declaration';
+export { listen } from './injections/listen/declaration';
+export type {
+	ListenerInjection,
+	ListenerStatus
+} from './injections/listen/listen';
 export { createMakoo } from './instance/createMakoo';
 export type {
-	Injection,
-	InjectionCommand,
-	InjectionStatusHandle,
-	MakooInjectionDeclaration,
 	MakooRuntime,
 	ObservationHandler,
 	ObservationNotice
 } from './instance/types';
-export { listen } from './listener/declaration';
-export type {
-	ListenerCommand,
-	ListenerStatus,
-	ListenerStatusHandle,
-	MakooListenerDeclaration,
-	MakooListenerInput
-} from './listener/types';
-export type { StateView } from './state/types';
