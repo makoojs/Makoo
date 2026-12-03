@@ -57,7 +57,9 @@ describe('match', () => {
 			const handle = match(scope, '.t', first, context, setup);
 
 			expect(setup).toHaveBeenCalledTimes(1);
-			expect(setup.mock.calls[0][0]).toBe(document.querySelector('.t'));
+			expect(setup).toHaveBeenCalledWith(
+				expect.objectContaining({ element: document.querySelector('.t') })
+			);
 			expect(handle.appearances()).toEqual([document.querySelector('.t')]);
 		});
 
@@ -150,7 +152,7 @@ describe('match', () => {
 			document.body.innerHTML = '<div class="t">two</div>';
 			await flush();
 			expect(setup).toHaveBeenCalledTimes(2);
-			expect(setup.mock.calls[1][0]).not.toBe(setup.mock.calls[0][0]);
+			expect(setup.mock.calls[1][0].element).not.toBe(setup.mock.calls[0][0].element);
 		});
 
 		it('fails when a reinject round exceeds its timeout', async () => {
@@ -170,8 +172,8 @@ describe('match', () => {
 			document.body.innerHTML = '<div class="t"></div>';
 			const { scope, context, locks } = createTestBed();
 			const el = document.querySelector('.t') as Element;
-			match(scope, '.t', { ...first, reinject: true }, context, (_el, api) => {
-				api.onCleanup(() => {
+			match(scope, '.t', { ...first, reinject: true }, context, (appearance) => {
+				appearance.scope.onCleanup(() => {
 					throw new Error('unmount failed');
 				});
 			});
@@ -240,7 +242,7 @@ describe('match', () => {
 			await flush();
 
 			expect(setup).toHaveBeenCalledTimes(2);
-			expect(setup.mock.calls[1][0].textContent).toBe('b');
+			expect(setup.mock.calls[1][0].element.textContent).toBe('b');
 		});
 
 		it('keeps an element whose setup failed from remounting until it leaves', async () => {
@@ -263,8 +265,9 @@ describe('match', () => {
 			expect(setup).toHaveBeenCalledTimes(2);
 			expect(setup).toHaveBeenNthCalledWith(
 				2,
-				expect.objectContaining({ textContent: 'b' }),
-				expect.anything()
+				expect.objectContaining({
+					element: expect.objectContaining({ textContent: 'b' })
+				})
 			);
 
 			// Failed element leaves → entry removed → re-adding it can remount
@@ -273,7 +276,7 @@ describe('match', () => {
 			document.body.appendChild(el);
 			await flush();
 			expect(setup).toHaveBeenCalledTimes(3);
-			expect(setup).toHaveBeenNthCalledWith(3, el, expect.anything());
+			expect(setup).toHaveBeenNthCalledWith(3, expect.objectContaining({ element: el }));
 		});
 
 		it('ends an appearance when its element leaves and remounts on return', async () => {
@@ -296,13 +299,18 @@ describe('match', () => {
 		it('remounts on the next scan when leave() is called but the element still matches', async () => {
 			document.body.innerHTML = '<div class="t"></div>';
 			const { scope, context } = createTestBed();
-			let api: Appearance | undefined;
-			const setup = vi.fn((_el: Element, appearance: Appearance) => {
-				api = appearance;
+			const el = document.querySelector('.t') as Element;
+			let currentAppearance: Appearance | undefined;
+			const setup = vi.fn((appearance: Appearance) => {
+				currentAppearance = appearance;
 			});
 			const handle = match(scope, '.t', { mode: 'all' }, context, setup);
 
-			api?.leave();
+			currentAppearance?.leave();
+			expect(context.ended).toHaveBeenCalledWith(
+				el,
+				expect.objectContaining({ reason: 'left' })
+			);
 			expect(handle.appearances()).toHaveLength(0);
 
 			document.body.insertAdjacentHTML('beforeend', '<div class="u"></div>');
@@ -311,17 +319,34 @@ describe('match', () => {
 			expect(handle.appearances()).toHaveLength(1);
 		});
 
+		it('keeps the stopped reason when appearance cleanup calls leave', () => {
+			document.body.innerHTML = '<div class="t"></div>';
+			const { scope, context } = createTestBed();
+			const el = document.querySelector('.t') as Element;
+			const ended = vi.mocked(context.ended);
+			let currentAppearance: Appearance | undefined;
+			match(scope, '.t', { mode: 'all' }, context, (appearance) => {
+				currentAppearance = appearance;
+				appearance.scope.onCleanup(() => appearance.leave());
+			});
+
+			currentAppearance?.scope.stop();
+
+			expect(ended).toHaveBeenCalledTimes(1);
+			expect(ended).toHaveBeenCalledWith(el, expect.objectContaining({ reason: 'stopped' }));
+		});
+
 		it('never remounts an element whose appearance was stopped', async () => {
 			document.body.innerHTML = '<div class="t"></div>';
 			const { scope, context } = createTestBed();
-			let api: Appearance | undefined;
-			const setup = vi.fn((_el: Element, appearance: Appearance) => {
-				api = appearance;
+			let currentAppearance: Appearance | undefined;
+			const setup = vi.fn((appearance: Appearance) => {
+				currentAppearance = appearance;
 			});
 			match(scope, '.t', { mode: 'all' }, context, setup);
 
-			api?.stop();
-			expect(api?.isEnded).toBe(true);
+			currentAppearance?.scope.stop();
+			expect(currentAppearance?.scope.isEnded).toBe(true);
 
 			document.body.insertAdjacentHTML('beforeend', '<div class="u"></div>');
 			await flush();
@@ -337,14 +362,14 @@ describe('match', () => {
 			match(scope, '.t', { mode: 'all' }, context, setup);
 
 			expect(setup).toHaveBeenCalledTimes(1);
-			expect(setup.mock.calls[0][0].textContent).toBe('b');
+			expect(setup.mock.calls[0][0].element.textContent).toBe('b');
 		});
 
 		it('never matches elements inside an excluded container', async () => {
 			document.body.innerHTML = '<div class="t"><div class="t"></div></div>';
 			const { scope, context } = createTestBed();
-			const setup = vi.fn((el: Element, api: Appearance) => {
-				api.exclude(el);
+			const setup = vi.fn((appearance: Appearance) => {
+				appearance.exclude(appearance.element);
 			});
 			const handle = match(scope, '.t', { mode: 'all' }, context, setup);
 
@@ -364,17 +389,17 @@ describe('match', () => {
 			document.body.innerHTML = '<div class="t">a</div><div class="t">b</div>';
 			const { scope, context, locks } = createTestBed();
 			const [a] = document.querySelectorAll('.t');
-			let apiA: Appearance | undefined;
-			match(scope, '.t', { mode: 'all' }, context, (el, api) => {
-				if (el === a) {
-					apiA = api;
-					api.onCleanup(() => {
+			let appearanceA: Appearance | undefined;
+			match(scope, '.t', { mode: 'all' }, context, (appearance) => {
+				if (appearance.element === a) {
+					appearanceA = appearance;
+					appearance.scope.onCleanup(() => {
 						throw new Error('child cleanup failed');
 					});
 				}
 			});
 
-			apiA?.stop();
+			appearanceA?.scope.stop();
 
 			expect(locks.has(a)).toBe(true);
 			expect(scope.isEnded).toBe(false);
@@ -385,9 +410,9 @@ describe('match', () => {
 		it('folds child cleanup errors into the group outcome during teardown', () => {
 			document.body.innerHTML = '<div class="t">a</div><div class="t">b</div>';
 			const { scope, context } = createTestBed();
-			match(scope, '.t', { mode: 'all' }, context, (el, api) => {
-				if (el.textContent === 'a')
-					api.onCleanup(() => {
+			match(scope, '.t', { mode: 'all' }, context, (appearance) => {
+				if (appearance.element.textContent === 'a')
+					appearance.scope.onCleanup(() => {
 						throw new Error('child cleanup failed');
 					});
 			});

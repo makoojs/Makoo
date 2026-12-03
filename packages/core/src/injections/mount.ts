@@ -19,7 +19,8 @@ export type MountOptions = {
  * removal, calls `adapter.mount`, and registers unmount before container removal.
  */
 export function mount(target: MountTarget, options: MountOptions): void {
-	const { appearance, element, name } = target;
+	const { appearance, name } = target;
+	const { element, scope } = appearance;
 	// Only component kinds mount; their public object is a ComponentInjection or ChildInjection
 	const injection = target.injection as AdapterMountParams['injection'];
 	const { adapter, component, listener, observer, props } = options;
@@ -28,8 +29,8 @@ export function mount(target: MountTarget, options: MountOptions): void {
 	appearance.exclude(container);
 
 	const watchAbort = new AbortController();
-	appearance.onCleanup(() => watchAbort.abort());
-	appearance.onCleanup(() => {
+	scope.onCleanup(() => watchAbort.abort());
+	scope.onCleanup(() => {
 		try {
 			container.remove();
 		} catch (cause) {
@@ -38,7 +39,7 @@ export function mount(target: MountTarget, options: MountOptions): void {
 	});
 
 	observer.subscribe(() => {
-		if (appearance.isEnded) return;
+		if (scope.isEnded) return;
 		if (!container.isConnected || !element.contains(container)) appearance.leave();
 	}, watchAbort.signal);
 
@@ -48,7 +49,7 @@ export function mount(target: MountTarget, options: MountOptions): void {
 	} catch (cause) {
 		const adapterCleanup =
 			isMakooError(cause) && cause.code === 'MAKOO_MOUNT_CLEANUP_FAILED' ? cause : undefined;
-		if (adapterCleanup?.errors) appearance.addCleanupErrors(adapterCleanup.errors);
+		if (adapterCleanup?.errors) scope.addCleanupErrors(adapterCleanup.errors);
 		throw coreErrors.createRecorded(
 			'MAKOO_MOUNT_FAILED',
 			{ name },
@@ -56,7 +57,7 @@ export function mount(target: MountTarget, options: MountOptions): void {
 		);
 	}
 
-	appearance.onCleanup(() => {
+	scope.onCleanup(() => {
 		try {
 			adapter.unmount(handle);
 		} catch (cause) {
@@ -65,7 +66,7 @@ export function mount(target: MountTarget, options: MountOptions): void {
 	});
 
 	if (
-		!appearance.isEnded &&
+		!scope.isEnded &&
 		(!element.isConnected || !container.isConnected || !element.contains(container))
 	) {
 		appearance.leave();

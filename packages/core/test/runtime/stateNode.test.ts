@@ -149,7 +149,7 @@ describe('state node', () => {
 		const [first, second] = group.children;
 		expect(group.children).toHaveLength(2);
 		expect(mounts.map((target) => target.injection)).toEqual([first, second]);
-		expect(mounts[0].element).toBe(document.querySelectorAll('.t')[0]);
+		expect(mounts[0].appearance.element).toBe(document.querySelectorAll('.t')[0]);
 		expect(first.status).toBe('mounted');
 
 		first.stop();

@@ -80,7 +80,6 @@ export type MountDeclaration = {
 
 export type MountTarget = {
 	readonly appearance: Appearance;
-	readonly element: Element;
 	/** The current scope's public object, handed through to the adapter unread. */
 	readonly injection: object;
 	readonly name: string;

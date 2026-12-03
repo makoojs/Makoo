@@ -26,7 +26,6 @@ type ScopeNode = {
 export type Scope = {
 	// Ending
 	fail(error: unknown): void;
-	leave(): void;
 	stop(): void;
 
 	// Registration
@@ -67,7 +66,7 @@ export type ScopeOptions = {
 export type ScopeOutcome = {
 	// Why it ended
 	readonly error?: unknown;
-	readonly reason: 'stopped' | 'left' | 'failed';
+	readonly reason: 'stopped' | 'failed';
 
 	// Teardown
 	readonly cleanupErrors: readonly unknown[];
@@ -121,7 +120,6 @@ function createScopeNode(parent: ScopeNode | undefined, options: ScopeOptions): 
 	const tree = parent?.tree ?? { depth: 0 };
 	const node: ScopeNode = {
 		fail: (error) => endScope(node, 'failed', error),
-		leave: () => endScope(node, 'left', undefined),
 		stop: () => endScope(node, 'stopped', undefined),
 
 		addCleanupErrors: (errors) => {

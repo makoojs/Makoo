@@ -54,17 +54,12 @@ export type StateView<Status> = {
 	subscribe(fn: () => void): () => void;
 };
 
-type AppearanceTarget = {
-	readonly appearance: Appearance;
-	readonly element: Element;
-};
-
 type NodeCore = {
 	readonly isRetired: boolean;
 	readonly name: string;
 	deliver(): void;
 	markReady(): void;
-	settle(outcome: ScopeOutcome, isReported: boolean): void;
+	settle(outcome: Omit<ScopeOutcome, 'reason'>, isReported: boolean): void;
 };
 
 type NodeSource =
@@ -82,7 +77,7 @@ type SetupFrame = {
 	injection: object;
 	readonly round: Round;
 	readonly scope: Scope;
-	readonly target?: AppearanceTarget;
+	readonly appearance?: Appearance;
 };
 
 type StateNotifier = {
@@ -207,18 +202,18 @@ export function createStateTree(options: {
 						observer: host.observer,
 						operation: host.operation
 					},
-					(element, appearance) => {
+					(appearance) => {
 						withSetupFrame(
 							{
-								bound: (node) => boundNodes.set(element, node),
+								bound: (node) => boundNodes.set(appearance.element, node),
 								injection: frame.injection,
 								round,
-								scope: appearance,
-								target: { appearance, element }
+								scope: appearance.scope,
+								appearance
 							},
-							() => setup(element)
+							() => setup(appearance.element)
 						);
-						boundNodes.get(element)?.markReady();
+						boundNodes.get(appearance.element)?.markReady();
 					}
 				);
 				round.addHandle(handle);
@@ -227,11 +222,10 @@ export function createStateTree(options: {
 				const frame = currentFrame;
 				if (frame?.round !== round)
 					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', { call: 'mount' });
-				if (!frame.target)
+				if (!frame.appearance)
 					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_MATCH', { call: 'mount' });
-				const { appearance, element } = frame.target;
 				host.mount(
-					{ appearance, element, injection: frame.injection, name: round.name },
+					{ appearance: frame.appearance, injection: frame.injection, name: round.name },
 					declaration
 				);
 			},
@@ -259,7 +253,7 @@ export function createStateTree(options: {
 			const current = source;
 			return current?.kind === 'bound'
 				? deriveStatus(
-						current.appearance,
+						current.appearance.scope,
 						() => current.isReady,
 						nodeOptions.active,
 						waiting
@@ -279,7 +273,7 @@ export function createStateTree(options: {
 		const core: NodeCore = {
 			name: nodeName,
 			get isRetired() {
-				return source?.kind === 'bound' && source.appearance.isEnded;
+				return source?.kind === 'bound' && source.appearance.scope.isEnded;
 			},
 			deliver: () => notifier.deliver(diagnostic),
 			markReady() {
@@ -302,13 +296,13 @@ export function createStateTree(options: {
 				const frame = currentFrame;
 				if (!frame)
 					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', { call: 'bind' });
-				if (!frame.target)
+				if (!frame.appearance)
 					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_MATCH', { call: 'bind' });
 				if (source?.kind === 'bound')
 					throw coreErrors.createThrowable('MAKOO_STATE_NODE_ALREADY_BOUND', {
 						name: nodeName
 					});
-				source = { appearance: frame.target.appearance, isReady: false, kind: 'bound' };
+				source = { appearance: frame.appearance, isReady: false, kind: 'bound' };
 				frame.injection = injection;
 				frame.bound?.(core);
 			},
@@ -345,7 +339,7 @@ export function createStateTree(options: {
 			stop() {
 				host.operation(() => {
 					if (!source) return;
-					if (source.kind === 'bound') source.appearance.stop();
+					if (source.kind === 'bound') source.appearance.scope.stop();
 					else source.scope.stop();
 				});
 			}
@@ -433,14 +427,14 @@ function hasLiveHandle(handles: readonly MatchHandle[]): boolean {
 	return handles.some((handle) => handle.appearances().length > 0);
 }
 
-function hasScopeErrors(outcome: ScopeOutcome | undefined): boolean {
+function hasScopeErrors(outcome: Omit<ScopeOutcome, 'reason'> | undefined): boolean {
 	return (
 		outcome !== undefined && (outcome.error !== undefined || outcome.cleanupErrors.length > 0)
 	);
 }
 
 /** The execution error, or a cleanup aggregate with the execution error first. */
-function outcomeError(outcome: ScopeOutcome, name: string): MakooError {
+function outcomeError(outcome: Omit<ScopeOutcome, 'reason'>, name: string): MakooError {
 	return outcome.cleanupErrors.length
 		? coreErrors.createRecorded(
 				'MAKOO_INJECTION_CLEANUP_FAILED',

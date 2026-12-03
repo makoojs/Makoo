@@ -72,12 +72,6 @@ describe('scope', () => {
 			});
 		});
 
-		it('records a left outcome after leave', () => {
-			const scope = createRootScope();
-			scope.leave();
-			expect(scope.outcome).toEqual({ reason: 'left', error: undefined, cleanupErrors: [] });
-		});
-
 		it('records a failed outcome with the error after fail', () => {
 			const scope = createRootScope();
 			const error = coreErrors.createRecorded('MAKOO_TARGET_DETACHED', {
@@ -122,11 +116,11 @@ describe('scope', () => {
 		it('calls ended exactly once with the final outcome', () => {
 			const ended = vi.fn();
 			const scope = createRootScope({ ended });
-			scope.leave();
 			scope.stop();
+			scope.fail(new Error('late'));
 			expect(ended).toHaveBeenCalledTimes(1);
 			expect(ended).toHaveBeenCalledWith(
-				expect.objectContaining({ reason: 'left', cleanupErrors: [] })
+				expect.objectContaining({ reason: 'stopped', cleanupErrors: [] })
 			);
 		});
 	});
@@ -255,17 +249,6 @@ describe('scope', () => {
 			expect(scope.outcome).toMatchObject({
 				reason: 'stopped',
 				cleanupErrors: [expect.objectContaining({ message: 'child-cleanup' })]
-			});
-		});
-
-		it('escalate: a child ending on leave with cleanup errors fails the parent', () => {
-			const scope = createRootScope();
-			const child = scope.spawn({ setup: (s) => s.onCleanup(boom('residue')) });
-			child.leave();
-
-			expect(scope.outcome).toMatchObject({
-				reason: 'failed',
-				cleanupErrors: [expect.objectContaining({ message: 'residue' })]
 			});
 		});
 

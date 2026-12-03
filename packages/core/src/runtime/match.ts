@@ -29,7 +29,7 @@ export type MatchContext = {
 	// Reporting
 	changed(): void;
 	/** Called once per appearance with its outcome, before `changed`. */
-	ended(element: Element, outcome: ScopeOutcome): void;
+	ended(element: Element, outcome: AppearanceOutcome): void;
 	/** Owner name used in wait-timeout and detached errors. */
 	name: string;
 
@@ -44,10 +44,18 @@ export type MatchContext = {
 
 // Results
 
-/** A mounted appearance: its own scope plus the DOM-only verb only `match` can offer. */
-export type Appearance = Scope & {
+/** One element's matched span: the child scope match spawned for it, plus the DOM-only verbs. */
+export type Appearance = {
+	readonly element: Element;
+	readonly scope: Scope;
 	/** Excludes a container element (e.g. the component's own root) from future matching. */
 	exclude(container: Element): void;
+	/** Ends this appearance with reason 'left' (e.g. its container was removed by the host). No-op once ended. */
+	leave(): void;
+};
+
+export type AppearanceOutcome = Omit<ScopeOutcome, 'reason'> & {
+	readonly reason: ScopeOutcome['reason'] | 'left';
 };
 
 export type MatchHandle = {
@@ -66,10 +74,10 @@ export function match(
 	selector: string,
 	options: MatchOptions,
 	context: MatchContext,
-	setup: (element: Element, appearance: Appearance) => void
+	setup: (appearance: Appearance) => void
 ): MatchHandle {
 	// Entry bookkeeping
-	const entries = new Map<Element, Scope | 'failed'>();
+	const entries = new Map<Element, Appearance | 'failed'>();
 	const excludedContainers = new Set<Element>();
 	let lockedSkipCount = 0;
 	const stoppedElements = new WeakSet<Element>();
@@ -90,7 +98,8 @@ export function match(
 		return false;
 	};
 
-	const isLiveEntry = (entry: Scope | 'failed') => entry !== 'failed' && !entry.isEnded;
+	const isLiveEntry = (entry: Appearance | 'failed') =>
+		entry !== 'failed' && !entry.scope.isEnded;
 
 	// Matching
 	const scan = () => {
@@ -123,26 +132,37 @@ export function match(
 	};
 
 	const spawnAppearance = (element: Element) => {
-		const appearanceScope = scope.spawn({
-			setup: (spawnedScope) => {
-				const appearance = spawnedScope as Appearance;
-				appearance.exclude = (container: Element) => {
-					excludedContainers.add(container);
-					appearance.onCleanup(() => excludedContainers.delete(container));
+		let hasLeft = false;
+		let appearance: Appearance | undefined;
+		scope.spawn({
+			setup: (appearanceScope) => {
+				appearance = {
+					element,
+					scope: appearanceScope,
+					exclude(container) {
+						excludedContainers.add(container);
+						appearanceScope.onCleanup(() => excludedContainers.delete(container));
+					},
+					leave() {
+						if (appearanceScope.isEnded) return;
+						hasLeft = true;
+						appearanceScope.stop();
+					}
 				};
-				setup(element, appearance);
+				setup(appearance);
 			},
 			supervision: options.mode === 'all' ? 'isolate' : 'escalate',
 
-			ended: (outcome) => onAppearanceEnded(element, outcome)
+			ended: (outcome) =>
+				onAppearanceEnded(element, hasLeft ? { ...outcome, reason: 'left' } : outcome)
 		});
-		if (appearanceScope.isEnded) return; // born ended or setup failed — the ended callback (if any) already settled it
-		entries.set(element, appearanceScope);
+		if (!appearance || appearance.scope.isEnded) return; // setup failed or left/stopped itself; `ended` already settled it
+		entries.set(element, appearance);
 		context.changed();
 	};
 
 	// Appearance end
-	const onAppearanceEnded = (element: Element, outcome: ScopeOutcome) => {
+	const onAppearanceEnded = (element: Element, outcome: AppearanceOutcome) => {
 		if (options.mode === 'all' && outcome.reason === 'failed') entries.set(element, 'failed');
 		else entries.delete(element);
 		// `stoppedElements` covers a child's own stop(); the whole WeakSet dies with this match instance,
