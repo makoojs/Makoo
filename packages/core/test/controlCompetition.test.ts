@@ -32,7 +32,7 @@ describe('control races and cleanup failure', () => {
 		mount: MountAdapter['mount'],
 		unmount: MountAdapter['unmount'] = () => {}
 	): MountAdapter {
-		return { name: 'plain', mount, unmount };
+		return { mount, unmount };
 	}
 
 	function isComponentInjection(
@@ -71,8 +71,10 @@ describe('control races and cleanup failure', () => {
 			throw mountError;
 		});
 		const core = createMakoo();
-		core.useAdapter(adapter(mount, unmount));
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(mount, unmount);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
 		expect(panel.status).toBe('failed');
@@ -102,15 +104,15 @@ describe('control races and cleanup failure', () => {
 	it('settles a mount stop before an idle subscriber starts another execution', async () => {
 		let mounts = 0;
 		const core = createMakoo();
-		core.useAdapter(
-			adapter(({ injection }) => {
-				if (!isComponentInjection(injection)) throw new Error('Expected a component');
-				mounts += 1;
-				if (mounts === 1) injection.stop();
-				return mounts;
-			})
-		);
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(({ injection }) => {
+			if (!isComponentInjection(injection)) throw new Error('Expected a component');
+			mounts += 1;
+			if (mounts === 1) injection.stop();
+			return mounts;
+		});
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
 		const unsubscribe = panel.subscribe(() => {
@@ -129,14 +131,14 @@ describe('control races and cleanup failure', () => {
 	it('keeps outcome stopped when mount stops itself and then throws', () => {
 		hostElement();
 		const core = createMakoo();
-		core.useAdapter(
-			adapter(({ injection }) => {
-				if (!isComponentInjection(injection)) throw new Error('Expected a component');
-				injection.stop();
-				throw new Error('mount failed after stop');
-			})
-		);
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(({ injection }) => {
+			if (!isComponentInjection(injection)) throw new Error('Expected a component');
+			injection.stop();
+			throw new Error('mount failed after stop');
+		});
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
 		expect(panel.status).toBe('idle');
@@ -148,22 +150,22 @@ describe('control races and cleanup failure', () => {
 		const host = hostElement();
 		const events: string[] = [];
 		const core = createMakoo();
-		core.useAdapter(
-			adapter(
-				({ injection }: AdapterMountParams) => {
-					if (!isComponentInjection(injection)) throw new Error('Expected a component');
-					events.push('mount');
-					injection.stop();
-					injection.stop();
-					events.push('mount-return');
-					return 'handle';
-				},
-				(handle) => {
-					events.push(`unmount:${String(handle)}`);
-				}
-			)
+		const plainAdapter = adapter(
+			({ injection }: AdapterMountParams) => {
+				if (!isComponentInjection(injection)) throw new Error('Expected a component');
+				events.push('mount');
+				injection.stop();
+				injection.stop();
+				events.push('mount-return');
+				return 'handle';
+			},
+			(handle) => {
+				events.push(`unmount:${String(handle)}`);
+			}
 		);
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
 		expect(events).toEqual(['mount', 'mount-return', 'unmount:handle']);
@@ -177,10 +179,15 @@ describe('control races and cleanup failure', () => {
 	])('shares the completed %s stop with an idle subscriber before restart', (kind) => {
 		hostElement();
 		const core = createMakoo();
-		core.useAdapter(adapter(() => 'handle'));
+		const plainAdapter = adapter(() => 'handle');
 		core.apply([
 			kind === 'component'
-				? inject({ name: 'feature', injectAt: '#host', adapter: 'plain', component: {} })
+				? inject({
+						name: 'feature',
+						injectAt: '#host',
+						adapter: plainAdapter,
+						component: {}
+					})
 				: listen({ name: 'feature', listenAt: '#host', type: 'click', callback() {} })
 		]);
 		const feature =
@@ -205,19 +212,19 @@ describe('control races and cleanup failure', () => {
 		const mounts: string[] = [];
 		let mode: 'restart' | 'cancel' = 'restart';
 		const core = createMakoo();
-		core.useAdapter(
-			adapter(({ injection }) => {
-				if (!isComponentInjection(injection)) throw new Error('Expected a component');
-				mounts.push(mode);
-				if (mounts.length === 1) {
-					injection.stop();
-					injection.start();
-					if (mode === 'cancel') injection.stop();
-				}
-				return mounts.length;
-			})
-		);
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(({ injection }) => {
+			if (!isComponentInjection(injection)) throw new Error('Expected a component');
+			mounts.push(mode);
+			if (mounts.length === 1) {
+				injection.stop();
+				injection.start();
+				if (mode === 'cancel') injection.stop();
+			}
+			return mounts.length;
+		});
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
 		expect(mounts).toEqual(['restart', 'restart']);
@@ -241,8 +248,10 @@ describe('control races and cleanup failure', () => {
 			injection.remove();
 			return 'handle';
 		});
-		core.useAdapter(adapter(mount));
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(mount);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		expect(mount).toHaveBeenCalledOnce();
 		expect(() => core.injection('panel')).toThrow(
 			expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
@@ -254,24 +263,24 @@ describe('control races and cleanup failure', () => {
 		let mounts = 0;
 		let mode: 'restart' | 'cancel' | 'remove' = 'restart';
 		const core = createMakoo();
-		core.useAdapter(
-			adapter(
-				() => {
-					mounts += 1;
-					return mounts;
-				},
-				() => {
-					const panel = componentOf(core, 'panel');
-					if (mode === 'remove') {
-						panel.remove();
-						return;
-					}
-					panel.start();
-					if (mode === 'cancel') panel.stop();
+		const plainAdapter = adapter(
+			() => {
+				mounts += 1;
+				return mounts;
+			},
+			() => {
+				const panel = componentOf(core, 'panel');
+				if (mode === 'remove') {
+					panel.remove();
+					return;
 				}
-			)
+				panel.start();
+				if (mode === 'cancel') panel.stop();
+			}
 		);
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
 		panel.stop();
@@ -300,8 +309,10 @@ describe('control races and cleanup failure', () => {
 			componentOf(core, 'panel').start();
 			throw new Error('unmount failed');
 		});
-		core.useAdapter(adapter(mount, unmount));
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(mount, unmount);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
 		const container = host.querySelector('div');
@@ -337,15 +348,15 @@ describe('control races and cleanup failure', () => {
 		const host = hostElement();
 		const unmount = vi.fn();
 		const core = createMakoo();
-		core.useAdapter(
-			adapter(({ container }) => {
-				vi.spyOn(container, 'remove').mockImplementation(() => {
-					throw new Error('remove failed');
-				});
-				throw new Error('mount failed');
-			}, unmount)
-		);
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(({ container }) => {
+			vi.spyOn(container, 'remove').mockImplementation(() => {
+				throw new Error('remove failed');
+			});
+			throw new Error('mount failed');
+		}, unmount);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
 		expect(panel.status).toBe('failed');
@@ -375,13 +386,13 @@ describe('control races and cleanup failure', () => {
 		let fail = true;
 		const unmount = vi.fn();
 		const core = createMakoo();
-		core.useAdapter(
-			adapter(() => {
-				if (fail) throw new Error('mount failed');
-				return 'handle';
-			}, unmount)
-		);
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(() => {
+			if (fail) throw new Error('mount failed');
+			return 'handle';
+		}, unmount);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
 		expect(panel.status).toBe('failed');
@@ -403,17 +414,15 @@ describe('control races and cleanup failure', () => {
 		document.body.append(button, hostElement());
 		const callback = vi.fn();
 		const core = createMakoo();
-		core.useAdapter(
-			adapter(
-				() => 'handle',
-				() => {
-					throw new Error('unmount failed');
-				}
-			)
+		const plainAdapter = adapter(
+			() => 'handle',
+			() => {
+				throw new Error('unmount failed');
+			}
 		);
 		core.apply([
 			listen({ name: 'play', listenAt: '.play', type: 'click', callback }),
-			inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
 		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(core.listener('play'), panel);
@@ -428,8 +437,10 @@ describe('control races and cleanup failure', () => {
 	it('keeps a removed injection from affecting a same-name replacement', () => {
 		const host = hostElement();
 		const core = createMakoo();
-		core.useAdapter(adapter(() => 'handle'));
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(() => 'handle');
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const previous = componentOf(core, 'panel');
 		const seen: string[] = [];
 		previous.subscribe(() => seen.push(previous.status));
@@ -438,7 +449,9 @@ describe('control races and cleanup failure', () => {
 		expect(() => core.injection('panel')).toThrow(
 			expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
 		);
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const replacement = componentOf(core, 'panel');
 		handles.push(replacement);
 		expect(replacement).not.toBe(previous);

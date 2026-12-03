@@ -1,4 +1,3 @@
-import type { MountAdapter } from '../adapter/types';
 import type { MakooError } from '../error/MakooError';
 import type { ComponentInjection } from '../injections/inject/inject';
 import type { ComponentEachInjection } from '../injections/injectEach/injectEach';
@@ -23,24 +22,16 @@ export type ObservationNotice =
 /** Receives instance notices; a throwing handler is reported and does not stop delivery. */
 export type ObservationHandler = (notice: ObservationNotice) => void;
 
-/** A Core Instance: owns a set of injections and the adapters that mount their components. */
+/** A Core Instance: owns a set of injections. */
 export interface MakooRuntime {
-	/**
-	 * Registers a component adapter under its `name`.
-	 *
-	 * @throws {@link MakooError} `ADAPTER_NAME_CONFLICT` for a name already registered here,
-	 * or `INSTANCE_DISPOSED` after {@link MakooRuntime.dispose}.
-	 */
-	useAdapter(adapter: MountAdapter): void;
 	/**
 	 * Registers a batch of injections and starts each of them.
 	 *
 	 * The batch is checked as a whole first: if any name is taken, an attached listener sets
-	 * `reinject`, a `listenAt` selector is invalid, or any component names an unregistered
-	 * adapter, nothing in the batch is registered.
+	 * `reinject` or a `listenAt` selector is invalid, nothing in the batch is registered.
 	 *
 	 * @throws {@link MakooError} `DECLARATION_INVALID`, `INJECTION_NAME_CONFLICT`,
-	 * `ADAPTER_NOT_FOUND`, or `INSTANCE_DISPOSED`.
+	 * or `INSTANCE_DISPOSED`.
 	 */
 	apply(declarations: readonly InjectionDeclaration[]): void;
 	/**

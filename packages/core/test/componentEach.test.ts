@@ -34,7 +34,7 @@ describe('injectEach', () => {
 		mount: MountAdapter['mount'],
 		unmount: MountAdapter['unmount'] = () => {}
 	): MountAdapter {
-		return { name: 'plain', mount, unmount };
+		return { mount, unmount };
 	}
 
 	function addBadge(id: string): HTMLElement {
@@ -56,11 +56,12 @@ describe('injectEach', () => {
 	it('declares without touching the DOM and omits listeners, reinject, and timeout', () => {
 		const component = { id: 'Badge' };
 		const props = { label: 'x' };
+		const plainAdapter = adapter(() => 'h');
 		vi.stubGlobal('document', undefined);
 		const declaration = injectEach({
 			name: 'badges',
 			injectAt: '.badge',
-			adapter: 'plain',
+			adapter: plainAdapter,
 			component,
 			props
 		});
@@ -70,7 +71,7 @@ describe('injectEach', () => {
 			kind: 'component-each',
 			name: 'badges',
 			injectAt: '.badge',
-			adapter: 'plain',
+			adapter: plainAdapter,
 			component,
 			props
 		});
@@ -81,19 +82,31 @@ describe('injectEach', () => {
 
 	it('shares the top-level name space with inject and listen', () => {
 		const core = createMakoo();
-		core.useAdapter(adapter(() => 'h'));
-		core.apply([inject({ name: 'taken', injectAt: '#x', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(() => 'h');
+		core.apply([
+			inject({ name: 'taken', injectAt: '#x', adapter: plainAdapter, component: {} })
+		]);
 		const taken = core.injection('taken');
 		if (taken.kind !== 'component') throw new Error('Expected component');
 		handles.push(taken);
 		expect(() =>
 			core.apply([
-				injectEach({ name: 'taken', injectAt: '.badge', adapter: 'plain', component: {} })
+				injectEach({
+					name: 'taken',
+					injectAt: '.badge',
+					adapter: plainAdapter,
+					component: {}
+				})
 			])
 		).toThrow(expect.objectContaining({ code: 'MAKOO_INJECTION_NAME_CONFLICT' }));
 		expect(() =>
 			core.apply([
-				injectEach({ name: 'also', injectAt: '.badge', adapter: 'plain', component: {} }),
+				injectEach({
+					name: 'also',
+					injectAt: '.badge',
+					adapter: plainAdapter,
+					component: {}
+				}),
 				listen({ name: 'also', listenAt: '#x', type: 'click', callback() {} })
 			])
 		).toThrow(expect.objectContaining({ code: 'MAKOO_INJECTION_NAME_CONFLICT' }));
@@ -101,10 +114,15 @@ describe('injectEach', () => {
 
 	it('rejects an invalid selector at apply time without registering', () => {
 		const core = createMakoo();
-		core.useAdapter(adapter(({ container }: AdapterMountParams) => container));
+		const plainAdapter = adapter(({ container }: AdapterMountParams) => container);
 		expect(() =>
 			core.apply([
-				injectEach({ name: 'badges', injectAt: '[[[', adapter: 'plain', component: {} })
+				injectEach({
+					name: 'badges',
+					injectAt: '[[[',
+					adapter: plainAdapter,
+					component: {}
+				})
 			])
 		).toThrow(expect.objectContaining({ code: 'MAKOO_DECLARATION_INVALID' }));
 		expect(() => core.injection('badges')).toThrow(
@@ -115,9 +133,9 @@ describe('injectEach', () => {
 	it('auto-starts into collecting with zero matches and does not time out', async () => {
 		const core = createMakoo();
 		const mount = vi.fn(() => 'h');
-		core.useAdapter(adapter(mount));
+		const plainAdapter = adapter(mount);
 		core.apply([
-			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
 		]);
 		const badges = eachInjection(core, 'badges');
 		handles.push(badges);
@@ -138,18 +156,16 @@ describe('injectEach', () => {
 		const mounts: AdapterMountParams[] = [];
 		const statusDuringMount: string[] = [];
 		const core = createMakoo();
-		core.useAdapter(
-			adapter((params) => {
-				mounts.push(params);
-				statusDuringMount.push(params.injection.status);
-				return params.container;
-			})
-		);
+		const plainAdapter = adapter((params) => {
+			mounts.push(params);
+			statusDuringMount.push(params.injection.status);
+			return params.container;
+		});
 		core.apply([
 			injectEach({
 				name: 'badges',
 				injectAt: '.badge',
-				adapter: 'plain',
+				adapter: plainAdapter,
 				component: { id: 'Badge' },
 				props
 			})
@@ -179,10 +195,10 @@ describe('injectEach', () => {
 		document.body.append(host);
 		addBadge('only');
 		const core = createMakoo();
-		core.useAdapter(adapter(() => 'h'));
+		const plainAdapter = adapter(() => 'h');
 		core.apply([
-			inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} }),
-			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} }),
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
 		]);
 		const panel = core.injection('panel');
 		if (panel.kind !== 'component') throw new Error('Expected component');
@@ -196,9 +212,9 @@ describe('injectEach', () => {
 	it('returns a shallow children snapshot that does not mutate when membership changes', async () => {
 		addBadge('a');
 		const core = createMakoo();
-		core.useAdapter(adapter(({ container }: AdapterMountParams) => container));
+		const plainAdapter = adapter(({ container }: AdapterMountParams) => container);
 		core.apply([
-			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
 		]);
 		const badges = eachInjection(core, 'badges');
 		handles.push(badges);
@@ -217,9 +233,9 @@ describe('injectEach', () => {
 		addBadge('a');
 		addBadge('b');
 		const core = createMakoo();
-		core.useAdapter(adapter(({ container }: AdapterMountParams) => container));
+		const plainAdapter = adapter(({ container }: AdapterMountParams) => container);
 		core.apply([
-			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
 		]);
 		const badges = eachInjection(core, 'badges');
 		handles.push(badges);
@@ -244,17 +260,15 @@ describe('injectEach', () => {
 		let failedChild: ChildInjection | undefined;
 		const core = createMakoo();
 		core.observe((notice) => notices.push(notice));
-		core.useAdapter(
-			adapter(({ container, injection }: AdapterMountParams) => {
-				if (container.parentElement?.getAttribute('data-id') === 'a') {
-					if (injection.kind === 'component-child') failedChild = injection;
-					throw new Error('bad host');
-				}
-				return container;
-			})
-		);
+		const plainAdapter = adapter(({ container, injection }: AdapterMountParams) => {
+			if (container.parentElement?.getAttribute('data-id') === 'a') {
+				if (injection.kind === 'component-child') failedChild = injection;
+				throw new Error('bad host');
+			}
+			return container;
+		});
 		core.apply([
-			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
 		]);
 		const badges = eachInjection(core, 'badges');
 		handles.push(badges);
@@ -286,9 +300,9 @@ describe('injectEach', () => {
 		const notices: ObservationNotice[] = [];
 		const core = createMakoo();
 		core.observe((notice) => notices.push(notice));
-		core.useAdapter(adapter(({ container }: AdapterMountParams) => container));
+		const plainAdapter = adapter(({ container }: AdapterMountParams) => container);
 		core.apply([
-			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
 		]);
 		const badges = eachInjection(core, 'badges');
 		handles.push(badges);
@@ -315,14 +329,12 @@ describe('injectEach', () => {
 		const host = addBadge('a');
 		let shouldFail = true;
 		const core = createMakoo();
-		core.useAdapter(
-			adapter(({ container }: AdapterMountParams) => {
-				if (shouldFail) throw new Error('transient');
-				return container;
-			})
-		);
+		const plainAdapter = adapter(({ container }: AdapterMountParams) => {
+			if (shouldFail) throw new Error('transient');
+			return container;
+		});
 		core.apply([
-			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
 		]);
 		const badges = eachInjection(core, 'badges');
 		handles.push(badges);
@@ -340,9 +352,9 @@ describe('injectEach', () => {
 		const host = addBadge('a');
 		const core = createMakoo();
 		const mount = vi.fn(({ container }: AdapterMountParams) => container);
-		core.useAdapter(adapter(mount));
+		const plainAdapter = adapter(mount);
 		core.apply([
-			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
 		]);
 		const badges = eachInjection(core, 'badges');
 		handles.push(badges);
@@ -374,14 +386,12 @@ describe('injectEach', () => {
 		const mount = vi.fn(({ container }: AdapterMountParams) => container);
 		const core = createMakoo();
 		core.observe((notice) => notices.push(notice));
-		core.useAdapter(
-			adapter(mount, (handle) => {
-				const container = handle as HTMLElement;
-				if (container.parentElement === hostA) throw new Error('unmount boom');
-			})
-		);
+		const plainAdapter = adapter(mount, (handle) => {
+			const container = handle as HTMLElement;
+			if (container.parentElement === hostA) throw new Error('unmount boom');
+		});
 		core.apply([
-			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
 		]);
 		const badges = eachInjection(core, 'badges');
 		handles.push(badges);
@@ -419,15 +429,13 @@ describe('injectEach', () => {
 		const mount = vi.fn(({ container }: AdapterMountParams) => container);
 		const core = createMakoo();
 		core.observe((notice) => notices.push(notice));
-		core.useAdapter(
-			adapter(mount, (handle) => {
-				const container = handle as HTMLElement;
-				if (container.parentElement === hostA) throw new Error('unmount A');
-				if (container.parentElement === hostB) throw new Error('unmount B');
-			})
-		);
+		const plainAdapter = adapter(mount, (handle) => {
+			const container = handle as HTMLElement;
+			if (container.parentElement === hostA) throw new Error('unmount A');
+			if (container.parentElement === hostB) throw new Error('unmount B');
+		});
 		core.apply([
-			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
 		]);
 		const badges = eachInjection(core, 'badges');
 		handles.push(badges);
@@ -462,14 +470,12 @@ describe('injectEach', () => {
 		const mount = vi.fn(({ container }: AdapterMountParams) => container);
 		const core = createMakoo();
 		core.observe((notice) => notices.push(notice));
-		core.useAdapter(
-			adapter(mount, (handle) => {
-				const container = handle as HTMLElement;
-				if (container.parentElement === hostA) throw new Error('detach unmount boom');
-			})
-		);
+		const plainAdapter = adapter(mount, (handle) => {
+			const container = handle as HTMLElement;
+			if (container.parentElement === hostA) throw new Error('detach unmount boom');
+		});
 		core.apply([
-			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
 		]);
 		const badges = eachInjection(core, 'badges');
 		handles.push(badges);
@@ -502,14 +508,12 @@ describe('injectEach', () => {
 		addBadge('a');
 		const mounts: HTMLElement[] = [];
 		const core = createMakoo();
-		core.useAdapter(
-			adapter(({ container }: AdapterMountParams) => {
-				mounts.push(container);
-				return container;
-			})
-		);
+		const plainAdapter = adapter(({ container }: AdapterMountParams) => {
+			mounts.push(container);
+			return container;
+		});
 		core.apply([
-			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
 		]);
 		const badges = eachInjection(core, 'badges');
 		handles.push(badges);
@@ -527,14 +531,12 @@ describe('injectEach', () => {
 		const third = addBadge('c');
 		const mounts: HTMLElement[] = [];
 		const core = createMakoo();
-		core.useAdapter(
-			adapter(({ container }: AdapterMountParams) => {
-				mounts.push(container);
-				return container;
-			})
-		);
+		const plainAdapter = adapter(({ container }: AdapterMountParams) => {
+			mounts.push(container);
+			return container;
+		});
 		core.apply([
-			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
 		]);
 		const badges = eachInjection(core, 'badges');
 		handles.push(badges);
@@ -570,9 +572,9 @@ describe('injectEach', () => {
 			}
 			return container;
 		});
-		core.useAdapter(adapter(mount));
+		const plainAdapter = adapter(mount);
 		core.apply([
-			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
 		]);
 		const badges = eachInjection(core, 'badges');
 		handles.push(badges);
@@ -595,9 +597,9 @@ describe('injectEach', () => {
 			return container;
 		});
 		const core = createMakoo();
-		core.useAdapter(adapter(mount));
+		const plainAdapter = adapter(mount);
 		core.apply([
-			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
 		]);
 		const badges = eachInjection(core, 'badges');
 		handles.push(badges);
@@ -611,9 +613,9 @@ describe('injectEach', () => {
 		addBadge('b');
 		const unmount = vi.fn();
 		const core = createMakoo();
-		core.useAdapter(adapter(({ container }: AdapterMountParams) => container, unmount));
+		const plainAdapter = adapter(({ container }: AdapterMountParams) => container, unmount);
 		core.apply([
-			injectEach({ name: 'badges', injectAt: '.badge', adapter: 'plain', component: {} })
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
 		]);
 		const badges = eachInjection(core, 'badges');
 		expect(badges.children).toHaveLength(2);

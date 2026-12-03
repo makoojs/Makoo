@@ -17,7 +17,7 @@ describe('core instance', () => {
 		mount: MountAdapter['mount'] = () => 'handle',
 		unmount: MountAdapter['unmount'] = () => {}
 	): MountAdapter {
-		return { name: 'plain', mount, unmount };
+		return { mount, unmount };
 	}
 
 	describe('apply', () => {
@@ -28,9 +28,9 @@ describe('core instance', () => {
 			play.id = 'play';
 			document.body.append(host, play);
 			const core = createMakoo();
-			core.useAdapter(adapter());
+			const plainAdapter = adapter();
 			core.apply([
-				inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} }),
+				inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} }),
 				listen({ name: 'click', listenAt: '#play', type: 'click', callback: vi.fn() })
 			]);
 
@@ -57,14 +57,12 @@ describe('core instance', () => {
 				return originalAddEventListener(...args);
 			});
 			const core = createMakoo();
-			core.useAdapter(
-				adapter(() => {
-					order.push('mount');
-				})
-			);
+			const plainAdapter = adapter(() => {
+				order.push('mount');
+			});
 			core.apply([
 				listen({ name: 'first', listenAt: '#play', type: 'click', callback: vi.fn() }),
-				inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} }),
+				inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} }),
 				listen({ name: 'last', listenAt: '#play', type: 'focus', callback: vi.fn() })
 			]);
 			expect(order).toEqual(['listen:click', 'mount', 'listen:focus']);
@@ -75,10 +73,15 @@ describe('core instance', () => {
 			host.id = 'host';
 			document.body.append(host);
 			const core = createMakoo();
-			core.useAdapter(adapter());
+			const plainAdapter = adapter();
 			expect(() =>
 				core.apply([
-					inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} }),
+					inject({
+						name: 'panel',
+						injectAt: '#host',
+						adapter: plainAdapter,
+						component: {}
+					}),
 					listen({ name: 'click', listenAt: '[', type: 'click', callback: vi.fn() })
 				])
 			).toThrow(
@@ -100,20 +103,30 @@ describe('core instance', () => {
 			play.id = 'play';
 			document.body.append(play);
 			const core = createMakoo();
-			core.useAdapter(adapter());
+			const plainAdapter = adapter();
 			core.apply([
 				listen({ name: 'click', listenAt: '#play', type: 'click', callback: vi.fn() })
 			]);
 			// existing listener vs new component of the same name
 			expect(() =>
 				core.apply([
-					inject({ name: 'click', injectAt: '#play', adapter: 'plain', component: {} })
+					inject({
+						name: 'click',
+						injectAt: '#play',
+						adapter: plainAdapter,
+						component: {}
+					})
 				])
 			).toThrow(expect.objectContaining({ code: 'MAKOO_INJECTION_NAME_CONFLICT' }));
 			// batch-internal duplicate across pipelines
 			expect(() =>
 				core.apply([
-					inject({ name: 'dup', injectAt: '#play', adapter: 'plain', component: {} }),
+					inject({
+						name: 'dup',
+						injectAt: '#play',
+						adapter: plainAdapter,
+						component: {}
+					}),
 					listen({ name: 'dup', listenAt: '#play', type: 'click', callback: vi.fn() })
 				])
 			).toThrow(expect.objectContaining({ code: 'MAKOO_INJECTION_NAME_CONFLICT' }));
@@ -131,15 +144,13 @@ describe('core instance', () => {
 			const notified: string[] = [];
 			const core = createMakoo();
 			// The component's mount runs inside the batch operation and subscribes to a later listener.
-			core.useAdapter(
-				adapter(() => {
-					core.listener('click').subscribe(() => {
-						notified.push(core.listener('click').status);
-					});
-				})
-			);
+			const plainAdapter = adapter(() => {
+				core.listener('click').subscribe(() => {
+					notified.push(core.listener('click').status);
+				});
+			});
 			core.apply([
-				inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} }),
+				inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} }),
 				listen({ name: 'click', listenAt: '#play', type: 'click', callback: vi.fn() })
 			]);
 			expect(notified).toEqual(['bound']);
@@ -191,9 +202,9 @@ describe('core instance', () => {
 			play.id = 'play';
 			document.body.append(host, play);
 			const core = createMakoo();
-			core.useAdapter(adapter());
+			const plainAdapter = adapter();
 			core.apply([
-				inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} }),
+				inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} }),
 				listen({ name: 'click', listenAt: '#play', type: 'click', callback: vi.fn() })
 			]);
 			expect(() => core.listener('panel')).toThrow(
@@ -269,16 +280,14 @@ describe('core instance', () => {
 			host.id = 'host';
 			document.body.append(host);
 			const core = createMakoo();
-			core.useAdapter(
-				adapter(
-					() => 'handle',
-					() => {
-						throw new Error('unmount failed');
-					}
-				)
+			const plainAdapter = adapter(
+				() => 'handle',
+				() => {
+					throw new Error('unmount failed');
+				}
 			);
 			core.apply([
-				inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })
+				inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
 			]);
 			const notices: ObservationNotice[] = [];
 			core.observe((notice) => notices.push(notice));
@@ -339,10 +348,10 @@ describe('core instance', () => {
 			play.id = 'play';
 			document.body.append(host, play);
 			const core = createMakoo();
-			core.useAdapter(adapter());
+			const plainAdapter = adapter();
 			core.apply([
 				listen({ name: 'first', listenAt: '#play', type: 'click', callback: vi.fn() }),
-				inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} }),
+				inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} }),
 				listen({ name: 'last', listenAt: '#play', type: 'click', callback: vi.fn() })
 			]);
 			const notices: ObservationNotice[] = [];
@@ -378,9 +387,6 @@ describe('core instance', () => {
 			expect(() => core.observe(() => {})).toThrow(
 				expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' })
 			);
-			expect(() =>
-				core.useAdapter({ name: 'other', mount: () => {}, unmount: () => {} })
-			).toThrow(expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' }));
 		});
 	});
 

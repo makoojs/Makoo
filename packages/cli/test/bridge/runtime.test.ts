@@ -12,7 +12,6 @@ import {
 const endpoint: DevEndpoint = { host: '127.0.0.1', port: 19999, token: 'test-token' };
 
 const fakeAdapter: MountAdapter = {
-	name: 'fake',
 	mount: () => ({}),
 	unmount: () => {}
 };
@@ -85,13 +84,12 @@ describe('instrument', () => {
 		const runtime = wrapped();
 		document.body.innerHTML = '<div id="app"></div><button id="save"></button>';
 
-		runtime.useAdapter(fakeAdapter);
 		runtime.apply([
 			listen({ name: 'save-click', listenAt: '#save', type: 'click', callback: () => {} }),
 			inject({
 				name: 'panel',
 				injectAt: '#app',
-				adapter: 'fake',
+				adapter: fakeAdapter,
 				component: {},
 				listeners: [
 					listen({
@@ -127,9 +125,8 @@ describe('instrument', () => {
 		const runtime = wrapped();
 		document.body.innerHTML = '<div class="card"></div><div class="card"></div>';
 
-		runtime.useAdapter(fakeAdapter);
 		runtime.apply([
-			injectEach({ name: 'cards', injectAt: '.card', adapter: 'fake', component: {} })
+			injectEach({ name: 'cards', injectAt: '.card', adapter: fakeAdapter, component: {} })
 		]);
 
 		await vi.waitFor(() => {
@@ -175,16 +172,13 @@ describe('instrument', () => {
 		const runtime = wrapped();
 		document.body.innerHTML = '<div id="app"></div>';
 		const unmountCause = new Error('unmount exploded');
-		runtime.useAdapter({
-			name: 'fake',
+		const adapter: MountAdapter = {
 			mount: () => ({}),
 			unmount: () => {
 				throw unmountCause;
 			}
-		});
-		runtime.apply([
-			inject({ name: 'panel', injectAt: '#app', adapter: 'fake', component: {} })
-		]);
+		};
+		runtime.apply([inject({ name: 'panel', injectAt: '#app', adapter, component: {} })]);
 		await vi.waitFor(() => {
 			expect(last()?.[0]?.injections?.[0]?.status).toBe('mounted');
 		});

@@ -7,7 +7,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type App, defineComponent, h } from 'vue';
 import { useMakooComponent } from '../src';
-import { createVueAdapter } from '../src/VueAdapter';
+import { vueAdapter } from '../src/VueAdapter';
 import { VuePlugin } from '../src/VuePlugin';
 
 const listener = () => ({}) as ListenerInjection;
@@ -54,10 +54,6 @@ describe('VueAdapter', () => {
 		VuePlugin.clear();
 	});
 
-	it('is registered under the explicit name "vue"', () => {
-		expect(createVueAdapter().name).toBe('vue');
-	});
-
 	it('rejects useMakooComponent from a plugin outside an effect scope', () => {
 		VuePlugin.usePlugins({
 			install(app) {
@@ -68,7 +64,7 @@ describe('VueAdapter', () => {
 		});
 
 		expect(() =>
-			createVueAdapter().mount({
+			vueAdapter.mount({
 				component: defineComponent({ render: () => h('div') }),
 				props: undefined,
 				container: document.createElement('div'),
@@ -87,7 +83,7 @@ describe('VueAdapter', () => {
 		});
 
 		expect(() =>
-			createVueAdapter().mount({
+			vueAdapter.mount({
 				component: defineComponent({ render: () => h('div') }),
 				props: undefined,
 				container: document.createElement('div'),
@@ -103,7 +99,7 @@ describe('VueAdapter', () => {
 		const view = createView(unsubscribe);
 
 		expect(() =>
-			createVueAdapter().mount({
+			vueAdapter.mount({
 				component: SubscribingParent,
 				props: undefined,
 				container: document.createElement('div'),
@@ -127,7 +123,7 @@ describe('VueAdapter', () => {
 
 		let thrown: unknown;
 		try {
-			createVueAdapter().mount({
+			vueAdapter.mount({
 				component: SubscribingParent,
 				props: undefined,
 				container: document.createElement('div'),
@@ -165,6 +161,6 @@ describe('VueAdapter', () => {
 			}
 		} as unknown as App;
 
-		expect(() => createVueAdapter().unmount(app)).toThrow(cause);
+		expect(() => vueAdapter.unmount(app)).toThrow(cause);
 	});
 });

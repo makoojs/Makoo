@@ -10,7 +10,7 @@ import {
 } from '@makoojs/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick, type Ref, reactive, watchEffect } from 'vue';
-import { createVueAdapter, useMakooComponent, type VueMakooComponent } from '../src';
+import { useMakooComponent, type VueMakooComponent, vueAdapter } from '../src';
 
 function element(selector: string): HTMLElement {
 	const target = document.querySelector<HTMLElement>(selector);
@@ -45,7 +45,6 @@ describe('Vue components mounted by core', () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
 		core = createMakoo();
-		core.useAdapter(createVueAdapter());
 	});
 
 	afterEach(async () => {
@@ -79,7 +78,7 @@ describe('Vue components mounted by core', () => {
 			inject({
 				name: 'panel',
 				injectAt: '#host',
-				adapter: 'vue',
+				adapter: vueAdapter,
 				component: Panel,
 				props: { title: 'Count', store }
 			})
@@ -113,7 +112,7 @@ describe('Vue components mounted by core', () => {
 			inject({
 				name: 'panel',
 				injectAt: '#host',
-				adapter: 'vue',
+				adapter: vueAdapter,
 				component: Panel,
 				reinject: true,
 				listeners: [
@@ -158,7 +157,7 @@ describe('Vue components mounted by core', () => {
 			inject({
 				name: 'panel',
 				injectAt: '#host',
-				adapter: 'vue',
+				adapter: vueAdapter,
 				component: Panel,
 				listeners: ['play', 'mute'].map((name) =>
 					listen({ name, listenAt: `#${name}`, type: 'click', callback: vi.fn() })
@@ -197,7 +196,7 @@ describe('Vue components mounted by core', () => {
 			inject({
 				name: 'panel',
 				injectAt: '#host',
-				adapter: 'vue',
+				adapter: vueAdapter,
 				component: Panel,
 				reinject: true,
 				listeners: [
@@ -249,7 +248,7 @@ describe('Vue components mounted by core', () => {
 
 		try {
 			core.apply([
-				inject({ name: 'panel', injectAt: '#host', adapter: 'vue', component: Panel })
+				inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
 			]);
 			const panel = panelInjection();
 			controls.push(panel);
@@ -291,7 +290,7 @@ describe('Vue components mounted by core', () => {
 			inject({
 				name: 'panel',
 				injectAt: '#host',
-				adapter: 'vue',
+				adapter: vueAdapter,
 				component: Panel,
 				listeners: [
 					listen({ name: 'play', listenAt: '#play', type: 'click', callback: vi.fn() })
@@ -340,7 +339,7 @@ describe('Vue components mounted by core', () => {
 		});
 		core.apply([
 			declaration,
-			inject({ name: 'panel', injectAt: '#host', adapter: 'vue', component: Panel })
+			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
 		]);
 		controls.push(panelInjection(), core.listener('save'));
 		await nextTick();
@@ -373,7 +372,7 @@ describe('Vue components mounted by core', () => {
 			}
 		});
 		core.apply([
-			inject({ name: 'panel', injectAt: '#host', adapter: 'vue', component: Panel })
+			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
 		]);
 		const panel = panelInjection();
 		controls.push(panel);
@@ -398,7 +397,7 @@ describe('Vue components mounted by core', () => {
 			}
 		});
 		core.apply([
-			injectEach({ name: 'badges', injectAt: '#host', adapter: 'vue', component: Badge })
+			injectEach({ name: 'badges', injectAt: '#host', adapter: vueAdapter, component: Badge })
 		]);
 		const badges = core.injection('badges');
 		if (badges.kind !== 'component-each') throw new Error('Expected component-each');

@@ -30,8 +30,6 @@ export interface AdapterMountParams<TComponent = unknown, TProps = unknown> {
  * @typeParam THandle - Whatever `mount` returns; Core passes it back to `unmount` untouched.
  */
 export interface MountAdapter<TComponent = unknown, TProps = unknown, THandle = unknown> {
-	/** The name component declarations use in their `adapter` field. */
-	readonly name: string;
 	/** Mounts the component into `params.container` synchronously; a throw fails the execution. */
 	mount(params: AdapterMountParams<TComponent, TProps>): THandle;
 	/** Unmounts what `mount` created; a throw is a cleanup failure. */

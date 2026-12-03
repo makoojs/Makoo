@@ -20,8 +20,8 @@ import {
 import { createRoot } from 'react-dom/client';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-	createReactAdapter,
 	type ReactMountRoot,
+	reactAdapter,
 	useAttachedListenerStatus,
 	useComponentCommand,
 	useComponentStatus,
@@ -65,7 +65,7 @@ function componentStatusHandleOf(handle: ComponentInjection | ChildInjection): C
 }
 
 describe('React hook subscriptions at the adapter boundary', () => {
-	const adapter = createReactAdapter();
+	const adapter = reactAdapter;
 	const roots: ReactMountRoot[] = [];
 	let componentState: ReturnType<typeof stateSource<ComponentStatus>>;
 	let playState: ReturnType<typeof stateSource<ListenerStatus>>;

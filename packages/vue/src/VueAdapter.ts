@@ -11,58 +11,53 @@ export type VueMountComponent = Component;
 /** Root props passed to the component as-is; reactive values keep Vue reactivity. */
 export type VueMountProps = Record<string, unknown>;
 
-/** The Vue component adapter, registered under the name `vue`. */
+/** The Vue component adapter. */
 export type VueMountAdapter = MountAdapter<VueMountComponent, VueMountProps, VueMountHandle>;
 
 /**
- * Creates the Vue component adapter. Each mount creates its own Vue app, installs the plugins
+ * The shared Vue component adapter. Each mount creates its own Vue app, installs the plugins
  * registered with {@link VuePlugin}, and makes `useMakooComponent()` available inside it.
  *
  * @example
  * ```ts
- * makoo.useAdapter(createVueAdapter());
+ * makoo.apply([inject({ name: 'app', injectAt: '#app', adapter: vueAdapter, component: App })]);
  * ```
  */
-export function createVueAdapter(): VueMountAdapter {
-	return {
-		name: 'vue',
-		mount({ component, props, injection, container, listener }) {
-			const subscriptions = new Set<() => void>();
-			let hasMountStarted = false;
-			try {
-				const app = createApp(component, props ?? null);
-				app.provide(componentContextKey, {
-					injection,
-					listener,
-					subscriptions
-				});
-				for (const plugin of VuePlugin.getPlugins()) {
-					app.use(plugin);
-				}
-				hasMountStarted = true;
-				app.mount(container);
-				return app;
-			} catch (cause) {
-				const cleanupErrors = releaseSubscriptions(subscriptions);
-				if (hasMountStarted) {
-					// app.unmount() cannot clean a tree that failed during mount.
-					cleanupErrors.push(
-						vueErrors.createRecorded('MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED')
-					);
-				}
-				if (cleanupErrors.length === 0) throw cause;
-				throw coreErrors.createRecorded(
-					'MAKOO_MOUNT_CLEANUP_FAILED',
-					{ name: injection.name },
-					{ cause, errors: cleanupErrors }
-				);
+export const vueAdapter: VueMountAdapter = {
+	mount({ component, props, injection, container, listener }) {
+		const subscriptions = new Set<() => void>();
+		let hasMountStarted = false;
+		try {
+			const app = createApp(component, props ?? null);
+			app.provide(componentContextKey, {
+				injection,
+				listener,
+				subscriptions
+			});
+			for (const plugin of VuePlugin.getPlugins()) {
+				app.use(plugin);
 			}
-		},
-		unmount(app) {
-			app.unmount();
+			hasMountStarted = true;
+			app.mount(container);
+			return app;
+		} catch (cause) {
+			const cleanupErrors = releaseSubscriptions(subscriptions);
+			if (hasMountStarted) {
+				// app.unmount() cannot clean a tree that failed during mount.
+				cleanupErrors.push(vueErrors.createRecorded('MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED'));
+			}
+			if (cleanupErrors.length === 0) throw cause;
+			throw coreErrors.createRecorded(
+				'MAKOO_MOUNT_CLEANUP_FAILED',
+				{ name: injection.name },
+				{ cause, errors: cleanupErrors }
+			);
 		}
-	};
-}
+	},
+	unmount(app) {
+		app.unmount();
+	}
+};
 
 function releaseSubscriptions(subscriptions: Set<() => void>): unknown[] {
 	const errors: unknown[] = [];

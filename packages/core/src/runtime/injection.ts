@@ -39,7 +39,7 @@ export type InjectionHost = {
 	assertOpen(): void;
 	diagnostic(error: MakooError, name?: string, child?: string): void;
 	getLocks(key: string | readonly string[]): LockView;
-	/** Mounts a component into the target Appearance; wired by the instance to the adapter registry. */
+	/** Mounts a component into the target Appearance with the adapter from its declaration. */
 	mount(target: MountTarget, declaration: MountDeclaration): void;
 	readonly observer: DOMObserver;
 };
@@ -55,7 +55,7 @@ export type InjectionKind<Declaration, Injection extends BaseInjection, Resolved
 	readonly kind: string;
 
 	// Lifecycle
-	resolve(declaration: Declaration, checkAdapter: (name: string) => void): Resolved;
+	resolve(declaration: Declaration): Resolved;
 	create(resolved: Resolved, injectionContext: InjectionContext): KindContribution<Injection>;
 };
 
@@ -73,7 +73,7 @@ export type LockView = {
 };
 
 export type MountDeclaration = {
-	readonly adapter: string;
+	readonly adapter: unknown;
 	readonly component: unknown;
 	readonly props?: unknown;
 };

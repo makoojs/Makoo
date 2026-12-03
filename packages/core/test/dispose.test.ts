@@ -23,7 +23,7 @@ describe('core disposal', () => {
 		mount: MountAdapter['mount'],
 		unmount: MountAdapter['unmount'] = () => {}
 	): MountAdapter {
-		return { name: 'plain', mount, unmount };
+		return { mount, unmount };
 	}
 
 	it('closes the instance before cleanup finishes and rejects later commands', () => {
@@ -39,16 +39,15 @@ describe('core disposal', () => {
 					listen({ name: 'later', listenAt: '#play', type: 'click', callback: vi.fn() })
 				])
 			).toThrow(expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' }));
-			expect(() =>
-				core.useAdapter({ name: 'other', mount: () => {}, unmount: () => {} })
-			).toThrow(expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' }));
 			expect(() => panel.start()).toThrow(
 				expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' })
 			);
 		});
 		const core = createMakoo();
-		core.useAdapter(adapter(() => ({ mounted: true }), unmount));
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(() => ({ mounted: true }), unmount);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		expect(core.dispose()).toBeUndefined();
 		expect(() => panel.start()).toThrow(
@@ -77,7 +76,7 @@ describe('core disposal', () => {
 		const bound = vi.fn();
 		const unmount = vi.fn();
 		const core = createMakoo();
-		core.useAdapter(adapter(() => 'handle', unmount));
+		const plainAdapter = adapter(() => 'handle', unmount);
 		core.apply([
 			listen({
 				name: 'waiting',
@@ -87,7 +86,7 @@ describe('core disposal', () => {
 				timeout: 50
 			}),
 			listen({ name: 'bound', listenAt: '#play', type: 'click', callback: bound }),
-			inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
 		]);
 		play.click();
 		expect(bound).toHaveBeenCalledOnce();
@@ -113,8 +112,10 @@ describe('core disposal', () => {
 			throw new Error('unmount failed');
 		});
 		const core = createMakoo();
-		core.useAdapter(adapter(() => 'handle', unmount));
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(() => 'handle', unmount);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		const notices: ObservationNotice[] = [];
 		core.observe((notice) => notices.push(notice));
@@ -163,15 +164,15 @@ describe('core disposal', () => {
 		host.id = 'host';
 		document.body.append(host);
 		const core = createMakoo();
-		core.useAdapter(
-			adapter(({ container }) => {
-				vi.spyOn(container, 'remove').mockImplementation(() => {
-					throw new Error('remove failed');
-				});
-				throw new Error('mount failed');
-			})
-		);
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(({ container }) => {
+			vi.spyOn(container, 'remove').mockImplementation(() => {
+				throw new Error('remove failed');
+			});
+			throw new Error('mount failed');
+		});
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		expect(panel.status).toBe('failed');
 		const diagnostic = panel.lastError;
@@ -204,17 +205,16 @@ describe('core disposal', () => {
 		});
 		const unmountOther = vi.fn();
 		const core = createMakoo();
-		core.useAdapter({
-			name: 'plain',
+		const plainAdapter: MountAdapter = {
 			mount: ({ component }) => component,
 			unmount: (handle) => {
 				if (handle === 'panel') unmountPanel();
 				else unmountOther();
 			}
-		});
+		};
 		core.apply([
-			inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: 'panel' }),
-			inject({ name: 'other', injectAt: '#host', adapter: 'plain', component: 'other' })
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: 'panel' }),
+			inject({ name: 'other', injectAt: '#host', adapter: plainAdapter, component: 'other' })
 		]);
 		const panel = componentOf(core, 'panel');
 		const notices: ObservationNotice[] = [];
@@ -250,16 +250,20 @@ describe('core disposal', () => {
 		document.body.append(host);
 		const order: string[] = [];
 		const core = createMakoo();
-		core.useAdapter({
-			name: 'plain',
+		const plainAdapter: MountAdapter = {
 			mount: ({ component }) => component,
 			unmount: (handle) => {
 				order.push(`unmount:${String(handle)}`);
 			}
-		});
+		};
 		core.apply([
-			inject({ name: 'first', injectAt: '#host', adapter: 'plain', component: 'first' }),
-			inject({ name: 'second', injectAt: '#host', adapter: 'plain', component: 'second' })
+			inject({ name: 'first', injectAt: '#host', adapter: plainAdapter, component: 'first' }),
+			inject({
+				name: 'second',
+				injectAt: '#host',
+				adapter: plainAdapter,
+				component: 'second'
+			})
 		]);
 		componentOf(core, 'first').subscribe(() => order.push('sub:first'));
 		componentOf(core, 'second').subscribe(() => order.push('sub:second'));
@@ -289,12 +293,12 @@ describe('core disposal', () => {
 				notice.type === 'injection-removed' ? `removed:${notice.name}` : notice.type
 			)
 		);
-		core.useAdapter(
-			adapter(() => {
-				core.dispose();
-			})
-		);
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(() => {
+			core.dispose();
+		});
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		expect(notices).toEqual(['removed:panel', 'instance-disposed']);
 	});
 
@@ -303,17 +307,18 @@ describe('core disposal', () => {
 		host.id = 'host';
 		document.body.append(host);
 		const core = createMakoo();
-		core.useAdapter({
-			name: 'plain',
+		const plainAdapter: MountAdapter = {
 			mount: () => 'handle',
 			unmount: () => {
 				core.dispose();
 				throw new Error('unmount boom');
 			}
-		});
+		};
 		const notices: ObservationNotice[] = [];
 		core.observe((notice) => notices.push(notice));
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		componentOf(core, 'panel').stop();
 		expect(notices.map((notice) => notice.type)).toEqual([
 			'injection-removed',

@@ -12,4 +12,4 @@ export type {
 	ReactMountProps,
 	ReactMountRoot
 } from './ReactAdapter';
-export { createReactAdapter } from './ReactAdapter';
+export { reactAdapter } from './ReactAdapter';

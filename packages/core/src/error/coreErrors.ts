@@ -1,15 +1,7 @@
 import { defineMakooErrors, type MakooErrorsFor, type MakooErrorTable } from './defineMakooErrors';
 
 const coreErrorTable = {
-	// configuration：声明、命名、adapter 配置错误，批处理开始前抛出
-	MAKOO_ADAPTER_NAME_CONFLICT: {
-		category: 'configuration',
-		message: (d: { name: string }) => `Adapter "${d.name}" is already registered`
-	},
-	MAKOO_ADAPTER_NOT_FOUND: {
-		category: 'configuration',
-		message: (d: { name: string }) => `Unknown adapter "${d.name}"`
-	},
+	// configuration：声明、命名错误，批处理开始前抛出
 	MAKOO_CALL_OUTSIDE_MATCH: {
 		category: 'configuration',
 		message: (d: { call: 'bind' | 'mount' }) =>

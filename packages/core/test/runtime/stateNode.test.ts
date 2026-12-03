@@ -12,7 +12,7 @@ import {
 } from '../../src/runtime/injection';
 import { createDomObserver } from '../../src/runtime/observer';
 
-const declaration = { adapter: 'test', component: 'Panel' };
+const declaration = { adapter: {}, component: 'Panel' };
 
 function createHarness() {
 	const ops = createOperationContext(

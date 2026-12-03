@@ -16,7 +16,7 @@ describe('instance observation', () => {
 		mount: MountAdapter['mount'] = () => 'handle',
 		unmount: MountAdapter['unmount'] = () => {}
 	): MountAdapter {
-		return { name: 'plain', mount, unmount };
+		return { mount, unmount };
 	}
 
 	it('notifies injection-removed only after a successful remove unregisters the name', () => {
@@ -24,8 +24,10 @@ describe('instance observation', () => {
 		host.id = 'host';
 		document.body.append(host);
 		const core = createMakoo();
-		core.useAdapter(adapter());
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter();
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const notices: ObservationNotice[] = [];
 		core.observe((notice) => {
 			expect(() => core.injection('panel')).toThrow(
@@ -47,8 +49,10 @@ describe('instance observation', () => {
 		const unmount = vi.fn(() => {
 			throw new Error('unmount failed');
 		});
-		core.useAdapter(adapter(() => 'handle', unmount));
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(() => 'handle', unmount);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const notices: ObservationNotice[] = [];
 		core.observe((notice) => {
 			notices.push(notice);
@@ -115,9 +119,9 @@ describe('instance observation', () => {
 		play.id = 'play';
 		document.body.append(host, play);
 		const core = createMakoo();
-		core.useAdapter(adapter());
+		const plainAdapter = adapter();
 		core.apply([
-			inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} }),
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} }),
 			listen({ name: 'click', listenAt: '#play', type: 'click', callback: vi.fn() })
 		]);
 		const notices: ObservationNotice[] = [];

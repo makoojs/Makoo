@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { MountAdapter } from '../src';
 import { inject, listen } from '../src';
 
 describe('Makoo declarations', () => {
+	const adapter: MountAdapter = { mount: () => {}, unmount: () => {} };
+
 	it('should create an injection declaration without touching the DOM', () => {
 		const component = { name: 'Panel' };
 		const props = { title: 'Hello' };
@@ -9,7 +12,7 @@ describe('Makoo declarations', () => {
 		const declaration = inject({
 			name: 'panel',
 			injectAt: '#app',
-			adapter: 'vue',
+			adapter,
 			component,
 			props,
 			timeout: 1200
@@ -22,7 +25,7 @@ describe('Makoo declarations', () => {
 			kind: 'component',
 			name: 'panel',
 			injectAt: '#app',
-			adapter: 'vue',
+			adapter,
 			component,
 			props,
 			timeout: 1200
@@ -35,7 +38,7 @@ describe('Makoo declarations', () => {
 		const declaration = inject({
 			name: 'panel',
 			injectAt: '#app',
-			adapter: 'vue',
+			adapter,
 			component,
 			props
 		});

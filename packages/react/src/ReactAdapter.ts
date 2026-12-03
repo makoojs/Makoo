@@ -11,49 +11,46 @@ export type ReactMountProps = Record<string, unknown>;
 /** The React root created for one component mount. */
 export type ReactMountRoot = Root;
 
-/** The React component adapter, registered under the name `react`. */
+/** The React component adapter. */
 export type ReactMountAdapter = MountAdapter<ReactMountComponent, ReactMountProps, ReactMountRoot>;
 
 /**
- * Creates the React component adapter. Each mount renders the component into its own root, where
+ * The shared React component adapter. Each mount renders the component into its own root, where
  * the Makoo hooks such as `useComponentStatus()` are available.
  *
  * @example
  * ```ts
- * makoo.useAdapter(createReactAdapter());
+ * makoo.apply([inject({ name: 'app', injectAt: '#app', adapter: reactAdapter, component: App })]);
  * ```
  */
-export function createReactAdapter(): ReactMountAdapter {
-	return {
-		name: 'react',
-		mount({ component, props, injection, container, listener }) {
-			let root: Root | undefined;
+export const reactAdapter: ReactMountAdapter = {
+	mount({ component, props, injection, container, listener }) {
+		let root: Root | undefined;
+		try {
+			root = createRoot(container);
+			root.render(
+				createElement(
+					MakooComponentContext.Provider,
+					{ value: { injection, listener } },
+					createElement(component, props)
+				)
+			);
+			return root;
+		} catch (cause) {
+			if (!root) throw cause;
 			try {
-				root = createRoot(container);
-				root.render(
-					createElement(
-						MakooComponentContext.Provider,
-						{ value: { injection, listener } },
-						createElement(component, props)
-					)
+				root.unmount();
+			} catch (unmountCause) {
+				throw coreErrors.createRecorded(
+					'MAKOO_MOUNT_CLEANUP_FAILED',
+					{ name: injection.name },
+					{ cause, errors: [unmountCause] }
 				);
-				return root;
-			} catch (cause) {
-				if (!root) throw cause;
-				try {
-					root.unmount();
-				} catch (unmountCause) {
-					throw coreErrors.createRecorded(
-						'MAKOO_MOUNT_CLEANUP_FAILED',
-						{ name: injection.name },
-						{ cause, errors: [unmountCause] }
-					);
-				}
-				throw cause;
 			}
-		},
-		unmount(root) {
-			root.unmount();
+			throw cause;
 		}
-	};
-}
+	},
+	unmount(root) {
+		root.unmount();
+	}
+};

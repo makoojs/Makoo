@@ -5,11 +5,11 @@ import {
 	listen,
 	type MakooError
 } from '@makoojs/core';
-import { createReactAdapter, useAttachedListenerStatus, useComponentStatus } from '@makoojs/react';
+import { reactAdapter, useAttachedListenerStatus, useComponentStatus } from '@makoojs/react';
 import { act, createElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick } from 'vue';
-import { createVueAdapter, useMakooComponent } from '../src';
+import { useMakooComponent, vueAdapter } from '../src';
 
 type ActEnvironment = typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
 
@@ -71,14 +71,12 @@ describe('mixed Vue, React, and listener runtime', () => {
 
 	it('rejects a mixed batch before starting when a top-level name or attached name conflicts', () => {
 		const core = createMakoo();
-		core.useAdapter(createVueAdapter());
-		core.useAdapter(createReactAdapter());
 		expect(() =>
 			core.apply([
 				inject({
 					name: 'shared',
 					injectAt: '#vue-host',
-					adapter: 'vue',
+					adapter: vueAdapter,
 					component: VuePanel
 				}),
 				listen({
@@ -96,7 +94,7 @@ describe('mixed Vue, React, and listener runtime', () => {
 				inject({
 					name: 'vue-panel',
 					injectAt: '#vue-host',
-					adapter: 'vue',
+					adapter: vueAdapter,
 					component: VuePanel,
 					listeners: [
 						listen({
@@ -121,14 +119,12 @@ describe('mixed Vue, React, and listener runtime', () => {
 	it('runs Vue, React, and a standalone listener on one core, then disposes them together', async () => {
 		const standalone = vi.fn();
 		const core = createMakoo();
-		core.useAdapter(createVueAdapter());
-		core.useAdapter(createReactAdapter());
 		await act(async () => {
 			core.apply([
 				inject({
 					name: 'vue-panel',
 					injectAt: '#vue-host',
-					adapter: 'vue',
+					adapter: vueAdapter,
 					component: VuePanel,
 					reinject: true,
 					listeners: [
@@ -143,7 +139,7 @@ describe('mixed Vue, React, and listener runtime', () => {
 				inject({
 					name: 'react-panel',
 					injectAt: '#react-host',
-					adapter: 'react',
+					adapter: reactAdapter,
 					component: ReactPanel,
 					reinject: true,
 					listeners: [

@@ -1,3 +1,5 @@
+import type { MountAdapter } from '../../adapter/types';
+
 /** An Each Injection declaration created by `injectEach()`; inert until applied. */
 export type ComponentEachDeclaration<TComponent = unknown, TProps = unknown> = Readonly<
 	ComponentEachInput<TComponent, TProps> & { kind: 'component-each' }
@@ -9,12 +11,10 @@ export interface ComponentEachInput<TComponent = unknown, TProps = unknown> {
 	name: string;
 	/** CSS selector; every current match receives a Child Injection (document order). */
 	injectAt: string;
-	/** Name of a component adapter registered with `useAdapter()`. */
-	adapter: string;
-	/** The framework component, passed to the adapter unchanged. */
-	component: TComponent;
-	/** Root props, shared by reference across every Child. */
-	props?: TProps;
+	/** The component adapter that mounts `component`; `component` and `props` are checked against it. */
+	adapter: MountAdapter<TComponent, TProps>;
+	component: NoInfer<TComponent>;
+	props?: NoInfer<TProps>;
 }
 
 /**
@@ -22,7 +22,7 @@ export interface ComponentEachInput<TComponent = unknown, TProps = unknown> {
  *
  * @example
  * ```ts
- * makoo.apply([injectEach({ name: 'badges', injectAt: '.badge', adapter: 'vue', component: Badge })]);
+ * makoo.apply([injectEach({ name: 'badges', injectAt: '.badge', adapter: vueAdapter, component: Badge })]);
  * ```
  */
 export function injectEach<TComponent = unknown, TProps = unknown>(

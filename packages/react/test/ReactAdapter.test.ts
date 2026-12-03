@@ -7,7 +7,7 @@ import {
 } from '@makoojs/core';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createReactAdapter } from '../src/ReactAdapter';
+import { reactAdapter } from '../src/ReactAdapter';
 
 const reactDomClientMock = vi.hoisted(() => {
 	const root = {
@@ -48,10 +48,9 @@ describe('ReactAdapter', () => {
 
 	it('creates its root in the core container and unmounts that root on stop', () => {
 		const core = createMakoo();
-		core.useAdapter(createReactAdapter());
 
 		core.apply([
-			inject({ name: 'badge', injectAt: '#host', adapter: 'react', component: Badge })
+			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Badge })
 		]);
 		const badge = badgeOf(core);
 
@@ -65,9 +64,8 @@ describe('ReactAdapter', () => {
 
 	it('treats a returned root as mounted without waiting for React to commit', () => {
 		const core = createMakoo();
-		core.useAdapter(createReactAdapter());
 		core.apply([
-			inject({ name: 'badge', injectAt: '#host', adapter: 'react', component: Badge })
+			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Badge })
 		]);
 
 		expect(reactDomClientMock.root.render).toHaveBeenCalledOnce();
@@ -80,7 +78,7 @@ describe('ReactAdapter', () => {
 		});
 
 		expect(() =>
-			createReactAdapter().mount({
+			reactAdapter.mount({
 				component: Badge,
 				props: undefined,
 				container: document.createElement('div'),
@@ -112,7 +110,7 @@ describe('ReactAdapter', () => {
 
 		let thrown: unknown;
 		try {
-			createReactAdapter().mount({
+			reactAdapter.mount({
 				component: Badge,
 				props: undefined,
 				container: document.createElement('div'),
@@ -150,7 +148,7 @@ describe('ReactAdapter', () => {
 			})
 		} as unknown as Root;
 
-		expect(() => createReactAdapter().unmount(root)).toThrow(cause);
+		expect(() => reactAdapter.unmount(root)).toThrow(cause);
 	});
 
 	it('reports a render failure through core with the original cause', async () => {
@@ -159,10 +157,9 @@ describe('ReactAdapter', () => {
 			throw cause;
 		});
 		const core = createMakoo();
-		core.useAdapter(createReactAdapter());
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		core.apply([
-			inject({ name: 'badge', injectAt: '#host', adapter: 'react', component: Badge })
+			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Badge })
 		]);
 
 		expect(badgeOf(core).status).toBe('failed');
@@ -176,10 +173,9 @@ describe('ReactAdapter', () => {
 	it('reports a throwing root unmount as a cleanup failure in core', () => {
 		const cause = new Error('root unmount failed');
 		const core = createMakoo();
-		core.useAdapter(createReactAdapter());
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		core.apply([
-			inject({ name: 'badge', injectAt: '#host', adapter: 'react', component: Badge })
+			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Badge })
 		]);
 		reactDomClientMock.root.unmount.mockImplementationOnce(() => {
 			throw cause;

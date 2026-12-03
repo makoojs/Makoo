@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type ComponentInjection, createMakoo, inject } from '../src';
+import { type ComponentInjection, createMakoo, inject, type MountAdapter } from '../src';
 
 describe('injection target recovery', () => {
 	const controls: ComponentInjection[] = [];
@@ -30,12 +30,12 @@ describe('injection target recovery', () => {
 		const mount = vi.fn(({ container }: { container: HTMLElement }) => container);
 		const unmount = vi.fn();
 		const core = createMakoo();
-		core.useAdapter({ name: 'plain', mount, unmount });
+		const plainAdapter: MountAdapter = { mount, unmount };
 		core.apply([
 			inject({
 				name: 'panel',
 				injectAt: '#host',
-				adapter: 'plain',
+				adapter: plainAdapter,
 				component: {},
 				reinject,
 				timeout
@@ -176,15 +176,16 @@ describe('injection target recovery', () => {
 		document.body.append(host);
 		const unmount = vi.fn();
 		const core = createMakoo();
-		core.useAdapter({
-			name: 'plain',
+		const plainAdapter: MountAdapter = {
 			mount({ container }) {
 				document.body.append(container);
 				return container;
 			},
 			unmount
-		});
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		};
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		controls.push(panel);
 		expect(unmount).toHaveBeenCalledOnce();

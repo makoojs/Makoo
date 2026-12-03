@@ -7,7 +7,8 @@ import {
 	type ListenerDeclaration,
 	type ListenerInjection,
 	type ListenerView,
-	listen
+	listen,
+	type MountAdapter
 } from '../src';
 
 describe('attached host listeners', () => {
@@ -40,12 +41,12 @@ describe('attached host listeners', () => {
 			panel = injection;
 		});
 		const unmount = vi.fn();
-		core.useAdapter({ name: 'plain', mount, unmount });
+		const plainAdapter: MountAdapter = { mount, unmount };
 		core.apply([
 			inject({
 				name: 'panel',
 				injectAt: '#host',
-				adapter: 'plain',
+				adapter: plainAdapter,
 				component: {},
 				listeners,
 				reinject
@@ -53,7 +54,7 @@ describe('attached host listeners', () => {
 		]);
 		panel = componentOf(core, 'panel');
 		controls.push(panel);
-		return { core, panel, mount, unmount };
+		return { core, panel, mount, unmount, adapter: plainAdapter };
 	}
 	function child(name = 'play', callback = vi.fn(), timeout = 50) {
 		return listen({ name, listenAt: `#${name}`, type: 'click', callback, timeout });
@@ -81,7 +82,7 @@ describe('attached host listeners', () => {
 					rejectHandler = reject;
 				})
 		);
-		const { core, panel } = setup([child('play', callback)]);
+		const { core, panel, adapter: plainAdapter } = setup([child('play', callback)]);
 		const oldState = listenerOf(panel, 'play');
 		element('#play').click();
 		panel.remove();
@@ -90,7 +91,7 @@ describe('attached host listeners', () => {
 			inject({
 				name: 'panel',
 				injectAt: '#host',
-				adapter: 'plain',
+				adapter: plainAdapter,
 				component: {},
 				listeners: [child('play', replacementCallback)]
 			})
@@ -240,8 +241,7 @@ describe('attached host listeners', () => {
 		const core = createMakoo();
 		const bind = vi.spyOn(element('#play'), 'addEventListener');
 		let panel!: ComponentInjection;
-		core.useAdapter({
-			name: 'plain',
+		const plainAdapter: MountAdapter = {
 			mount({ injection }) {
 				if (!isComponentInjection(injection)) return;
 				panel = injection;
@@ -250,12 +250,12 @@ describe('attached host listeners', () => {
 				else injection[action]();
 			},
 			unmount() {}
-		});
+		};
 		core.apply([
 			inject({
 				name: 'panel',
 				injectAt: '#host',
-				adapter: 'plain',
+				adapter: plainAdapter,
 				component: {},
 				listeners: [child()]
 			})
@@ -268,13 +268,13 @@ describe('attached host listeners', () => {
 
 	it('isolates child names from other parents and the top-level namespace', () => {
 		const callback = vi.fn();
-		const { core, panel } = setup([child('play', callback)]);
+		const { core, panel, adapter: plainAdapter } = setup([child('play', callback)]);
 		core.apply([
 			child('play', callback),
 			inject({
 				name: 'other',
 				injectAt: '#host',
-				adapter: 'plain',
+				adapter: plainAdapter,
 				component: {},
 				listeners: [child('play', callback)]
 			})
@@ -628,7 +628,7 @@ describe('attached host listeners', () => {
 	])('rejects %s before starting any declaration', (invalid, code, path) => {
 		const core = createMakoo();
 		const mount = vi.fn();
-		core.useAdapter({ name: 'plain', mount, unmount() {} });
+		const plainAdapter: MountAdapter = { mount, unmount() {} };
 		const attached = listen({
 			name: 'play',
 			listenAt: '#play',
@@ -638,11 +638,11 @@ describe('attached host listeners', () => {
 		});
 		expect(() =>
 			core.apply([
-				inject({ name: 'first', injectAt: '#host', adapter: 'plain', component: {} }),
+				inject({ name: 'first', injectAt: '#host', adapter: plainAdapter, component: {} }),
 				inject({
 					name: 'panel',
 					injectAt: '#host',
-					adapter: 'plain',
+					adapter: plainAdapter,
 					component: {},
 					listeners: invalid === 'duplicate' ? [attached, attached] : [attached]
 				})
@@ -661,7 +661,7 @@ describe('attached host listeners', () => {
 
 	it('uses the same selector validation message for injectAt and listenAt', () => {
 		const core = createMakoo();
-		core.useAdapter({ name: 'plain', mount() {}, unmount() {} });
+		const plainAdapter: MountAdapter = { mount() {}, unmount() {} };
 		const invalidSelector = '[';
 
 		expect(() =>
@@ -669,7 +669,7 @@ describe('attached host listeners', () => {
 				inject({
 					name: 'bad-inject',
 					injectAt: invalidSelector,
-					adapter: 'plain',
+					adapter: plainAdapter,
 					component: {}
 				})
 			])
@@ -684,7 +684,7 @@ describe('attached host listeners', () => {
 				inject({
 					name: 'bad-attached-listener',
 					injectAt: '#host',
-					adapter: 'plain',
+					adapter: plainAdapter,
 					component: {},
 					listeners: [
 						listen({
@@ -725,8 +725,7 @@ describe('attached host listeners', () => {
 		const button = element('#play');
 		let panel!: ComponentInjection;
 		let state!: ListenerView;
-		core.useAdapter({
-			name: 'plain',
+		const plainAdapter: MountAdapter = {
 			mount({ injection }) {
 				if (!isComponentInjection(injection)) return;
 				panel = injection;
@@ -736,12 +735,12 @@ describe('attached host listeners', () => {
 				expect(callback).not.toHaveBeenCalled();
 			},
 			unmount() {}
-		});
+		};
 		core.apply([
 			inject({
 				name: 'panel',
 				injectAt: '#host',
-				adapter: 'plain',
+				adapter: plainAdapter,
 				component: {},
 				listeners: [listen({ name: 'play', listenAt: '#play', type: 'click', callback })]
 			})
@@ -768,12 +767,12 @@ describe('attached host listeners', () => {
 		const cause = new Error('handler exploded');
 		const notices: unknown[] = [];
 		core.observe((notice) => notices.push(notice));
-		core.useAdapter({ name: 'plain', mount: () => 'handle', unmount: () => {} });
+		const plainAdapter: MountAdapter = { mount: () => 'handle', unmount: () => {} };
 		core.apply([
 			inject({
 				name: 'panel',
 				injectAt: '#host',
-				adapter: 'plain',
+				adapter: plainAdapter,
 				component: {},
 				listeners: [
 					listen({

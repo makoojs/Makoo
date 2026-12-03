@@ -64,9 +64,8 @@ export type ListenerView = {
 export const componentKind: InjectionKind<ComponentDeclaration, ComponentInjection> = {
 	kind: 'component',
 	active: 'mounted',
-	resolve(declaration, checkAdapter) {
+	resolve(declaration) {
 		checkSelector('injectAt', declaration.injectAt);
-		checkAdapter(declaration.adapter);
 		checkListeners(declaration);
 		declaration.listeners?.forEach((listener, index) => {
 			checkSelector(`listeners[${index}].listenAt`, listener.listenAt);

@@ -4,14 +4,14 @@ import { coreErrors, isMakooError, MakooError } from '../src';
 describe('MakooError', () => {
 	it('keeps the message unchanged and requires a code', () => {
 		const error = new MakooError('something failed', {
-			code: 'MAKOO_ADAPTER_NOT_FOUND'
+			code: 'MAKOO_INJECTION_NAME_CONFLICT'
 		});
 
 		expect(error).toBeInstanceOf(Error);
 		expect(error).toBeInstanceOf(MakooError);
 		expect(error.name).toBe('MakooError');
 		expect(error.message).toBe('something failed');
-		expect(error.code).toBe('MAKOO_ADAPTER_NOT_FOUND');
+		expect(error.code).toBe('MAKOO_INJECTION_NAME_CONFLICT');
 		expect(Object.hasOwn(error, 'cause')).toBe(false);
 	});
 
@@ -79,12 +79,13 @@ describe('coreErrors', () => {
 	});
 
 	it('exposes createThrowable for configuration and control codes', () => {
-		const configuration = coreErrors.createThrowable('MAKOO_ADAPTER_NOT_FOUND', {
+		const configuration = coreErrors.createThrowable('MAKOO_INJECTION_NAME_CONFLICT', {
 			name: 'vue'
 		});
 		const control = coreErrors.createThrowable('MAKOO_INJECTION_REMOVED', { name: 'panel' });
 
 		expect(configuration.category).toBe('configuration');
+		expect(configuration.message).toContain('"vue"');
 		expect(control.code).toBe('MAKOO_INJECTION_REMOVED');
 		expect(control.category).toBe('control');
 	});

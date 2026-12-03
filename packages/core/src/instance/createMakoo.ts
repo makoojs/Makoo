@@ -1,4 +1,4 @@
-import { createAdapterRegistry } from '../adapter/registry';
+import type { MountAdapter } from '../adapter/types';
 import { coreErrors } from '../error/coreErrors';
 import type { MakooError } from '../error/MakooError';
 import type { ComponentInjection } from '../injections/inject/inject';
@@ -24,10 +24,9 @@ type RoutedDeclaration = {
 	readonly name: string;
 };
 
-/** Creates an independent Core Instance with no adapters and no injections. */
+/** Creates an independent Core Instance with no injections. */
 export function createMakoo(): MakooRuntime {
 	const injections = new Map<string, Injection>();
-	const adapters = createAdapterRegistry();
 	const observers = new Set<ObservationHandler>();
 	let disposed = false;
 	// Set while a dispose awaits its final flush; collects this disposal's cleanup failures
@@ -92,7 +91,8 @@ export function createMakoo(): MakooRuntime {
 		getLocks: createResidueLocks(),
 		mount: (target, declaration) =>
 			mount(target, {
-				adapter: adapters.get(declaration.adapter),
+				// Only component kinds mount; their declarations carry a MountAdapter.
+				adapter: declaration.adapter as MountAdapter,
 				component: declaration.component,
 				listener: (name) => getListenerInjection(name),
 				observer,
@@ -102,10 +102,6 @@ export function createMakoo(): MakooRuntime {
 	};
 
 	return {
-		useAdapter(adapter) {
-			assertOpen();
-			adapters.use(adapter);
-		},
 		apply(declarations) {
 			assertOpen();
 			operations.operation(() => applyDeclarations(declarations));
@@ -158,7 +154,7 @@ export function createMakoo(): MakooRuntime {
 				reason: 'Invalid declaration\nkind: Expected listener, component, or component-each'
 			});
 		}
-		const resolved = injectionKind.resolve(input, (name) => adapters.get(name));
+		const resolved = injectionKind.resolve(input);
 		return { kind: injectionKind, resolved, name: input.name };
 	}
 

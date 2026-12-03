@@ -13,8 +13,8 @@ import {
 import { act, createElement, useEffect, useState } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-	createReactAdapter,
 	type ReactMountAdapter,
+	reactAdapter,
 	useAttachedListenerStatus,
 	useComponentCommand,
 	useComponentStatus,
@@ -62,13 +62,17 @@ describe('React components mounted by core', () => {
 		return command;
 	}
 
-	async function applyPanel(component: () => unknown, reinject = false): Promise<void> {
+	async function applyPanel(
+		component: () => unknown,
+		reinject = false,
+		componentAdapter: ReactMountAdapter = reactAdapter
+	): Promise<void> {
 		await act(async () => {
 			core.apply([
 				inject({
 					name: 'panel',
 					injectAt: '#host',
-					adapter: 'react',
+					adapter: componentAdapter,
 					component,
 					reinject,
 					listeners: [playListener()]
@@ -89,7 +93,6 @@ describe('React components mounted by core', () => {
 	beforeEach(() => {
 		document.body.innerHTML = '<section id="host"></section>';
 		core = createMakoo();
-		core.useAdapter(createReactAdapter());
 	});
 
 	afterEach(async () => {
@@ -114,7 +117,7 @@ describe('React components mounted by core', () => {
 				inject({
 					name: 'panel',
 					injectAt: '#host',
-					adapter: 'react',
+					adapter: reactAdapter,
 					component: Panel,
 					props: { title: 'hello' }
 				})
@@ -203,7 +206,7 @@ describe('React components mounted by core', () => {
 				inject({
 					name: 'panel',
 					injectAt: '#host',
-					adapter: 'react',
+					adapter: reactAdapter,
 					component: Panel,
 					listeners: ['play', 'mute'].map((name) =>
 						listen({ name, listenAt: `#${name}`, type: 'click', callback: vi.fn() })
@@ -263,8 +266,8 @@ describe('React components mounted by core', () => {
 			return wrapped;
 		}
 		core = createMakoo();
-		const adapter = createReactAdapter();
-		core.useAdapter({
+		const adapter = reactAdapter;
+		const componentAdapter: ReactMountAdapter = {
 			...adapter,
 			mount(params) {
 				const injection = params.injection;
@@ -292,7 +295,7 @@ describe('React components mounted by core', () => {
 					}
 				});
 			}
-		} satisfies ReactMountAdapter);
+		};
 		function Panel() {
 			const control = useComponentCommand();
 			const play = useAttachedListenerStatus('play');
@@ -304,7 +307,7 @@ describe('React components mounted by core', () => {
 			);
 		}
 		addButton('play');
-		await applyPanel(Panel, true);
+		await applyPanel(Panel, true, componentAdapter);
 		const panel = panelInjection();
 		const view = panel.attachedListeners.play;
 		expect(element('#host .close').textContent).toBe('bound');
@@ -348,7 +351,7 @@ describe('React components mounted by core', () => {
 				inject({
 					name: 'panel',
 					injectAt: '#host',
-					adapter: 'react',
+					adapter: reactAdapter,
 					component: Panel,
 					listeners: [
 						listen({
@@ -396,7 +399,12 @@ describe('React components mounted by core', () => {
 		await act(async () => {
 			core.apply([
 				declaration,
-				inject({ name: 'panel', injectAt: '#host', adapter: 'react', component: Panel })
+				inject({
+					name: 'panel',
+					injectAt: '#host',
+					adapter: reactAdapter,
+					component: Panel
+				})
 			]);
 		});
 		controls.push(panelInjection(), core.listener('save'));
@@ -430,7 +438,7 @@ describe('React components mounted by core', () => {
 					inject({
 						name: 'panel',
 						injectAt: '#host',
-						adapter: 'react',
+						adapter: reactAdapter,
 						component: Panel,
 						listeners: [
 							listen({
@@ -460,7 +468,7 @@ describe('React components mounted by core', () => {
 				injectEach({
 					name: 'badges',
 					injectAt: '#host',
-					adapter: 'react',
+					adapter: reactAdapter,
 					component: Badge
 				})
 			]);

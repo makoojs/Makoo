@@ -32,7 +32,7 @@ describe('single component injection', () => {
 		mount: MountAdapter['mount'],
 		unmount: MountAdapter['unmount'] = () => {}
 	): MountAdapter {
-		return { name: 'plain', mount, unmount };
+		return { mount, unmount };
 	}
 
 	it('mounts into the first existing target and keeps props mutable', () => {
@@ -46,16 +46,14 @@ describe('single component injection', () => {
 		const props = { title: 'Hello', nested: { n: 1 } };
 		let params: AdapterMountParams | undefined;
 		const core = createMakoo();
-		core.useAdapter(
-			adapter((input) => {
-				params = input;
-				return { mounted: true };
-			})
-		);
+		const plainAdapter = adapter((input) => {
+			params = input;
+			return { mounted: true };
+		});
 		const declaration = inject({
 			name: 'panel',
 			injectAt: '#host',
-			adapter: 'plain',
+			adapter: plainAdapter,
 			component,
 			props
 		});
@@ -92,19 +90,17 @@ describe('single component injection', () => {
 		document.body.innerHTML = '<section id="host"></section>';
 		let params: AdapterMountParams | undefined;
 		const core = createMakoo();
-		core.useAdapter(
-			adapter((input) => {
-				params = input;
-				return { mounted: true };
-			})
-		);
+		const plainAdapter = adapter((input) => {
+			params = input;
+			return { mounted: true };
+		});
 		const save = listen({ name: 'save', listenAt: '#host', type: 'click', callback() {} });
 		core.apply([
 			save,
 			inject({
 				name: 'panel',
 				injectAt: '#host',
-				adapter: 'plain',
+				adapter: plainAdapter,
 				component: {},
 				listeners: [
 					listen({ name: 'play', listenAt: '#missing', type: 'click', callback() {} })
@@ -140,8 +136,10 @@ describe('single component injection', () => {
 		document.body.append(host);
 		const unmount = vi.fn();
 		const core = createMakoo();
-		core.useAdapter(adapter(() => handle, unmount));
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(() => handle, unmount);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
 		const container = host.querySelector('div');
@@ -156,11 +154,11 @@ describe('single component injection', () => {
 		host.id = 'host';
 		document.body.append(host);
 		const core = createMakoo();
-		core.useAdapter(adapter(() => 'handle'));
+		const plainAdapter = adapter(() => 'handle');
 		const declaration = inject({
 			name: 'panel',
 			injectAt: '#host',
-			adapter: 'plain',
+			adapter: plainAdapter,
 			component: {}
 		});
 		core.apply([declaration]);
@@ -185,20 +183,20 @@ describe('single component injection', () => {
 		const containers: HTMLElement[] = [];
 		const events: string[] = [];
 		const core = createMakoo();
-		core.useAdapter(
-			adapter(
-				({ container }) => {
-					containers.push(container);
-					events.push('mount');
-					return containers.length;
-				},
-				(handle) => {
-					events.push(`unmount:${handle}`);
-					expect(containers.at(-1)?.isConnected).toBe(true);
-				}
-			)
+		const plainAdapter = adapter(
+			({ container }) => {
+				containers.push(container);
+				events.push('mount');
+				return containers.length;
+			},
+			(handle) => {
+				events.push(`unmount:${handle}`);
+				expect(containers.at(-1)?.isConnected).toBe(true);
+			}
 		);
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
 		panel.start();
@@ -227,9 +225,15 @@ describe('single component injection', () => {
 	])('waits for a later target and times out once with budget %s', async (timeout) => {
 		const core = createMakoo();
 		const mount = vi.fn(() => 'handle');
-		core.useAdapter(adapter(mount));
+		const plainAdapter = adapter(mount);
 		core.apply([
-			inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {}, timeout })
+			inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: plainAdapter,
+				component: {},
+				timeout
+			})
 		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
@@ -260,8 +264,10 @@ describe('single component injection', () => {
 	it('does not mount after stop while the target is still pending', async () => {
 		const core = createMakoo();
 		const mount = vi.fn(() => 'handle');
-		core.useAdapter(adapter(mount));
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(mount);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
 		const host = document.createElement('section');
@@ -278,8 +284,10 @@ describe('single component injection', () => {
 		const mount = vi.fn(() => 'handle');
 		const unmount = vi.fn();
 		const core = createMakoo();
-		core.useAdapter(adapter(mount, unmount));
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(mount, unmount);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
 		panel.stop();
@@ -309,12 +317,12 @@ describe('single component injection', () => {
 			throw new Error('unmount failed');
 		});
 		const core = createMakoo();
-		core.useAdapter(adapter(mount, unmount));
+		const plainAdapter = adapter(mount, unmount);
 		core.apply([
 			inject({
 				name: 'panel',
 				injectAt: '#host',
-				adapter: 'plain',
+				adapter: plainAdapter,
 				component: {},
 				timeout: 50
 			})
@@ -360,29 +368,27 @@ describe('single component injection', () => {
 		const thirdCallback = vi.fn();
 		let removed: ListenerInjection | undefined;
 		const core = createMakoo();
-		core.useAdapter(
-			adapter(() => {
-				removed = core.listener('second');
-				removed.remove();
-				if (replace) {
-					core.apply([
-						listen({
-							name: 'second',
-							listenAt: '#host',
-							type: 'click',
-							callback: replacementCallback
-						})
-					]);
-					const replacement = core.listener('second');
-					handles.push(replacement);
-					replacement.stop();
-				}
-				return 'handle';
-			})
-		);
+		const plainAdapter = adapter(() => {
+			removed = core.listener('second');
+			removed.remove();
+			if (replace) {
+				core.apply([
+					listen({
+						name: 'second',
+						listenAt: '#host',
+						type: 'click',
+						callback: replacementCallback
+					})
+				]);
+				const replacement = core.listener('second');
+				handles.push(replacement);
+				replacement.stop();
+			}
+			return 'handle';
+		});
 		expect(() =>
 			core.apply([
-				inject({ name: 'first', injectAt: '#host', adapter: 'plain', component: {} }),
+				inject({ name: 'first', injectAt: '#host', adapter: plainAdapter, component: {} }),
 				listen({
 					name: 'second',
 					listenAt: '#host',
@@ -409,57 +415,6 @@ describe('single component injection', () => {
 		expect(thirdCallback).toHaveBeenCalledOnce();
 	});
 
-	it('rejects an unknown adapter before starting anything else in the batch', () => {
-		const host = document.createElement('button');
-		host.className = 'play';
-		document.body.append(host);
-		const callback = vi.fn();
-		const mount = vi.fn(() => 'handle');
-		const core = createMakoo();
-		core.useAdapter(adapter(mount));
-		expect(() =>
-			core.apply([
-				listen({ name: 'play', listenAt: '.play', type: 'click', callback }),
-				inject({ name: 'panel', injectAt: '#host', adapter: 'missing', component: {} })
-			])
-		).toThrow(
-			expect.objectContaining({
-				code: 'MAKOO_ADAPTER_NOT_FOUND',
-				message: expect.stringContaining('missing')
-			})
-		);
-		host.click();
-		expect(callback).not.toHaveBeenCalled();
-		expect(mount).not.toHaveBeenCalled();
-		expect(() => core.listener('play')).toThrow(
-			expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
-		);
-		expect(() => core.injection('panel')).toThrow(
-			expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
-		);
-		expect(vi.getTimerCount()).toBe(0);
-	});
-
-	it('rejects a duplicate adapter name and keeps the original', () => {
-		const core = createMakoo();
-		const first = vi.fn(() => 'first');
-		const second = vi.fn(() => 'second');
-		core.useAdapter(adapter(first));
-		expect(() => core.useAdapter(adapter(second))).toThrow(
-			expect.objectContaining({
-				code: 'MAKOO_ADAPTER_NAME_CONFLICT',
-				message: expect.stringContaining('plain')
-			})
-		);
-		const host = document.createElement('section');
-		host.id = 'host';
-		document.body.append(host);
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
-		handles.push(componentOf(core, 'panel'));
-		expect(first).toHaveBeenCalledOnce();
-		expect(second).not.toHaveBeenCalled();
-	});
-
 	it('shares the feature namespace and leaves a mount failure inside its own feature', () => {
 		const button = document.createElement('button');
 		button.className = 'play';
@@ -468,14 +423,12 @@ describe('single component injection', () => {
 		document.body.append(button, host);
 		const callback = vi.fn();
 		const core = createMakoo();
-		core.useAdapter(
-			adapter(() => {
-				throw new Error('mount failed');
-			})
-		);
+		const plainAdapter = adapter(() => {
+			throw new Error('mount failed');
+		});
 		core.apply([
 			listen({ name: 'play', listenAt: '.play', type: 'click', callback }),
-			inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
 		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(core.listener('play'), panel);
@@ -501,15 +454,15 @@ describe('single component injection', () => {
 		const subscriberError = new Error('subscriber failed');
 		const seen: string[] = [];
 		const core = createMakoo();
-		core.useAdapter(
-			adapter(
-				() => 'handle',
-				() => {
-					throw new Error('unmount failed');
-				}
-			)
+		const plainAdapter = adapter(
+			() => 'handle',
+			() => {
+				throw new Error('unmount failed');
+			}
 		);
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
 		panel.subscribe(() => {

@@ -49,9 +49,8 @@ export type ComponentEachInjection = {
 export const componentEachKind: InjectionKind<ComponentEachDeclaration, ComponentEachInjection> = {
 	kind: 'component-each',
 	active: 'collecting',
-	resolve(declaration, checkAdapter) {
+	resolve(declaration) {
 		checkSelector('injectAt', declaration.injectAt);
-		checkAdapter(declaration.adapter);
 		return declaration;
 	},
 	create(declaration, injectionContext) {

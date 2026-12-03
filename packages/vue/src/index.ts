@@ -7,5 +7,5 @@ export type {
 	VueMountHandle,
 	VueMountProps
 } from './VueAdapter';
-export { createVueAdapter } from './VueAdapter';
+export { vueAdapter } from './VueAdapter';
 export { VuePlugin } from './VuePlugin';
