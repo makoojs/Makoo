@@ -4,13 +4,12 @@ import {
 	inject,
 	injectEach,
 	type ListenerInjection,
-	type ListenerStatus,
 	listen,
 	type MakooRuntime
 } from '@makoojs/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defineComponent, h, nextTick, type Ref, reactive, watchEffect } from 'vue';
-import { useMakooComponent, type VueMakooComponent, vueAdapter } from '../src';
+import { defineComponent, h, nextTick, reactive, watchEffect } from 'vue';
+import { useAttachedListener, vueAdapter } from '../src';
 
 function element(selector: string): HTMLElement {
 	const target = document.querySelector<HTMLElement>(selector);
@@ -54,22 +53,14 @@ describe('Vue components mounted by core', () => {
 		document.body.replaceChildren();
 	});
 
-	it('rejects component helpers outside a component mounted by the adapter', () => {
-		expect(() => useMakooComponent()).toThrow(
-			expect.objectContaining({ code: 'MAKOO_VUE_HOOK_OUTSIDE_COMPONENT' })
-		);
-	});
-
-	it('mounts the selected component with live props and its own component control', async () => {
+	it('mounts the selected component with live props and a reactive store', async () => {
 		const store = reactive({ count: 1 });
-		let received: VueMakooComponent | undefined;
 		const Panel = defineComponent({
 			props: {
 				title: { type: String, required: true },
 				store: { type: Object, required: true }
 			},
 			setup(props) {
-				received = useMakooComponent();
 				return () => h('p', `${props.title}:${(props.store as typeof store).count}`);
 			}
 		});
@@ -87,8 +78,7 @@ describe('Vue components mounted by core', () => {
 
 		const container = element('#host').firstElementChild;
 		expect(container?.textContent).toBe('Count:1');
-		expect(received?.stop).toBe(panelInjection().stop);
-		expect(received?.status.value).toBe('mounted');
+		expect(panelInjection().status).toBe('mounted');
 		expect(Object.isFrozen(store)).toBe(false);
 
 		store.count = 2;
@@ -101,10 +91,8 @@ describe('Vue components mounted by core', () => {
 		const Panel = defineComponent({
 			setup() {
 				setups += 1;
-				const control = useMakooComponent();
-				const play = control.attachedListener('play');
-				const component = control.status;
-				return () => h('p', `${component.value}/${play.value}`);
+				const play = useAttachedListener('play');
+				return () => h('p', `${panelInjection().status}/${play.status.value}`);
 			}
 		});
 
@@ -137,96 +125,6 @@ describe('Vue components mounted by core', () => {
 		await flush();
 		expect(text()).toBe('mounted/bound');
 		expect(setups).toBe(1);
-	});
-
-	it('connects every attached listener before it is selected by name', async () => {
-		let received: VueMakooComponent | undefined;
-		const Panel = defineComponent({
-			setup() {
-				const control = useMakooComponent();
-				received = control;
-				return () =>
-					h(
-						'p',
-						`${control.attachedListener('play').value}/${control.attachedListener('mute').value}`
-					);
-			}
-		});
-		core.apply([
-			listen({ name: 'external', listenAt: '#host', type: 'click', callback: vi.fn() }),
-			inject({
-				name: 'panel',
-				injectAt: '#host',
-				adapter: vueAdapter,
-				component: Panel,
-				listeners: ['play', 'mute'].map((name) =>
-					listen({ name, listenAt: `#${name}`, type: 'click', callback: vi.fn() })
-				)
-			})
-		]);
-		controls.push(panelInjection(), core.listener('external'));
-		await nextTick();
-		expect(element('#host').textContent).toBe('waiting/waiting');
-		addButton('mute');
-		await flush();
-		expect(element('#host').textContent).toBe('waiting/bound');
-		addButton('play');
-		await flush();
-		expect(element('#host').textContent).toBe('bound/bound');
-		expect(received?.attachedListener('play')).toBe(received?.attachedListener('play'));
-		expect(() => received?.attachedListener('external')).toThrow(
-			expect.objectContaining({ code: 'MAKOO_VUE_LISTENER_NOT_FOUND' })
-		);
-	});
-
-	it('releases the old instance subscription when the component stops itself and restarts externally', async () => {
-		const snapshots: Ref<ListenerStatus>[] = [];
-		const Panel = defineComponent({
-			setup() {
-				const control = useMakooComponent();
-				const play = control.attachedListener('play');
-				snapshots.push(play);
-				return () =>
-					h('button', { class: 'close', onClick: () => control.stop() }, play.value);
-			}
-		});
-		addButton('play');
-
-		core.apply([
-			inject({
-				name: 'panel',
-				injectAt: '#host',
-				adapter: vueAdapter,
-				component: Panel,
-				reinject: true,
-				listeners: [
-					listen({ name: 'play', listenAt: '#play', type: 'click', callback: vi.fn() })
-				]
-			})
-		]);
-		const panel = panelInjection();
-		controls.push(panel);
-		const view = panel.attachedListeners.play;
-		expect(view).toBeDefined();
-		await nextTick();
-		expect(element('#host .close').textContent).toBe('bound');
-
-		element('#host .close').click();
-		await vi.waitFor(() => expect(panel.status).toBe('idle'));
-		expect(element('#host').childElementCount).toBe(0);
-		const oldSnapshot = snapshots[0]?.value;
-
-		panel.start();
-		await nextTick();
-		expect(snapshots).toHaveLength(2);
-		expect(panel.attachedListeners.play).toBe(view);
-		expect(element('#host .close').textContent).toBe('bound');
-		expect(snapshots[1]?.value).toBe(view?.status);
-
-		element('#play').remove();
-		await flush();
-		expect(snapshots[0]?.value).toBe(oldSnapshot);
-		expect(snapshots[1]?.value).toBe('waiting');
 	});
 
 	it('blocks restart and removal when a failed Vue mount leaves component resources', async () => {
@@ -275,125 +173,10 @@ describe('Vue components mounted by core', () => {
 		}
 	});
 
-	it('controls a standalone listener and leaves it running when the component stops', async () => {
-		let received: VueMakooComponent | undefined;
-		const Panel = defineComponent({
-			setup() {
-				const control = useMakooComponent();
-				received = control;
-				const save = control.listener('save');
-				return () => h('p', save.status.value);
-			}
-		});
-		core.apply([
-			listen({ name: 'save', listenAt: '#save', type: 'click', callback: vi.fn() }),
-			inject({
-				name: 'panel',
-				injectAt: '#host',
-				adapter: vueAdapter,
-				component: Panel,
-				listeners: [
-					listen({ name: 'play', listenAt: '#play', type: 'click', callback: vi.fn() })
-				]
-			})
-		]);
-		controls.push(panelInjection(), core.listener('save'));
-		await nextTick();
-		const save = received?.listener('save');
-		expect(save?.stop).toBe(core.listener('save').stop);
-		expect(save?.status).toBe(received?.listener('save').status);
-		expect(element('#host').textContent).toBe('waiting');
-		for (const name of ['panel', 'play', 'missing']) {
-			expect(() => received?.listener(name)).toThrow(
-				expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
-			);
-		}
-
-		save?.stop();
-		await nextTick();
-		expect(save?.status.value).toBe('idle');
-		expect(core.listener('save').status).toBe('idle');
-		save?.start();
-		await flush();
-		expect(core.listener('save').status).toBe('waiting');
-
-		panelInjection().stop();
-		expect(core.listener('save').status).toBe('waiting');
-	});
-
-	it('keeps one status ref when a standalone listener is replaced', async () => {
-		let received: VueMakooComponent | undefined;
-		const Panel = defineComponent({
-			setup() {
-				const control = useMakooComponent();
-				received = control;
-				const save = control.listener('save');
-				return () => h('p', save.status.value);
-			}
-		});
-		const declaration = listen({
-			name: 'save',
-			listenAt: '#save',
-			type: 'click',
-			callback: vi.fn()
-		});
-		core.apply([
-			declaration,
-			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
-		]);
-		controls.push(panelInjection(), core.listener('save'));
-		await nextTick();
-		const status = received?.listener('save').status;
-		const previous = received?.listener('save');
-		addButton('save');
-		await flush();
-		expect(status?.value).toBe('bound');
-
-		previous?.remove();
-		await nextTick();
-		expect(status?.value).toBe('idle');
-		core.apply([declaration]);
-		controls.push(core.listener('save'));
-		const replacement = received?.listener('save');
-		expect(replacement?.stop).toBe(core.listener('save').stop);
-		expect(replacement?.stop).not.toBe(previous?.stop);
-		expect(replacement?.status).toBe(status);
-		expect(status?.value).toBe('bound');
-	});
-
-	it('reports a throwing Vue unmount as cleanup failure', async () => {
-		const cause = new Error('unmounted hook failed');
-		const Panel = defineComponent({
-			setup() {
-				return () => h('p', 'panel');
-			},
-			unmounted() {
-				throw cause;
-			}
-		});
-		core.apply([
-			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
-		]);
-		const panel = panelInjection();
-		controls.push(panel);
-
-		panel.stop();
-		expect(panel.status).toBe('failed');
-		expect(panel.lastError).toMatchObject({
-			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
-			errors: [expect.objectContaining({ code: 'MAKOO_UNMOUNT_FAILED', cause })]
-		});
-		panel.start();
-		expect(panel.status).toBe('waiting');
-	});
-
-	it('mounts injectEach children with child controls and status', async () => {
-		const controlsSeen: VueMakooComponent[] = [];
+	it('mounts injectEach children with status and removes them through core', async () => {
 		const Badge = defineComponent({
 			setup() {
-				const control = useMakooComponent();
-				controlsSeen.push(control);
-				return () => h('span', `${control.name}:${control.status.value}`);
+				return () => h('span', 'badge');
 			}
 		});
 		core.apply([
@@ -404,17 +187,12 @@ describe('Vue components mounted by core', () => {
 		await nextTick();
 
 		expect(badges.children).toHaveLength(1);
-		expect(controlsSeen).toHaveLength(1);
-		const control = controlsSeen[0];
-		if (!control) throw new Error('Expected child control');
-		expect(control.name).toBe('badges#0');
-		expect('start' in control).toBe(false);
-		expect('remove' in control).toBe(false);
-		expect(control.status.value).toBe('mounted');
-		expect(() => control.attachedListener('play')).toThrow(
-			expect.objectContaining({ code: 'MAKOO_VUE_LISTENER_NOT_FOUND' })
-		);
-		control.stop();
+		expect(badges.children[0]?.status).toBe('mounted');
+		expect(element('#host').textContent).toBe('badge');
+		const child = badges.children[0];
+		if (!child) throw new Error('Expected a Child injection');
+		child.stop();
+		expect(child.status).toBe('idle');
 		expect(badges.children).toHaveLength(0);
 		badges.remove();
 	});

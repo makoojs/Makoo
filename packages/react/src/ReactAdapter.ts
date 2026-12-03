@@ -16,7 +16,7 @@ export type ReactMountAdapter = MountAdapter<ReactMountComponent, ReactMountProp
 
 /**
  * The shared React component adapter. Each mount renders the component into its own root, where
- * the Makoo hooks such as `useComponentStatus()` are available.
+ * the Makoo hooks `useInjection()`, `useAttachedListener()`, and `useListener()` are available.
  *
  * @example
  * ```ts

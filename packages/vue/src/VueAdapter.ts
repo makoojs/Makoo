@@ -16,7 +16,7 @@ export type VueMountAdapter = MountAdapter<VueMountComponent, VueMountProps, Vue
 
 /**
  * The shared Vue component adapter. Each mount creates its own Vue app, installs the plugins
- * registered with {@link VuePlugin}, and makes `useMakooComponent()` available inside it.
+ * registered with {@link VuePlugin}, and makes the Makoo composables available inside it.
  *
  * @example
  * ```ts

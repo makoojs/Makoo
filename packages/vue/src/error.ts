@@ -5,11 +5,11 @@ const vueErrorTable = {
 	MAKOO_VUE_HOOK_OUTSIDE_COMPONENT: {
 		category: 'configuration',
 		message: () =>
-			'useMakooComponent() must be called inside a component mounted by the Makoo Vue adapter'
+			'Makoo composables must be called inside a component mounted by the Makoo Vue adapter'
 	},
 	MAKOO_VUE_HOOK_OUTSIDE_SCOPE: {
 		category: 'configuration',
-		message: () => 'useMakooComponent() must be called inside a component setup or effect scope'
+		message: () => 'Makoo composables must be called inside a component setup or effect scope'
 	},
 
 	// control：当前状态下不允许的调用，抛出

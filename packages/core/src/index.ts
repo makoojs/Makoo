@@ -1,4 +1,4 @@
-export type { AdapterMountParams, MountAdapter } from './adapter/types';
+export type { AdapterMountParams, MountAdapter, MountedInjection } from './adapter/types';
 export { type CoreError, type CoreErrorCode, coreErrors } from './error/coreErrors';
 export {
 	defineMakooErrors,

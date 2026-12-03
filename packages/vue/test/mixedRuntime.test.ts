@@ -5,11 +5,15 @@ import {
 	listen,
 	type MakooError
 } from '@makoojs/core';
-import { reactAdapter, useAttachedListenerStatus, useComponentStatus } from '@makoojs/react';
+import { reactAdapter, useAttachedListener, useInjection } from '@makoojs/react';
 import { act, createElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick } from 'vue';
-import { useMakooComponent, vueAdapter } from '../src';
+import {
+	useAttachedListener as useVueAttachedListener,
+	useInjection as useVueInjection,
+	vueAdapter
+} from '../src';
 
 type ActEnvironment = typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
 
@@ -40,16 +44,16 @@ function listenerStatus(
 
 const VuePanel = defineComponent({
 	setup() {
-		const panel = useMakooComponent();
-		const play = panel.attachedListener('play');
-		return () => h('p', { class: 'vue-panel' }, `${panel.status.value}:${play.value}`);
+		const panel = useVueInjection();
+		const play = useVueAttachedListener('play');
+		return () => h('p', { class: 'vue-panel' }, `${panel.name}:${play.status.value}`);
 	}
 });
 
 function ReactPanel() {
-	const status = useComponentStatus();
-	const play = useAttachedListenerStatus('play');
-	return createElement('p', { className: 'react-panel' }, `${status}:${play}`);
+	const panel = useInjection();
+	const play = useAttachedListener('play');
+	return createElement('p', { className: 'react-panel' }, `${panel.name}:${play.status}`);
 }
 
 describe('mixed Vue, React, and listener runtime', () => {
@@ -161,8 +165,8 @@ describe('mixed Vue, React, and listener runtime', () => {
 		});
 		await nextTick();
 
-		expect(element('#vue-host').textContent).toBe('mounted:bound');
-		expect(element('#react-host').textContent).toBe('mounted:bound');
+		expect(element('#vue-host').textContent).toBe('vue-panel:bound');
+		expect(element('#react-host').textContent).toBe('react-panel:bound');
 		expect(componentOf(core, 'vue-panel').attachedListeners.play).toBe(
 			componentOf(core, 'vue-panel').attachedListeners.play
 		);
@@ -180,11 +184,11 @@ describe('mixed Vue, React, and listener runtime', () => {
 			expect(componentOf(core, 'vue-panel').attachedListeners.play?.status).toBe('waiting')
 		);
 		expect(componentOf(core, 'vue-panel').status).toBe('mounted');
-		expect(element('#react-host').textContent).toBe('mounted:bound');
+		expect(element('#react-host').textContent).toBe('react-panel:bound');
 		const vuePlay = document.createElement('button');
 		vuePlay.id = 'vue-play';
 		document.body.append(vuePlay);
-		await vi.waitFor(() => expect(element('#vue-host').textContent).toBe('mounted:bound'));
+		await vi.waitFor(() => expect(element('#vue-host').textContent).toBe('vue-panel:bound'));
 
 		const reactHost = element('#react-host');
 		const nextReactHost = document.createElement('section');
@@ -202,7 +206,7 @@ describe('mixed Vue, React, and listener runtime', () => {
 			);
 		});
 		await act(async () => {});
-		expect(nextReactHost.textContent).toBe('mounted:bound');
+		expect(nextReactHost.textContent).toBe('react-panel:bound');
 		expect(componentOf(core, 'vue-panel').status).toBe('mounted');
 
 		await act(async () => {
@@ -210,7 +214,7 @@ describe('mixed Vue, React, and listener runtime', () => {
 		});
 		await nextTick();
 		expect(element('#vue-host').childElementCount).toBe(0);
-		expect(element('#react-host').textContent).toBe('mounted:bound');
+		expect(element('#react-host').textContent).toBe('react-panel:bound');
 		element('#standalone').click();
 		expect(standalone).toHaveBeenCalledTimes(2);
 

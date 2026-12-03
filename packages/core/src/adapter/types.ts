@@ -35,3 +35,11 @@ export interface MountAdapter<TComponent = unknown, TProps = unknown, THandle = 
 	/** Unmounts what `mount` created; a throw is a cleanup failure. */
 	unmount(mountHandle: THandle): void;
 }
+
+/**
+ * What a mounted component can do to its own injection: only the commands meaningful while it
+ * is mounted. An Each Child has no `start` / `remove`; `kind` narrows the union.
+ */
+export type MountedInjection =
+	| Pick<ComponentInjection, 'kind' | 'name' | 'remove' | 'stop'>
+	| Pick<ChildInjection, 'kind' | 'name' | 'stop'>;

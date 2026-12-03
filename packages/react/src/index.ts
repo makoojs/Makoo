@@ -1,11 +1,6 @@
 export { type ReactError, type ReactErrorCode, reactErrors } from './error';
-export {
-	useAttachedListenerStatus,
-	useComponentCommand,
-	useComponentStatus,
-	useComponentStatusHandle,
-	useListener
-} from './hooks';
+export type { ReactAttachedListener, ReactListener } from './hooks';
+export { useAttachedListener, useInjection, useListener } from './hooks';
 export type {
 	ReactMountAdapter,
 	ReactMountComponent,

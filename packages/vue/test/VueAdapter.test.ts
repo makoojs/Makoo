@@ -1,12 +1,14 @@
 import {
 	type ComponentInjection,
+	createMakoo,
+	inject,
 	type ListenerInjection,
 	type ListenerView,
 	MakooError
 } from '@makoojs/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type App, defineComponent, h } from 'vue';
-import { useMakooComponent } from '../src';
+import { useAttachedListener } from '../src';
 import { vueAdapter } from '../src/VueAdapter';
 import { VuePlugin } from '../src/VuePlugin';
 
@@ -42,8 +44,8 @@ const FailingChild = defineComponent({
 
 const SubscribingParent = defineComponent({
 	setup() {
-		const play = useMakooComponent().attachedListener('play');
-		return () => h('div', [play.value, h(FailingChild)]);
+		const play = useAttachedListener('play');
+		return () => h('div', [play.status.value, h(FailingChild)]);
 	}
 });
 
@@ -52,26 +54,6 @@ describe('VueAdapter', () => {
 		document.body.innerHTML = '';
 		vi.restoreAllMocks();
 		VuePlugin.clear();
-	});
-
-	it('rejects useMakooComponent from a plugin outside an effect scope', () => {
-		VuePlugin.usePlugins({
-			install(app) {
-				app.runWithContext(() => {
-					useMakooComponent();
-				});
-			}
-		});
-
-		expect(() =>
-			vueAdapter.mount({
-				component: defineComponent({ render: () => h('div') }),
-				props: undefined,
-				container: document.createElement('div'),
-				injection: createInjection(createView(() => {})),
-				listener
-			})
-		).toThrow(expect.objectContaining({ code: 'MAKOO_VUE_HOOK_OUTSIDE_SCOPE' }));
 	});
 
 	it('rethrows a mount failure when cleanup has nothing to report', () => {
@@ -162,5 +144,36 @@ describe('VueAdapter', () => {
 		} as unknown as App;
 
 		expect(() => vueAdapter.unmount(app)).toThrow(cause);
+	});
+
+	it('reports a throwing Vue unmount as cleanup failure through core', () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		document.body.innerHTML = '<section id="host"></section>';
+		const cause = new Error('unmounted hook failed');
+		const Panel = defineComponent({
+			setup() {
+				return () => h('p', 'panel');
+			},
+			unmounted() {
+				throw cause;
+			}
+		});
+		const core = createMakoo();
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
+		]);
+		const panel = core.injection('panel');
+		if (panel.kind !== 'component') throw new Error('Expected a component injection');
+
+		panel.stop();
+		expect(panel.status).toBe('failed');
+		expect(panel.lastError).toMatchObject({
+			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
+			errors: [expect.objectContaining({ code: 'MAKOO_UNMOUNT_FAILED', cause })]
+		});
+		panel.start();
+		expect(panel.status).toBe('waiting');
+		panel.remove();
 	});
 });
