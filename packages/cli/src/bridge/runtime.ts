@@ -39,12 +39,12 @@ export type PageReporter = {
 	submit(rows: PageRuntimeRow[]): void;
 };
 
-type StateView<T> = {
-	getSnapshot(): Readonly<T>;
+type StatusSource<T extends string = string> = {
+	readonly status: T;
 	subscribe(listener: () => void): () => void;
 };
 
-type SnapshotOf = <T>(handle: StateView<T>) => Readonly<T>;
+type StatusOf = <T extends string>(source: StatusSource<T>) => T;
 
 type WatchedRuntime = {
 	diagnostics: SerializedDiagnostic[];
@@ -53,9 +53,6 @@ type WatchedRuntime = {
 };
 
 const DEFAULT_RECONNECT_DELAY_MS = 1000;
-// Flattened injection/listener objects are their own status sources: one stable adapter
-// per object keeps subscription tracking on the same handle identity across submissions.
-const statusViews = new WeakMap<object, StateView<unknown>>();
 const liveReporters = new Set<PageReporter>();
 const MAX_DIAGNOSTICS = 5;
 
@@ -209,30 +206,30 @@ export function instrument(
 ): CreateMakooFn {
 	let nextRuntimeId = 1;
 	const runtimes = new Map<number, WatchedRuntime>();
-	// Subscriptions follow the table: every status handle a snapshot reads is subscribed,
-	// and handles that drop out of the table (removed injections, gone children) are released.
-	const subscriptions = new Map<StateView<unknown>, () => void>();
+	// Every status source a snapshot reads is subscribed; sources that leave the table
+	// (removed injections, gone children) are released.
+	const subscriptions = new Map<StatusSource, () => void>();
 
 	const submit = () => {
-		const seen = new Set<StateView<unknown>>();
-		const snapshotOf: SnapshotOf = (handle) => {
-			seen.add(handle);
-			return handle.getSnapshot();
+		const seen = new Set<StatusSource>();
+		const statusOf: StatusOf = (source) => {
+			seen.add(source);
+			return source.status;
 		};
 		const rows = [...runtimes].map(([runtimeId, row]) => ({
 			diagnostics: row.diagnostics,
 			injections: [...row.injections].map(([name, injection]) =>
-				snapshotInjection(name, injection, snapshotOf)
+				snapshotInjection(name, injection, statusOf)
 			),
 			runtimeId
 		}));
-		for (const handle of seen) {
-			if (!subscriptions.has(handle)) subscriptions.set(handle, handle.subscribe(submit));
+		for (const source of seen) {
+			if (!subscriptions.has(source)) subscriptions.set(source, source.subscribe(submit));
 		}
-		for (const [handle, unsubscribe] of subscriptions) {
-			if (seen.has(handle)) continue;
+		for (const [source, unsubscribe] of subscriptions) {
+			if (seen.has(source)) continue;
 			unsubscribe();
-			subscriptions.delete(handle);
+			subscriptions.delete(source);
 		}
 		reporter.submit(rows);
 	};
@@ -280,21 +277,6 @@ export function instrument(
 	};
 }
 
-function statusView<T>(source: {
-	readonly status: T;
-	subscribe(fn: () => void): () => void;
-}): StateView<T> {
-	let view = statusViews.get(source) as StateView<T> | undefined;
-	if (!view) {
-		view = {
-			getSnapshot: () => source.status,
-			subscribe: (notify: () => void) => source.subscribe(notify)
-		};
-		statusViews.set(source, view);
-	}
-	return view;
-}
-
 function serializeError(error: MakooError): SerializedMakooError;
 function serializeError(error: MakooError | undefined): SerializedMakooError | undefined;
 function serializeError(error: MakooError | undefined): SerializedMakooError | undefined {
@@ -322,19 +304,19 @@ function serializeErrorNode(value: unknown): SerializedErrorNode {
 function snapshotInjection(
 	name: string,
 	injection: Injection,
-	snapshotOf: SnapshotOf
+	statusOf: StatusOf
 ): InjectionSnapshot {
 	switch (injection.kind) {
 		case 'component':
 			return {
 				attachedListeners: Object.entries(injection.attachedListeners).flatMap(
-					([listenerName, view]) =>
-						view ? [{ name: listenerName, status: snapshotOf(statusView(view)) }] : []
+					([listenerName, listener]) =>
+						listener ? [{ name: listenerName, status: statusOf(listener) }] : []
 				),
 				kind: 'component',
 				lastError: serializeError(injection.lastError),
 				name,
-				status: snapshotOf(statusView(injection))
+				status: statusOf(injection)
 			};
 		case 'component-each':
 			return {
@@ -342,19 +324,19 @@ function snapshotInjection(
 				// what discovers new ones, and reading subscribes them.
 				children: injection.children.map((child) => ({
 					lastError: serializeError(child.lastError),
-					status: snapshotOf(statusView(child))
+					status: statusOf(child)
 				})),
 				kind: 'component-each',
 				lastError: serializeError(injection.lastError),
 				name,
-				status: snapshotOf(statusView(injection))
+				status: statusOf(injection)
 			};
 		case 'listener':
 			return {
 				kind: 'standalone-listener',
 				lastError: serializeError(injection.lastError),
 				name,
-				status: snapshotOf(statusView(injection))
+				status: statusOf(injection)
 			};
 	}
 }
