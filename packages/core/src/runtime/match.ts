@@ -74,7 +74,7 @@ export function match(
 	selector: string,
 	options: MatchOptions,
 	context: MatchContext,
-	setup: (appearance: Appearance) => void
+	appearanceSetup: (appearance: Appearance) => void
 ): MatchHandle {
 	// Entry bookkeeping
 	const entries = new Map<Element, Appearance | 'failed'>();
@@ -149,7 +149,7 @@ export function match(
 						appearanceScope.stop();
 					}
 				};
-				setup(appearance);
+				appearanceSetup(appearance);
 			},
 			supervision: options.mode === 'all' ? 'isolate' : 'escalate',
 

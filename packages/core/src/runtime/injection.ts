@@ -99,9 +99,9 @@ export type SetupContext = {
 		mode: 'first',
 		selector: string,
 		declaration: { readonly reinject?: boolean; readonly timeout?: number },
-		setup: (element: Element) => void
+		appearanceSetup: (element: Element) => void
 	): void;
-	match(mode: 'all', selector: string, setup: (element: Element) => void): void;
+	match(mode: 'all', selector: string, appearanceSetup: (element: Element) => void): void;
 	mount(declaration: MountDeclaration): void;
 	onCleanup(fn: () => void): void;
 };

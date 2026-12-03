@@ -13,7 +13,7 @@ export type RootStateNode = {
 	/** Drops a settled root scope: status becomes idle, lastError is kept. */
 	consume(): void;
 	flatten(...sources: object[]): object;
-	run(setup: (setupContext: SetupContext) => void, injection: object): void;
+	run(roundSetup: (setupContext: SetupContext) => void, injection: object): void;
 };
 
 /** A state unit: one status / lastError / subscribe triple, derived from the scope it is bound to. */
@@ -26,9 +26,9 @@ export type StateNode<Status extends InjectionStatus = InjectionStatus> = {
 	flatten<Fields extends object>(
 		fields: Fields & { status?: never; lastError?: never; subscribe?: never }
 	): Readonly<Fields> & StateView<Status>;
-	/** Runs one round of `setup` in a child scope of the current scope (escalate supervision). */
+	/** Runs one round of `roundSetup` in a child scope of the current scope (escalate supervision). */
 	launch(
-		setup: (setupContext: SetupContext) => void,
+		roundSetup: (setupContext: SetupContext) => void,
 		escalateAs: (cause: unknown) => MakooError
 	): void;
 	stop(): void;
@@ -136,7 +136,7 @@ export function createStateTree(options: {
 				},
 				flatten: (...sources: object[]) =>
 					flattenState(sources, derive, () => lastError, notifier),
-				run(setup: (setupContext: SetupContext) => void, injection: object) {
+				run(roundSetup: (setupContext: SetupContext) => void, injection: object) {
 					lastError = undefined;
 					handles = [];
 					const round: Round = {
@@ -149,7 +149,7 @@ export function createStateTree(options: {
 							// Assign before setup so stop()/remove() called inside setup can reach it
 							scope = rootScope;
 							withSetupFrame({ injection, round, scope: rootScope }, () =>
-								setup(createSetupContext(round))
+								roundSetup(createSetupContext(round))
 							);
 						},
 						ended: (outcome) => {
@@ -176,7 +176,9 @@ export function createStateTree(options: {
 				const frame = currentFrame;
 				if (frame?.round !== round)
 					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', { call: 'match' });
-				const [declaration, setup] = (mode === 'first' ? rest : [{}, rest[0]]) as [
+				const [declaration, appearanceSetup] = (
+					mode === 'first' ? rest : [{}, rest[0]]
+				) as [
 					{ readonly reinject?: boolean; readonly timeout?: number },
 					(element: Element) => void
 				];
@@ -211,7 +213,7 @@ export function createStateTree(options: {
 								scope: appearance.scope,
 								appearance
 							},
-							() => setup(appearance.element)
+							() => appearanceSetup(appearance.element)
 						);
 						boundNodes.get(appearance.element)?.markReady();
 					}
@@ -307,7 +309,7 @@ export function createStateTree(options: {
 				frame.bound?.(core);
 			},
 			flatten: (fields) => flattenState([fields], derive, () => lastError, notifier),
-			launch(setup, escalateAs) {
+			launch(roundSetup, escalateAs) {
 				const frame = currentFrame;
 				if (!frame)
 					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', {
@@ -325,7 +327,7 @@ export function createStateTree(options: {
 					setup: (subScope) => {
 						source = { handles, kind: 'launched', scope: subScope };
 						withSetupFrame({ injection: frame.injection, round, scope: subScope }, () =>
-							setup(createSetupContext(round))
+							roundSetup(createSetupContext(round))
 						);
 					},
 					ended: (outcome) => {
