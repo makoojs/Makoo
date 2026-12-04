@@ -91,14 +91,13 @@ type StateSnapshot = {
 	readonly lastError: MakooError | undefined;
 };
 
-let currentFrame: SetupFrame | undefined;
-
 export function createStateTree(options: {
 	readonly active: 'mounted' | 'bound' | 'collecting';
 	readonly changed: () => void;
 	readonly host: InjectionHost;
 	readonly name: string;
 }): StateTree {
+	let currentFrame: SetupFrame | undefined;
 	const { active, changed, host, name } = options;
 	const nodes: NodeCore[] = [];
 	const diagnostic = (error: MakooError) => host.diagnostic(error, name);
@@ -148,9 +147,13 @@ export function createStateTree(options: {
 						setup: (rootScope) => {
 							// Assign before setup so stop()/remove() called inside setup can reach it
 							scope = rootScope;
-							withSetupFrame({ injection, round, scope: rootScope }, () =>
-								roundSetup(createSetupContext(round))
-							);
+							const previous = currentFrame;
+							currentFrame = { injection, round, scope: rootScope };
+							try {
+								roundSetup(createSetupContext(round));
+							} finally {
+								currentFrame = previous;
+							}
 						},
 						ended: (outcome) => {
 							if (hasScopeErrors(outcome)) {
@@ -205,16 +208,19 @@ export function createStateTree(options: {
 						operation: host.operation
 					},
 					(appearance) => {
-						withSetupFrame(
-							{
-								bound: (node) => boundNodes.set(appearance.element, node),
-								injection: frame.injection,
-								round,
-								scope: appearance.scope,
-								appearance
-							},
-							() => appearanceSetup(appearance.element)
-						);
+						const previous = currentFrame;
+						currentFrame = {
+							bound: (node) => boundNodes.set(appearance.element, node),
+							injection: frame.injection,
+							round,
+							scope: appearance.scope,
+							appearance
+						};
+						try {
+							appearanceSetup(appearance.element);
+						} finally {
+							currentFrame = previous;
+						}
 						boundNodes.get(appearance.element)?.markReady();
 					}
 				);
@@ -326,9 +332,13 @@ export function createStateTree(options: {
 				frame.scope.spawn({
 					setup: (subScope) => {
 						source = { handles, kind: 'launched', scope: subScope };
-						withSetupFrame({ injection: frame.injection, round, scope: subScope }, () =>
-							roundSetup(createSetupContext(round))
-						);
+						const previous = currentFrame;
+						currentFrame = { injection: frame.injection, round, scope: subScope };
+						try {
+							roundSetup(createSetupContext(round));
+						} finally {
+							currentFrame = previous;
+						}
 					},
 					ended: (outcome) => {
 						if (hasScopeErrors(outcome)) lastError = outcomeError(outcome, nodeName);
@@ -444,14 +454,4 @@ function outcomeError(outcome: Omit<ScopeOutcome, 'reason'>, name: string): Mako
 				{ errors: [outcome.error, ...outcome.cleanupErrors].filter((e) => e !== undefined) }
 			)
 		: (outcome.error as MakooError);
-}
-
-function withSetupFrame(frame: SetupFrame, run: () => void): void {
-	const previous = currentFrame;
-	currentFrame = frame;
-	try {
-		run();
-	} finally {
-		currentFrame = previous;
-	}
 }

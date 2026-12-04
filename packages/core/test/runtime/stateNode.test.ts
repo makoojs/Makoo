@@ -111,6 +111,49 @@ describe('state node', () => {
 		expect(launch).toThrow(outside('launch'));
 	});
 
+	it("rejects a state node used during another injection's setup", () => {
+		const { spawn } = createHarness();
+		document.body.innerHTML = '<div class="t"></div>';
+		let bindA: (() => void) | undefined;
+		let launchA: (() => void) | undefined;
+		spawn((_r, injectionContext) => {
+			const node = injectionContext.stateNode({ name: 'inner', active: 'bound' });
+			bindA = () => node.bind({});
+			launchA = () =>
+				node.launch(
+					() => {},
+					(cause) => cause as MakooError
+				);
+			return { expose: {}, setup() {} };
+		});
+		const thrown: unknown[] = [];
+		const b = spawn(() => ({
+			expose: {},
+			setup(setupContext) {
+				setupContext.match('all', '.t', () => {
+					for (const call of [bindA, launchA]) {
+						try {
+							call?.();
+						} catch (error) {
+							thrown.push(error);
+						}
+					}
+				});
+			}
+		}));
+		b.start();
+		expect(thrown).toEqual([
+			expect.objectContaining({
+				code: 'MAKOO_CALL_OUTSIDE_SETUP',
+				details: { call: 'bind' }
+			}),
+			expect.objectContaining({
+				code: 'MAKOO_CALL_OUTSIDE_SETUP',
+				details: { call: 'launch' }
+			})
+		]);
+	});
+
 	it('rejects mount and bind in a setup that has no appearance', () => {
 		const { spawn } = createHarness();
 		vi.spyOn(console, 'error').mockImplementation(() => {});
