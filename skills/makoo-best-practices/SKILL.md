@@ -121,7 +121,7 @@ Do not use `timeout` as a retry loop. Do not enable `reinject` everywhere by def
 
 ## Respect Vite HMR
 
-Makoo does not manage HMR. Leave cleanup to Vite and the framework plugins (see ADR 0004):
+Makoo does not manage HMR. Leave cleanup to Vite and the framework plugins:
 
 - Editing a Vue SFC or a React Fast Refresh boundary updates in place; the entry does not re-run.
 - Editing the entry or a non-boundary module triggers a full page reload; the old Core Instance dies with the page.

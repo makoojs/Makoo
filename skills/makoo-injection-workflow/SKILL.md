@@ -181,7 +181,7 @@ Guidance:
 
 Outside components, use `core.injection(name)` for components and Each Injections (narrow by `kind` before using `attachedListener` or `children`) and `core.listener(name)` for standalone listeners. Inside Vue use `useMakooComponent()`; inside React use `useComponentCommand`, `useComponentStatus`, `useListener`, and related hooks.
 
-Makoo does not manage HMR (ADR 0004). Prefer the default entry flow so Vite full-reloads on entry changes and framework plugins update components in place. Do not add routine `import.meta.hot.dispose` cleanup.
+Makoo does not manage HMR. Prefer the default entry flow so Vite full-reloads on entry changes and framework plugins update components in place. Do not add routine `import.meta.hot.dispose` cleanup.
 
 Only dispose manually when you opt into a custom accept boundary that recreates the Core Instance:
 

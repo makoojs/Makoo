@@ -21,7 +21,7 @@ Show them grouped by file and compare against the behavior the change was meant 
 
 - intended behavior with no matching title;
 - two titles that state the same behavior (redundancy);
-- titles using vocabulary that no longer exists — check `CONTEXT.md` for current terms;
+- titles using vocabulary that no longer exists — check `docs/architecture.md` for current terms;
 - titles whose assertions check something weaker or different from what the title claims.
 
 ## 2. Surviving mutants

@@ -4,7 +4,7 @@ Use this file when a change spans packages, adds files, or needs a check on wher
 
 ## Package Responsibilities
 
-- `packages/core`: framework-agnostic runtime. `CONTEXT.md` defines its vocabulary.
+- `packages/core`: framework-agnostic runtime. `docs/architecture.md` defines its vocabulary.
   - `core/`: `createMakoo`, the declaration batch, Injection registration, and disposal.
   - `component/` and `listener/`: declarations, Commands, Status, and executions for Components and Host Listeners (`listener/attach.ts` holds Attached Listeners).
   - `dom/`: the shared DOM observer, `waitForElement`, and `watchElement`.
