@@ -23,13 +23,13 @@
 
 ---
 
-Makoo 是面向 Tampermonkey、Violentmonkey 与 ScriptCat 的 userscript 开发框架。你用 Vue 或 React 编写组件，声明它们挂载到网页的哪个位置、要监听网页上的哪些事件；等待元素出现、挂载组件、节点被替换后恢复、功能停止时清理，都由 Makoo 负责。开发服务、userscript 元信息与构建由 [Vite](https://vite.dev/) 和 [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey) 提供。
+Makoo 是面向 Tampermonkey、Violentmonkey 与 ScriptCat 的 userscript 开发框架。你用 Vue 或 React 编写组件，声明它们挂载到网页的哪个位置、要监听网页上的哪些事件；等待元素出现、挂载组件、开启 `reinject` 时在节点被替换后恢复、功能停止时清理，都由 Makoo 负责。开发服务、userscript 元信息与构建由 [Vite](https://vite.dev/) 和 [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey) 提供。
 
 ## 特性
 
 - **组件化开发**：用 Vue 或 React 编写注入到网页中的界面。
 - **声明式注入**：声明挂载位置与附属监听，组件和它依赖的网页事件一起启停。
-- **应对动态页面**：等待异步加载的节点，网站替换节点后自动重新挂载。
+- **应对动态页面**：等待异步加载的节点；开启 `reinject` 后，网站替换节点时自动重新挂载。
 - **完整清理**：停止或移除时卸载组件、解绑事件，清理失败会明确报告。
 - **完整工具链**：脚手架、热更新、终端内查看注入状态，一条命令构建出 `.user.js`。
 
@@ -63,16 +63,15 @@ pnpm dev
 
 ### 声明组件
 
-在入口文件中创建 Core 实例，注册框架适配器，再声明要挂载的组件：
+在入口文件中创建 Core 实例，再声明要挂载的组件：
 
 ```ts
 // src/main.ts
 import { createMakoo, inject } from '@makoojs/core';
-import { createVueAdapter } from '@makoojs/vue';
+import { vueAdapter } from '@makoojs/vue';
 import Panel from './Panel.vue';
 
 const core = createMakoo();
-core.useAdapter(createVueAdapter());
 
 core.apply([
   inject({
@@ -80,28 +79,26 @@ core.apply([
     name: 'panel',
     // 挂载目标的 CSS 选择器，元素晚些出现也会等待
     injectAt: 'body',
-    adapter: 'vue',
+    adapter: vueAdapter,
     component: Panel
   })
 ]);
 ```
 
-### 在组件中控制注入
+### 在组件中停止注入
 
-组件可以读取自己的状态，也可以停止自己：
+组件可以停止承载它的注入：
 
 ```vue
 <script setup lang="ts">
-import { useMakooComponent } from '@makoojs/vue';
+import { useInjection } from '@makoojs/vue';
 
-const makoo = useMakooComponent();
-const status = makoo.status;
+const injection = useInjection();
 </script>
 
 <template>
   <aside>
-    <p>状态：{{ status }}</p>
-    <button @click="makoo.stop()">关闭</button>
+    <button @click="injection.stop()">关闭</button>
   </aside>
 </template>
 ```

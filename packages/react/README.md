@@ -26,42 +26,39 @@ pnpm add @makoojs/react @makoojs/core react react-dom
 
 ## Usage
 
-### Register the Adapter
+### Choose the Adapter
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
-import { createReactAdapter } from '@makoojs/react';
+import { reactAdapter } from '@makoojs/react';
 import Panel from './Panel';
 
 const core = createMakoo();
-core.useAdapter(createReactAdapter());
 
 core.apply([
-  inject({ name: 'panel', injectAt: 'body', adapter: 'react', component: Panel })
+  inject({ name: 'panel', injectAt: 'body', adapter: reactAdapter, component: Panel })
 ]);
 ```
 
-### Read Status and Control the Injection in a Component
+### Stop the Injection from a Component
 
 ```tsx
-import { useComponentCommand, useComponentStatus } from '@makoojs/react';
+import { useInjection } from '@makoojs/react';
 
 export default function Panel() {
-  const { stop } = useComponentCommand();
-  const status = useComponentStatus();
+  const injection = useInjection();
 
   return (
     <aside>
-      <p>Status: {status}</p>
-      <button onClick={() => stop()}>Close</button>
+      <button onClick={() => injection.stop()}>Close</button>
     </aside>
   );
 }
 ```
 
-`useComponentStatus()` subscribes to status changes, and the subscription is released automatically when the component unmounts.
+`useAttachedListener(name)` subscribes to an attached listener's status, while `useListener(name)` subscribes to a standalone listener's `status` and `lastError`. React releases both subscriptions on unmount.
 
 ## Documentation
 
-- [React API](https://makoojs.github.io/Makoo/api/react): `createReactAdapter()` and all hooks.
+- [React API](https://makoojs.github.io/Makoo/api/react): `reactAdapter`, `useInjection()`, `useAttachedListener()`, and `useListener()`.
 - [Mount Components](https://makoojs.github.io/Makoo/docs/injection): choosing a mount position, passing props, and common patterns.

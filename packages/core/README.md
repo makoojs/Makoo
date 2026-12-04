@@ -30,17 +30,16 @@ pnpm add @makoojs/core
 
 ```ts
 import { createMakoo, inject, listen } from '@makoojs/core';
-import { createVueAdapter } from '@makoojs/vue';
+import { vueAdapter } from '@makoojs/vue';
 import Panel from './Panel.vue';
 
 const core = createMakoo();
-core.useAdapter(createVueAdapter());
 
 core.apply([
   inject({
     name: 'panel',
     injectAt: '#sidebar',
-    adapter: 'vue',
+    adapter: vueAdapter,
     component: Panel,
     // remount after the site replaces #sidebar
     reinject: true,
@@ -72,33 +71,41 @@ core.apply([
 
 ```ts
 import { injectEach } from '@makoojs/core';
+import { vueAdapter } from '@makoojs/vue';
+import Badge from './Badge.vue';
 
 core.apply([
-  injectEach({ name: 'badges', injectAt: '.comment .author', adapter: 'vue', component: Badge })
+  injectEach({
+    name: 'badges',
+    injectAt: '.comment .author',
+    adapter: vueAdapter,
+    component: Badge
+  })
 ]);
 ```
 
 ### Control Injections and Read Status
 
-Every injection's command handle and status handle can be obtained by name: use `core.injection(name)` for components and Each Injections, and `core.listener(name)` for standalone listeners. An Each Injection also lists its per-element Child Injections in `children`.
+Get injections by name with `core.injection(name)` for Components and Each Injections, or `core.listener(name)` for Standalone Listeners. Use `kind` to distinguish a Component (`component`) from an Each Injection (`component-each`). An Each Injection lists its Children in document order through `children`.
 
 ```ts
 const panel = core.injection('panel');
 const escape = core.listener('escape');
-const status = panel.statusHandle;
 
-status.subscribe(() => {
-  console.log(status.getSnapshot(), status.lastError);
+panel.subscribe(() => {
+  console.log(panel.status, panel.lastError);
 });
 
-await panel.command.stop();
-panel.command.start();
-await escape.command.stop();
+panel.stop();
+panel.start();
+escape.stop();
 ```
+
+The top-level injection controls `start()`, `stop()`, and `remove()` return nothing. Read the outcome of `start()` and `stop()` from `status` and `lastError`; after `remove()`, the name is no longer registered on the instance.
 
 ## Documentation
 
 - [Core Instance](https://makoojs.github.io/Makoo/api/instance): `createMakoo()` and the methods on the instance.
 - [Declarations](https://makoojs.github.io/Makoo/api/declarations): all fields of `inject()`, `injectEach()`, and `listen()`.
-- [Commands and Status](https://makoojs.github.io/Makoo/api/status): starting, stopping, removing, and what each status value means.
+- [Control and Status](https://makoojs.github.io/Makoo/api/status): starting, stopping, removing, and what each status value means.
 - [Errors and Error Codes](https://makoojs.github.io/Makoo/api/errors): error categories and how to handle them.

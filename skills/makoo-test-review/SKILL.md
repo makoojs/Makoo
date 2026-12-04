@@ -21,7 +21,7 @@ Show them grouped by file and compare against the behavior the change was meant 
 
 - intended behavior with no matching title;
 - two titles that state the same behavior (redundancy);
-- titles using vocabulary that no longer exists — check `docs/architecture.md` for current terms;
+- titles using vocabulary that no longer exists: check `docs/architecture.md` for current terms;
 - titles whose assertions check something weaker or different from what the title claims.
 
 ## 2. Surviving mutants
@@ -31,7 +31,7 @@ Mutation testing covers `packages/core` and `packages/cli`. `vitest.mutation.con
 Mutate only the changed source files:
 
 ```bash
-pnpm test:mutation --mutate packages/core/src/listener/execution.ts
+pnpm test:mutation --mutate packages/core/src/runtime/injection.ts
 pnpm test:mutation --mutate packages/cli/src/bridge/store.ts
 ```
 
@@ -66,7 +66,7 @@ Search the changed test files for these and fix what applies:
 Answer both in the packet:
 
 1. **Would a behavior-preserving refactor break this test?** Change-detector tests (pinned versions, mock internals, exact strings) kill mutants and look strong in the mutation report, yet only freeze the implementation.
-2. **Does at least one test run the real thing end to end?** Fragment checks can stay green while the feature is broken. Example: scaffold template tests matched `createVueAdapter()` while the generated `main.ts` used a removed core API.
+2. **Does at least one test run the real thing end to end?** Fragment checks can stay green while the feature is broken. For a scaffold, verify that generated `main.ts` imports an adapter object and passes it in its declaration.
 
 ## Review packet
 
@@ -81,7 +81,7 @@ Present to the user, in their language:
 <grouped titles, with missing, duplicate, stale, or mismatched ones marked>
 
 ### Surviving mutants
-<file:line — mutation — decision (test added / equivalent / dead code)>
+<file:line; mutation; decision (test added / equivalent / dead code)>
 <mutation score for the mutated files>
 
 ### Smells fixed

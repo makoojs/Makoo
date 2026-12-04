@@ -11,7 +11,7 @@ Makoo is a pre-1.0, same-repository, lockstep-maintained project. Judge architec
 
 1. **Locate the owning boundary.** Read the target package's implementation, sibling files, tests, and public exports. For `packages/core`, read `docs/architecture.md` and use its terms. Read [references/project-map.md](references/project-map.md) when a change spans packages, adds files, changes public exports, or leaves ownership unclear. Done when you can name the package and file that own the change.
 2. **Pass the current-need gate** (below) for every field, branch, guard, file, and abstraction you add. Done when each addition has a named current requirement and consumer.
-3. **Implement** within the conventions below. For lifecycle, cancellation, recovery, or status-transition code in `packages/core` (`component/`, `listener/`, `dom/`), read [references/core-runtime.md](references/core-runtime.md) first.
+3. **Implement** within the conventions below. For lifecycle, cancellation, recovery, or status-transition code in `packages/core` (`runtime/`, `injections/`, `instance/`), read [references/core-runtime.md](references/core-runtime.md) first.
 4. **Test.** Done when every added or changed branch has a test that reaches it through public behavior and fails when that branch is removed.
 5. **Verify**, smallest scope first:
    - `pnpm test <path>`
@@ -35,7 +35,7 @@ With no current requirement and no current consumer, leave it out. A plausible f
 
 **Defensive code passes the same gate.** A guard, re-check, fallback, or flag needs a concrete trigger: the code path that makes its condition true, and the test that drives that path. A branch with no reachable trigger is dead code. Delete it instead of testing it.
 
-**One fact, one owner, one representation.** Before adding a check, find the code that already owns that invariant and keep the check there. Derive state from its existing source rather than mirroring it. For example, cancellation is an `AbortSignal`, not a boolean kept beside it. Two checks that encode the same fact mask each other: removing either one changes nothing, so neither is protected by tests.
+**One fact, one owner, one representation.** Before adding a check, find the code that already owns that invariant and keep the check there. Derive state from its existing source rather than mirroring it. For example, status is derived from the Scope tree, not a field stored beside it. Two checks that encode the same fact mask each other: removing either one changes nothing, so neither is protected by tests.
 
 ## Failure And Fallback Policy
 
@@ -77,7 +77,7 @@ When unsolicited scope or a rejected design is removed, return the work to the o
 
 Tests guard public behavior and package contracts:
 
-- Drive scenarios through public controls: Command, Status, adapter callbacks, and real DOM changes.
+- Drive scenarios through public controls: injection `start` / `stop` / `remove`, `status` / `lastError` / `subscribe`, adapter callbacks, and real DOM changes.
 - Assert exact outcomes: status values, error `code` via `toThrow(expect.objectContaining({ code }))`, the `cause` chain or aggregate `errors` when the behavior includes them, and call counts or order.
 - Reach every branch with a scenario the real environment can produce. If the only way in is forcing a DOM primitive into an impossible state, such as `isConnected` changing between two consecutive reads, the branch is unreachable: delete it.
 - Keep changes narrow: update tests for changed observable behavior without expanding unrelated coverage.

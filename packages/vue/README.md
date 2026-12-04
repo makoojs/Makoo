@@ -26,38 +26,37 @@ pnpm add @makoojs/vue @makoojs/core vue
 
 ## Usage
 
-### Register the Adapter
+### Choose the Adapter
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
-import { createVueAdapter } from '@makoojs/vue';
+import { vueAdapter } from '@makoojs/vue';
 import Panel from './Panel.vue';
 
 const core = createMakoo();
-core.useAdapter(createVueAdapter());
 
 core.apply([
-  inject({ name: 'panel', injectAt: 'body', adapter: 'vue', component: Panel })
+  inject({ name: 'panel', injectAt: 'body', adapter: vueAdapter, component: Panel })
 ]);
 ```
 
-### Read Status and Control the Injection in a Component
+### Stop the Injection from a Component
 
 ```vue
 <script setup lang="ts">
-import { useMakooComponent } from '@makoojs/vue';
+import { useInjection } from '@makoojs/vue';
 
-const makoo = useMakooComponent();
-const status = makoo.status;
+const injection = useInjection();
 </script>
 
 <template>
   <aside>
-    <p>Status: {{ status }}</p>
-    <button @click="makoo.stop()">Close</button>
+    <button @click="injection.stop()">Close</button>
   </aside>
 </template>
 ```
+
+Use `useAttachedListener(name)` for a Vue-reactive status ref of an attached listener, and `useListener(name)` for a standalone listener's controls and reactive `status` and `lastError` refs.
 
 ### Install Vue Plugins
 
@@ -74,5 +73,5 @@ Register them before `core.apply()`; components that are already mounted don't g
 
 ## Documentation
 
-- [Vue API](https://makoojs.github.io/Makoo/api/vue): `createVueAdapter()`, `useMakooComponent()`, and `VuePlugin`.
+- [Vue API](https://makoojs.github.io/Makoo/api/vue): `vueAdapter`, `useInjection()`, `useAttachedListener()`, `useListener()`, and `VuePlugin`.
 - [Mount Components](https://makoojs.github.io/Makoo/docs/injection): choosing a mount position, passing props, and common patterns.
