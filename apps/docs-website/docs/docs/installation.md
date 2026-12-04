@@ -1,6 +1,10 @@
+---
+description: Add Makoo to an existing Vite project and run component injections on a page.
+---
+
 # Add Makoo to an Existing Project
 
-This page is for when you already have a Vite project and want to add Makoo. For new projects, use the scaffold in [Quick Start](./getting-started.md) directly.
+This page is for an existing Vite project that you want to use with Makoo. For a new project, use the scaffold in [Create Your First Makoo Script](./getting-started.md).
 
 Prerequisites: the project uses ESM (`"type": "module"` in `package.json`), and Node.js is 20.x at 20.19 or later, or 22.12 or later (21.x is not supported).
 
@@ -64,24 +68,22 @@ Create `src/main.ts`:
 ::: code-group
 ```ts [Vue]
 import { createMakoo, inject } from '@makoojs/core';
-import { createVueAdapter } from '@makoojs/vue';
+import { vueAdapter } from '@makoojs/vue';
 import App from './App.vue';
 
 const core = createMakoo();
-core.useAdapter(createVueAdapter());
 core.apply([
-  inject({ name: 'app', injectAt: 'body', adapter: 'vue', component: App })
+  inject({ name: 'app', injectAt: 'body', adapter: vueAdapter, component: App })
 ]);
 ```
 ```ts [React]
 import { createMakoo, inject } from '@makoojs/core';
-import { createReactAdapter } from '@makoojs/react';
+import { reactAdapter } from '@makoojs/react';
 import App from './App';
 
 const core = createMakoo();
-core.useAdapter(createReactAdapter());
 core.apply([
-  inject({ name: 'app', injectAt: 'body', adapter: 'react', component: App })
+  inject({ name: 'app', injectAt: 'body', adapter: reactAdapter, component: App })
 ]);
 ```
 :::
@@ -98,4 +100,10 @@ TypeScript projects also need to reference Vite's type declarations in a declara
 pnpm dev
 ```
 
-Install the development script from the address the terminal prints, then open a page that matches `@match`; the component should appear on the page. If it doesn't, go through [Troubleshooting](./troubleshooting.md) step by step.
+Install the development script from the address printed in the terminal, then open a page matched by `@match`. The component should appear on the page. If it does not, follow [Troubleshooting](./troubleshooting.md).
+
+## Next Steps
+
+- [Mount Components](./injection.md): choose a mount target and configure a component declaration.
+- [Local Development](./development.md): view injection status in the terminal.
+- [Project Configuration](./configuration.md): adjust userscript metadata and build options.

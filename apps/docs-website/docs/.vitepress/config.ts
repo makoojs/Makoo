@@ -12,8 +12,8 @@ const enGuideSidebar = [
 		text: 'Getting Started',
 		items: [
 			{ text: 'Introduction', link: '/docs/' },
-			{ text: 'Quick Start', link: '/docs/getting-started' },
-			{ text: 'Tutorial: A Toggleable Tool Panel', link: '/docs/tutorial' }
+			{ text: 'Create Your First Makoo Script', link: '/docs/getting-started' },
+			{ text: 'Build a Toggleable Tool Panel', link: '/docs/tutorial' }
 		]
 	},
 	{
@@ -22,7 +22,8 @@ const enGuideSidebar = [
 			{ text: 'Add Makoo to an Existing Project', link: '/docs/installation' },
 			{ text: 'Mount Components', link: '/docs/injection' },
 			{ text: 'Listen to Page Events', link: '/docs/listeners' },
-			{ text: 'Control Injections and Read Status', link: '/docs/control' },
+			{ text: 'Control Injections', link: '/docs/control' },
+			{ text: 'Read Injection Status', link: '/docs/status' },
 			{ text: 'Handle Node Replacement', link: '/docs/reinject' },
 			{ text: 'Project Configuration', link: '/docs/configuration' },
 			{ text: 'Local Development', link: '/docs/development' },
@@ -75,8 +76,8 @@ const zhGuideSidebar = [
 		text: '开始',
 		items: [
 			{ text: '介绍', link: '/zh/docs/' },
-			{ text: '快速开始', link: '/zh/docs/getting-started' },
-			{ text: '教程：可开关的工具面板', link: '/zh/docs/tutorial' }
+			{ text: '创建第一个 Makoo 脚本', link: '/zh/docs/getting-started' },
+			{ text: '构建一个可开关的工具面板', link: '/zh/docs/tutorial' }
 		]
 	},
 	{
@@ -85,7 +86,8 @@ const zhGuideSidebar = [
 			{ text: '接入已有项目', link: '/zh/docs/installation' },
 			{ text: '挂载组件', link: '/zh/docs/injection' },
 			{ text: '监听页面事件', link: '/zh/docs/listeners' },
-			{ text: '控制注入与读取状态', link: '/zh/docs/control' },
+			{ text: '控制注入', link: '/zh/docs/control' },
+			{ text: '读取注入状态', link: '/zh/docs/status' },
 			{ text: '应对节点替换', link: '/zh/docs/reinject' },
 			{ text: '项目配置', link: '/zh/docs/configuration' },
 			{ text: '本地开发', link: '/zh/docs/development' },

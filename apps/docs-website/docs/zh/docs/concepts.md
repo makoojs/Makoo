@@ -1,10 +1,14 @@
+---
+description: 了解注入、挂载目标、组件容器、适配器和不同类型的监听。
+---
+
 # 核心概念
 
-本页解释 Makoo 如何看待「在别人的网页上加功能」这件事，以及文档中反复出现的几个词。读完后再看各篇操作指南，会更容易判断该用哪个 API。
+Makoo 用**注入**管理组件挂载到网页 DOM 的过程。本页介绍声明、注入对象、适配器、监听和状态之间的关系。
 
-## 两段流程
+## 从声明到注入
 
-一个 Makoo 项目分成两段：
+一个 Makoo 项目有两部分：
 
 ```text
 Node：vite.config.ts → makoo() → 开发脚本或 .user.js
@@ -12,79 +16,78 @@ Node：vite.config.ts → makoo() → 开发脚本或 .user.js
 浏览器：src/main.ts → createMakoo() → apply([...]) → 查找目标 → 挂载组件 / 绑定事件
 ```
 
-工具链负责把应用变成脚本管理器能安装的 userscript，`@match` 决定脚本在哪些网址运行。之后的事都发生在浏览器里，由 Core 负责：在页面中找到元素，把组件放进去，在元素上监听事件，并在页面变化时处理收尾。
+工具链负责把当前项目编译成脚本管理器能安装的 userscript，`@match` 决定脚本在哪些网址运行。脚本进入网页后，`inject()`、`injectEach()` 和 `listen()` 创建声明。声明传给 `core.apply()` 后，Core 才会开始查找网页元素、挂载组件或绑定事件。
 
-`@match` 匹配网址，`injectAt` / `listenAt` 匹配网址打开后页面里的元素，这是两层不同的条件。
+`@match` 匹配网址，`injectAt` 和 `listenAt` 匹配网页内的元素。这是两层不同的条件。
 
-## Core 实例
+## 三种注入
 
-`createMakoo()` 返回一个 Core 实例。它是一个管理范围：登记在其中的组件和监听由它统一启动、查询和销毁。
+- **组件注入**：把一个 Vue 或 React 组件挂载到第一个匹配的元素，并管理它的附属监听。
+- **Each 注入**：把同一个组件挂载到所有匹配的元素。Each 注入有一个名称，`children` 按文档顺序列出当前子注入。
+- **独立监听**：直接属于 Core 实例的宿主事件监听，不依附任何组件。
 
-- 同一个页面可以有多个实例，名称只在各自实例内有意义。
-- 实例持有已注册的适配器，组件按名称选择其中一个。
-- 实例共享一套 DOM 观察，所有注入的查找与失效检测都用它，不会每个功能各开一个 `MutationObserver`。
+注入名称在同一个 Core 实例中唯一，不同实例之间的名称互不冲突。组件和 Each 注入通过 `core.injection(name)` 取得，独立监听通过 `core.listener(name)` 取得。
 
-大多数脚本只需在入口创建一个实例。
+## 注入对象
 
-## 声明与注入
+组件、Each 注入和独立监听都通过一个扁平对象公开状态和控制方法。顶层对象有 `kind`、`name`、`status`、`lastError`、`start()`、`stop()`、`remove()` 和 `subscribe()`。控制方法返回 `void`。`start()` 和 `stop()` 的结果显示在 `status` 和 `lastError` 中；`remove()` 之后，该名称不再注册在实例上。
 
-`inject()`、`injectEach()` 和 `listen()` 生成的是**声明**：一份「我需要什么」的配置，本身不做任何事。声明可以写在各自的功能模块中，再集中交给入口。
+```ts
+// 假设 core 是已创建的 Core 实例。
+const panel = core.injection('panel');
+panel.stop();
+console.log(panel.status, panel.lastError);
+```
 
-声明交给 `core.apply()` 后，才成为正在运行的**注入**。注入有三种：
+对象绑定到取得它的那个注入。移除注入后，旧对象不会转而控制之后创建的同名注入。
 
-- **组件**：一个框架组件，加上它的附属监听。
-- **Each 注入**：把同一个框架组件挂载到每个匹配的元素上。其中每个组件是一个**子注入**，有自己的命令入口和状态入口，但在实例中没有自己的名称。
-- **独立监听**：直接属于实例的宿主监听，不依附任何组件。
+Each 注入的 `children` 中，每个子注入有 `kind: 'component-child'`、`name`、`status`、`lastError`、`stop()` 和 `subscribe()`。子注入没有 `start()` 或 `remove()`，也不会以独立名称注册。
 
-每个注入都有一个**注入名称**。名称是稳定的业务标识，用来取得控制入口；它与 DOM、选择器无关。
+## 适配器作为对象传入
 
-## 独立监听与附属监听
+声明直接接收框架适配器对象。Vue 组件使用 `vueAdapter`，React 组件使用 `reactAdapter`：
 
-宿主监听绑定在宿主页面的元素上，例如网站自己的按钮、视频、输入框。它不用于监听组件内部的元素，组件内部的事件请用框架自己的写法。
+```ts
+import { inject } from '@makoojs/core';
+import { vueAdapter } from '@makoojs/vue';
+import { reactAdapter } from '@makoojs/react';
+import VuePanel from './VuePanel.vue';
+import ReactPanel from './ReactPanel';
 
-| | 独立监听 | 附属监听 |
-| --- | --- | --- |
-| 写在哪里 | 直接放进 `apply([...])` | 放进 `inject({ listeners: [...] })` |
-| 属于谁 | Core 实例 | 所属组件 |
-| 何时运行 | 自己启动、停止 | 组件挂载后启动，组件这一轮结束时（停止、重注入、失败或移除）一起停止 |
-| 能否单独控制 | 有自己的命令入口 | 只能读取状态 |
-| 目标失效后 | 按自己的 `reinject` 决定 | 按组件的 `reinject` 决定是否局部恢复 |
-| 执行失败时 | 只影响自己 | 等待超时、绑定失败、恢复失败都会结束整个组件 |
+const declarations = [
+  inject({ name: 'vue-panel', injectAt: 'body', adapter: vueAdapter, component: VuePanel }),
+  inject({ name: 'react-panel', injectAt: 'body', adapter: reactAdapter, component: ReactPanel })
+];
+```
 
-选择方法很简单：这个监听离开组件还有没有意义？有，就用独立监听；它是组件功能的一部分（例如面板依赖的网站按钮），就用附属监听。
+两个框架可以在同一个项目或 Core 实例中使用。每个声明各自传入正确的适配器对象。
+
+组件内的 `useInjection()` 提供所属注入的控制方法，不提供组件自己的状态。`useAttachedListener()` 读取附属监听状态，`useListener()` 读取独立监听状态。组件自身状态应在组件外通过注入对象读取。
+
+## 附属监听与独立监听
+
+宿主监听绑定在网页元素上，例如网站自己的按钮、视频或输入框。组件内部元素的事件由 Vue 或 React 处理。
+
+- **附属监听**写在 `inject({ listeners: [...] })` 中，属于组件，随组件启动和停止。可通过组件注入对象的 `attachedListeners` 或组件内的 `useAttachedListener(name)` 读取状态。
+- **独立监听**直接放在 `core.apply([...])` 中，有自己的名称和控制方法。组件关闭后，它仍可运行。
+
+如果某个监听只在组件显示时有意义，用附属监听；如果组件关闭后仍需接收事件，用独立监听。附属监听失败会向上传递，结束所属组件的这一轮；独立监听失败只影响它自己，见[失败如何影响上一层](./lifecycle.md#失败如何影响上一层)。
 
 ## 挂载目标与组件容器
 
-组件通过 `injectAt` 找到的宿主元素叫**挂载目标**。Core 不会直接把组件渲染进挂载目标，而是在它的末尾追加一个专用的**组件容器**，组件只挂在容器里。
+`injectAt` 找到的网页元素称为**挂载目标**。Core 会在挂载目标内新建一个**组件容器**，再由适配器把组件挂载到容器中。清理时，Core 移除这个容器，不会删除挂载目标上的其他内容。
 
-这样做有两个好处：宿主原有的内容不会被框架覆盖；卸载时只需移除容器，不用分辨哪些节点是自己加的。
+## 状态表示可用性
 
-## 适配器
+- 组件：`idle`、`waiting`、`mounted`、`failed`
+- Each 注入：`idle`、`collecting`、`failed`
+- 子注入：`idle`、`mounted`、`failed`
+- 监听：`idle`、`waiting`、`bound`、`failed`
 
-Core 不依赖任何框架。**组件适配器**负责具体的框架挂载与卸载，并把命令和状态交给组件。`@makoojs/vue` 和 `@makoojs/react` 各提供一个，名称分别是 `'vue'` 和 `'react'`。
-
-适配器需要显式注册，组件也要显式写出 `adapter: 'vue'`。Makoo 不根据组件形状或文件后缀猜测框架，所以同一个实例里可以同时使用 Vue 和 React 组件。
-
-## 命令入口与状态入口
-
-每个顶层注入对外提供两个入口：
-
-- **命令入口**：`start()`、`stop()`、`remove()`，表达「我希望它运行 / 停止 / 消失」。
-- **状态入口**：只读的当前状态，可订阅，并附带最近一次错误 `lastError`。
-
-把控制和读取分开，是为了让只关心状态的代码（例如显示指示灯）不会误触控制，也让只发命令的代码（例如关闭按钮）不必订阅状态。
-
-入口通过名称取得：在组件外，组件和 Each 注入用 `core.injection(name)` 取得，独立监听用 `core.listener(name)` 取得；在组件内，使用框架提供的 API。设置页、快捷键模块不需要入口模块把变量层层传进来。
-
-入口绑定的是**那一个注入**，而不只是名称。注入被移除后，旧入口不会转而控制之后登记的同名注入。
-
-## 状态只表达可用性
-
-组件状态是 `idle`、`waiting`、`mounted`、`failed`，子注入也使用这几种；Each 注入状态是 `idle`、`collecting`、`failed`；监听状态是 `idle`、`waiting`、`bound`、`failed`。它们只回答一个问题：这个功能现在能不能用？
-
-宿主页面上发生的点击、播放等**业务事件**不是状态。事件触发时监听状态仍是 `bound`，业务逻辑在事件处理函数里完成；需要通知组件时，通过共享的业务数据或函数传递。
+状态描述注入当前是否在运行，不表示网页上的业务事件。点击网页元素不会改变监听的 `bound` 状态。事件处理函数出错时，Makoo 会报告诊断信息，不会把回调错误写进监听的 `lastError`。
 
 ## 下一步
 
-- 想知道一次挂载从开始到结束经历什么：[注入的生命周期](./lifecycle.md)。
-- 想动手：[挂载组件](./injection.md)、[监听页面事件](./listeners.md)。
+- [挂载组件](./injection.md)：声明单个组件或为多个匹配元素创建子注入。
+- [控制注入](./control.md)和[读取注入状态](./status.md)：查看扁平对象的控制方法和状态。
+- [注入的生命周期](./lifecycle.md)：了解页面元素变化时一轮运行如何结束。

@@ -1,108 +1,85 @@
-# Quick Start
+---
+description: Create a Makoo project, inject the first component, and mount it to the page DOM.
+---
 
-In this tutorial, you will create a Makoo project, install the development script in your browser, and see your first component appear on a page. It takes about 10 minutes.
+# Create Your First Makoo Script
 
-## 1. Prepare Your Environment
+This tutorial creates a Makoo project, installs the development script in the browser, and shows the first component on `https://example.com/`. An **injection** is how a component is mounted to a page element.
 
-- Node.js 20.x at 20.19 or later, or 22.12 or later; and pnpm.
-- A script manager installed and enabled in your browser, such as Tampermonkey, Violentmonkey, or ScriptCat.
-- A page to test on. This tutorial uses `https://example.com/`.
+## 1. Create a Project and Start the Development Server
 
-## 2. Create the Project
+Prepare Node.js 20.19 or later in the 20.x line, or 22.12 or later, pnpm, and an enabled script manager.
+
+Run the scaffold:
 
 ```sh
 pnpm dlx @makoojs/create-makoo
 ```
 
-Answer the prompts in order:
-
-| Prompt | Value for this tutorial |
-| --- | --- |
-| Project name | `makoo-project` |
-| Userscript name | Keep the default |
-| Version | Keep the default `0.0.1` |
-| Namespace | Keep the default `npm/makoo` |
-| Match URL(s) | `https://example.com/*` |
-| Variant | TypeScript |
-| Framework | Vue or React, either one |
-
-Confirm the final `Install with pnpm and start now?`, and the scaffold installs dependencies (this step does not start the development server). Then enter the project directory and start the development server:
+Enter the project name `makoo-project` and match URL `https://example.com/*`, then choose TypeScript and Vue or React. Keep the other options at their defaults. Confirm dependency installation. Then start the development server:
 
 ```sh
 cd makoo-project
 pnpm dev
 ```
 
-If you did not install dependencies while creating the project, run `pnpm install` first.
+If you did not install dependencies in the scaffold, run `pnpm install` first.
 
-## 3. Install the Development Script
+## 2. Install the Script on the Target Page and Check It
 
-The terminal prints a local address. Open it in your browser; the script manager shows an install page. Confirm the installation.
+The terminal prints a local address. Open it and confirm the installation on the page shown by the script manager. The install page is only for installing the script, not where the component runs.
 
-Then visit `https://example.com/`. A Makoo card with a counter button appears in the middle of the page.
+After installation, open `https://example.com/`. A Makoo card with a counter button should appear in the center of the page. Keep `pnpm dev` running during development.
 
-The install page and the target page are two different places: the former is only for installing the script, and the latter is where the component runs. Keep `pnpm dev` running during development.
+If the card does not appear, first check that the address bar matches `https://example.com/*`, then check the browser console. See [Troubleshooting](./troubleshooting.md) for more steps.
 
-If you don't see the card, first check that the URL in the address bar matches `https://example.com/*`, then look at the browser console. For more troubleshooting steps, see [Troubleshooting](./troubleshooting.md).
+## 3. Edit the Component and Observe the Update
 
-## 4. Edit the Component
+Open `src/injections/hello-world/App.vue`, or `App.tsx` in a React project. Change the title `Makoo` to `Hello Makoo` and save.
 
-Open `src/injections/hello-world/App.vue` (`App.tsx` for React projects), change the title `Makoo` to `Hello Makoo`, and save.
+Return to the target page and confirm that the title has updated. Vite and the framework plugins handle hot updates in the default development flow.
 
-Go back to the target page and the title updates. Vue components update in place and keep the count; React components usually update in place too.
+## 4. Read the Component Declaration in the Entry
 
-## 5. Understand the Entry
-
-Open `src/main.ts`:
+Open `src/main.ts`. The scaffold passes the adapter object directly to `inject()` without registering the adapter first:
 
 ::: code-group
 ```ts [Vue]
 import { createMakoo, inject } from '@makoojs/core';
-import { createVueAdapter } from '@makoojs/vue';
+import { vueAdapter } from '@makoojs/vue';
 import App from './injections/hello-world/App.vue';
 
 const core = createMakoo();
-core.useAdapter(createVueAdapter());
 core.apply([
   inject({
     name: 'hello-world',
     injectAt: 'body',
-    adapter: 'vue',
-    component: App,
-  }),
+    adapter: vueAdapter,
+    component: App
+  })
 ]);
 ```
 ```ts [React]
 import { createMakoo, inject } from '@makoojs/core';
-import { createReactAdapter } from '@makoojs/react';
-import App from './injections/hello-world/App.tsx';
+import { reactAdapter } from '@makoojs/react';
+import App from './injections/hello-world/App';
 
 const core = createMakoo();
-core.useAdapter(createReactAdapter());
 core.apply([
   inject({
     name: 'hello-world',
     injectAt: 'body',
-    adapter: 'react',
-    component: App,
-  }),
+    adapter: reactAdapter,
+    component: App
+  })
 ]);
 ```
 :::
 
-These four lines do all the work:
-
-1. `createMakoo()` creates a Core instance.
-2. `useAdapter()` registers the framework adapter so the instance can mount Vue or React components.
-3. `inject()` declares a component named `hello-world`: mount it to `body` using `App`.
-4. `apply()` hands the declaration to the instance. The instance finds `body`, creates a container, and mounts the component into it.
-
-## What You Accomplished
-
-You created a project, installed the development script, ran a component on a real page, and saw your changes take effect live.
+Save the file and confirm that the page still shows the updated title. You have run your first component injection on a real page.
 
 ## Next Steps
 
-- [Tutorial: A Toggleable Tool Panel](./tutorial.md): add a close button and a listener on a page element to the component.
-- [Core Concepts](./concepts.md): understand how instances, declarations, and injections relate.
+- [Build a Toggleable Tool Panel](./tutorial.md): add a close button and reopen the panel with Escape.
+- [Core Concepts](./concepts.md): learn about declarations, injections, and adapter objects.
 - [Build and Preview](./build.md): produce a distributable `.user.js`.

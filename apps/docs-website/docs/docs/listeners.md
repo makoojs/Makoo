@@ -1,15 +1,14 @@
+---
+description: Declare standalone listeners or attached listeners that run with a component.
+---
+
 # Listen to Page Events
 
-This page shows how to listen to events on elements of the host page, such as the site's own search box, buttons, or videos. Makoo waits for the element to appear, binds the event, and unbinds it when stopped. For events on elements inside your components, use your framework's own syntax directly; you don't need Makoo.
+Host listeners are bound to page elements, such as the site's own buttons, inputs, or videos. Use Vue or React event handlers for events on elements inside your component.
 
-First decide which kind of listener to use (see [Core Concepts](./concepts.md#standalone-and-attached-listeners) for the difference):
+## Declare a Standalone Listener
 
-- The listener is a feature on its own, unrelated to any component: **standalone listener**.
-- The listener is part of a component's feature: **attached listener**.
-
-## Standalone Listeners
-
-Put the `listen()` declaration directly in `apply()`. Standalone listeners don't need an adapter:
+Put a `listen()` declaration directly in `core.apply()`. A standalone listener belongs to the Core instance and does not need a component adapter:
 
 ```ts
 import { createMakoo, listen } from '@makoojs/core';
@@ -20,170 +19,120 @@ core.apply([
     name: 'page-click',
     listenAt: 'body',
     type: 'click',
-    callback: (event) => console.log('Clicked:', event.target)
+    callback(event) {
+      console.log('Clicked:', event.target);
+    }
   })
 ]);
 ```
 
-- `listenAt`: the CSS selector of the listener target; the first matching element is used.
-- `type`: the event type.
-- `callback`: the event handler, which receives the native event object.
+`listenAt` is the CSS selector for the listener target, and `type` is the DOM event type. Set `capture: true` to handle the event during the capture phase.
 
-When you need to handle the event in the capture phase (for example, to run before the site's own handler), set `capture: true`.
+`listenAt` binds the first matching element. If the target has not appeared, the listener stays `waiting`; the default wait is 15 seconds and can be changed with `timeout` in milliseconds.
 
-## Read the Listener Target
-
-When the callback is a regular function, `this` is the listener target; in arrow functions, use `event.currentTarget`:
+A regular function callback has the listener target as `this`. An arrow function can read it through `event.currentTarget`:
 
 ```ts
 listen({
   name: 'video-play',
   listenAt: 'video',
   type: 'play',
-  callback(this: Element) {
-    console.log('Playback started', (this as HTMLVideoElement).currentSrc);
+  callback(event) {
+    const video = event.currentTarget;
+    if (video instanceof HTMLVideoElement) console.log(video.currentSrc);
   }
-})
+});
 ```
 
-## Pause and Resume
+## Pause or Remove a Standalone Listener
 
-Use the command handle to stop and restart a standalone listener; the declaration stays the same:
+Get the standalone listener object outside the Core instance and call `stop()` or `start()`. Control methods return `void`; read its status and error directly:
 
 ```ts
-const clicks = core.listener('page-click').command;
-await clicks.stop(); // unbind the event, status idle
-clicks.start();      // find the target again and bind
+const clicks = core.listener('page-click');
+
+clicks.stop();
+console.log(clicks.status, clicks.lastError);
+clicks.start();
 ```
 
-The example below toggles the click listener above with the Escape key:
+Call `remove()` to unregister the listener. After removal, its name can be used for a new listener.
+
+## Listen Alongside a Component
+
+Put a `listen()` declaration in a component's `listeners` to create an attached listener. It starts looking for its target after the component mounts and unbinds when the component stops:
 
 ```ts
-listen({
-  name: 'toggle-clicks',
-  listenAt: 'body',
-  type: 'keydown',
-  callback: (event) => {
-    if (!(event instanceof KeyboardEvent) || event.key !== 'Escape') return;
-    const status = core.listener('page-click').statusHandle.getSnapshot();
-    if (status === 'idle') core.listener('page-click').command.start();
-    else void core.listener('page-click').command.stop();
-  }
-})
-```
-
-When it's no longer needed, call `remove()`; it unbinds and unregisters the listener, and the name can be used again.
-
-## Listen Along with a Component
-
-Put the `listen()` declaration in the component's `listeners` and it becomes an attached listener: it starts finding its target after the component mounts, and unbinds when the component stops.
-
-The panel below shows what is being typed into the site's search box. The event handler passes data to the component through a shared Vue `ref`:
-
-::: code-group
-```ts [src/query.ts]
-import { ref } from 'vue';
-
-export const query = ref('');
-```
-```ts [src/main.ts]
 import { createMakoo, inject, listen } from '@makoojs/core';
-import { createVueAdapter } from '@makoojs/vue';
+import { vueAdapter } from '@makoojs/vue';
 import SearchPreview from './SearchPreview.vue';
-import { query } from './query';
 
 const core = createMakoo();
-core.useAdapter(createVueAdapter());
 core.apply([
   inject({
     name: 'search-preview',
     injectAt: 'body',
-    adapter: 'vue',
+    adapter: vueAdapter,
     component: SearchPreview,
     listeners: [
       listen({
         name: 'search-input',
         listenAt: 'input[name="q"]',
         type: 'input',
-        callback(this: Element) {
-          query.value = (this as HTMLInputElement).value;
+        callback(event) {
+          const input = event.currentTarget;
+          if (input instanceof HTMLInputElement) console.log(input.value);
         }
       })
     ]
   })
 ]);
 ```
-```vue [src/SearchPreview.vue]
-<script setup lang="ts">
-import { useMakooComponent } from '@makoojs/vue';
-import { query } from './query';
 
-const search = useMakooComponent().attachedListener('search-input');
-</script>
+An attached listener belongs to its component and cannot be started, stopped, or removed separately. Stop the owning component to stop it. An attached listener uses the component's `reinject` setting.
 
-<template>
-  <aside style="position: fixed; right: 16px; bottom: 16px">
-    <p v-if="search !== 'bound'">Waiting for the search box…</p>
-    <p v-else>Searching: {{ query }}</p>
-  </aside>
-</template>
-```
-:::
+Attached listener names must be unique within their component. A duplicate makes `apply()` throw `MAKOO_INJECTION_NAME_CONFLICT`.
 
-React components read the same status with `useAttachedListenerStatus('search-input')`; see the [React API](../api/react.md#useattachedlistenerstatus).
+## Read Listener Status Inside a Component
 
-A few rules for attached listeners:
-
-- The name only needs to be unique within its owning component.
-- It can't be started or stopped on its own, only its status can be read; to stop it, stop the whole component.
-- It can't set `reinject`; it uses the component's setting.
-- When it fails (wait timeout, target invalidated with recovery not allowed), the whole component ends with `MAKOO_ATTACHED_LISTENER_FAILED`.
-
-## Control a Standalone Listener from a Component
-
-A component can get a standalone listener in the same instance by name, read its status, and call its commands. When the component unmounts, only the subscription is released; the listener is not stopped.
+`useAttachedListener(name)` reads the status of an attached listener on the current component. Vue returns a read-only `Ref`; React returns a reactive plain value:
 
 ::: code-group
 ```vue [Vue]
 <script setup lang="ts">
-import { useMakooComponent } from '@makoojs/vue';
+import { useAttachedListener } from '@makoojs/vue';
 
-const clicks = useMakooComponent().listener('page-click');
-const status = clicks.status;
+const { status: searchStatus } = useAttachedListener('search-input');
 </script>
 
 <template>
-  <button @click="status === 'idle' ? clicks.start() : clicks.stop()">
-    Click log: {{ status }}
-  </button>
+  <p>Search field listener: {{ searchStatus }}</p>
 </template>
 ```
 ```tsx [React]
-import { useListener } from '@makoojs/react';
+import { useAttachedListener } from '@makoojs/react';
 
-export default function ClickToggle() {
-  const clicks = useListener('page-click');
-
-  return (
-    <button onClick={() => (clicks.status === 'idle' ? clicks.start() : clicks.stop())}>
-      Click log: {clicks.status}
-    </button>
-  );
+export default function SearchPreview() {
+  const { status: searchStatus } = useAttachedListener('search-input');
+  return <p>Search field listener: {searchStatus}</p>;
 }
 ```
 :::
 
-If the name doesn't exist or is not a standalone listener, `MAKOO_INJECTION_NOT_FOUND` is thrown.
+Calling the hook inside an Each Child Injection or with a name that is not declared throws `MAKOO_VUE_LISTENER_NOT_FOUND` or `MAKOO_REACT_LISTENER_NOT_FOUND`.
 
-## When the Target Gets Replaced
+A component can also use `useListener(name)` to read and control a standalone listener. When the component unmounts, the hook subscription is released, but the standalone listener keeps running.
 
-When the site re-renders, it may replace the listener target with a new element. By default the listener fails along with it; set `reinject: true` on a standalone listener, or on the owning component for an attached listener, to rebind automatically; see [Handle Node Replacement](./reinject.md).
+## When the Target Is Replaced
+
+By default, a standalone listener fails when its target leaves the page. Set `reinject: true` to make it look for the target again. An attached listener uses its owning component's `reinject` setting. See [Handle Node Replacement](./reinject.md).
 
 ## When the Callback Errors
 
-When an event handler throws or returns a rejected Promise, Makoo prints `MAKOO_LISTENER_CALLBACK_FAILED`, the listener stays bound, and the next event calls it as usual. Standalone listeners also write the error to `lastError`, but the status doesn't change, and subscribers and the component UI are not notified.
+If an event callback throws or returns a rejected Promise, Makoo reports the error to the console and through an instance diagnostic. The listener stays bound; the callback error does not change its status or write to `lastError`.
 
-## Reference
+## Next Steps
 
-- [All fields of `listen()`](../api/declarations.md#listen)
-- [Commands and Status](../api/status.md)
+- [Read Injection Status](./status.md): read listener status, errors, and control methods.
+- [Control Injections](./control.md): control Component Injections and Each Injections.
+- [Handle Node Replacement](./reinject.md): handle targets leaving the page.

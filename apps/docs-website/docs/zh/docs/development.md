@@ -1,3 +1,7 @@
+---
+description: 启动本地开发脚本，在终端查看注入状态和诊断信息。
+---
+
 # 本地开发
 
 开发时有两个地方在工作：终端里运行 Vite 开发服务，浏览器里的脚本管理器在匹配的网页上加载开发脚本。本页说明如何连接两者，并在终端查看注入状态。
@@ -57,20 +61,18 @@ STATUS        NAME      KIND
   ● bound       └ site-button  attached listener
 ● collecting  cards     component each
   ● mounted     └ child #1     child
-  ● failed      └ child #2     child
-    MAKOO_MOUNT_FAILED: Failed to mount "cards#2"
 ● failed      shortcut  standalone listener
   MAKOO_TARGET_WAIT_TIMEOUT: Timed out waiting for listener "shortcut"
 
-5 injections · 2 mounted · 1 collecting · 2 failed
+4 injections · 2 mounted · 1 collecting · 1 failed
 ```
 
 - 每个顶层注入一行，附属监听缩进显示在所属组件下方。
 - `injectEach()` 创建的注入先显示整组状态，下方按文档顺序为每个子注入缩进一行，标为 `child #1`、`child #2` 等。
 - 第一行是当前查看的实例序号和连接标识。
-- 顶层注入或子注入为 `failed` 时，下一行显示 `lastError` 的错误码和消息，过长时截断。
+- 顶层注入为 `failed` 时，下一行显示 `lastError` 的错误码和消息，过长时截断。失败的子注入会从 `children` 中退休，不会继续显示为子注入行。
 - 最后一行把顶层注入和子注入一起计数，附属监听不计入。
-- 状态订阅者和 `observe()` 回调的异常显示在 `Diagnostics` 一节中，最多保留 5 条。事件处理函数的异常不在这里，请看浏览器控制台。
+- 状态订阅者、`observe()` 回调和事件回调的异常会显示在 `Diagnostics` 一节中，最多保留 5 条。
 - 有多个 Core 实例时，按 `n` 切换到下一个。
 
 页面刷新时，旧连接断开、新页面重新连接，终端会自动显示新页面的状态。
@@ -100,3 +102,8 @@ STATUS        NAME      KIND
 ## 非交互环境
 
 输出被重定向或在 CI 中运行时，不显示交互页面。添加了 `makooDev()` 时，启动时打印一次首页，之后只以普通文本打印连接数量的变化和开发日志，不输出注入表。
+
+## 下一步
+
+- [读取注入状态](./status.md)：在浏览器代码中订阅注入状态和错误。
+- [常见问题](./troubleshooting.md)：排查连接、状态和诊断问题。

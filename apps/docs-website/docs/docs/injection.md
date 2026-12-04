@@ -1,162 +1,156 @@
+---
+description: Inject Vue or React components and mount them to one or more page elements.
+---
+
 # Mount Components
 
-This page shows how to place a Vue or React component at a specific location on the host page. It starts from a project that has already [added Makoo](./installation.md).
+An injection mounts a Vue or React component to the page DOM. This page explains how to declare one component, choose a mount target, and create Child Injections for multiple matching elements.
 
-## Declare a Component
+## Declare a Single Component
 
-Register an adapter in the entry, then declare the component with `inject()`:
+Create a Core instance in the browser entry and pass the adapter object directly to `inject()`:
 
 ::: code-group
 ```ts [Vue]
 import { createMakoo, inject } from '@makoojs/core';
-import { createVueAdapter } from '@makoojs/vue';
+import { vueAdapter } from '@makoojs/vue';
 import Badge from './Badge.vue';
 
 const core = createMakoo();
-core.useAdapter(createVueAdapter());
 core.apply([
-  inject({ name: 'badge', injectAt: '#header', adapter: 'vue', component: Badge })
+  inject({
+    name: 'badge',
+    injectAt: '#header',
+    adapter: vueAdapter,
+    component: Badge
+  })
 ]);
 ```
 ```ts [React]
 import { createMakoo, inject } from '@makoojs/core';
-import { createReactAdapter } from '@makoojs/react';
+import { reactAdapter } from '@makoojs/react';
 import Badge from './Badge';
 
 const core = createMakoo();
-core.useAdapter(createReactAdapter());
 core.apply([
-  inject({ name: 'badge', injectAt: '#header', adapter: 'react', component: Badge })
+  inject({
+    name: 'badge',
+    injectAt: '#header',
+    adapter: reactAdapter,
+    component: Badge
+  })
 ]);
 ```
 :::
 
-- `name`: the injection name, used later to control and inspect this component.
-- `injectAt`: the CSS selector of the mount target.
-- `adapter`: the adapter name, matching a registered adapter.
+`name` must be unique within a Core instance. `injectAt` is the CSS selector for the mount target. The component and adapter object must belong to the same framework.
 
-## Choose Where to Mount
+## Choose the Mount Target
 
-1. Open the developer tools on the target page and find the element where you want the component.
-2. Run `document.querySelector('your selector')` in the console and confirm that it returns this element.
-3. Put the selector in `injectAt`.
+1. Press F12 on the target page to open the developer tools, and select the element where you want the component.
+2. Right-click the element and choose Copy, then Copy selector.
+3. Write the copied selector in `injectAt`.
 
-Core uses the first matching element and appends a `div` to its **end** as the component container. To mount on every matching element, see [Mount on Every Match](#mount-on-every-match). To make the component appear at the start of an element or next to it, choose its parent element as the mount target and adjust the position with CSS.
+Core uses the first matching element and appends a component container inside it. To handle every matching element, use an [Each Injection](#mount-on-every-matching-element). A floating panel can mount to `body` and use `position: fixed`.
 
-Components that are not tied to a specific position, such as floating panels, can mount to `body` and use `position: fixed` in their styles.
+## Pass Data to the Component
 
-## Pass Props
-
-`props` are passed as the root component's props:
+`props` are passed to the root component. Vue and React components declare and read props using their respective framework conventions:
 
 ```ts
 inject({
   name: 'badge',
   injectAt: '#header',
-  adapter: 'vue',
+  adapter: vueAdapter,
   component: Badge,
   props: { label: 'Makoo' }
-})
+});
 ```
 
-Vue components receive them with `defineProps<{ label: string }>()`, and React components read them from the function parameter.
+To update a Vue component from outside, put changing data in a property of a `reactive()` object, then pass that object as a prop:
 
-To update a Vue component from outside, keep `props` a plain object and put the changing data in one of its `reactive()` properties. Vue shallow-copies a `reactive()` object passed as the root props, so later changes don't take effect when you pass it directly.
+The following snippet uses the `core`, `vueAdapter`, and `Badge` declared above.
 
 ```ts
 import { reactive } from 'vue';
 
 const state = reactive({ label: 'Loading' });
 core.apply([
-  inject({ name: 'badge', injectAt: '#header', adapter: 'vue', component: Badge, props: { state } })
+  inject({
+    name: 'badge',
+    injectAt: '#header',
+    adapter: vueAdapter,
+    component: Badge,
+    props: { state }
+  })
 ]);
 
 state.label = 'Ready';
 ```
 
-In the component, declare `defineProps<{ state: { label: string } }>()` and read `state.label`.
+## Wait for a Mount Target
 
-## Wait for Slow-Loading Elements
-
-Core waits for the mount target to appear, for at most 15 seconds by default. When the host page loads slowly, increase `timeout` (in milliseconds):
+When the target has not appeared yet, the component status is `waiting`. The default wait is 15 seconds. Set `timeout` in milliseconds to change the wait limit:
 
 ```ts
-inject({ name: 'badge', injectAt: '#comments', adapter: 'vue', component: Badge, timeout: 60000 })
+inject({
+  name: 'badge',
+  injectAt: '#comments',
+  adapter: vueAdapter,
+  component: Badge,
+  timeout: 60000
+});
 ```
 
-After a timeout, the component status becomes `failed` and the error code of `lastError` is `MAKOO_TARGET_WAIT_TIMEOUT`. When the target only appears after a user action, instead of setting a very long timeout, call `core.injection('badge').command.start()` at the right moment; see [Control Injections and Read Status](./control.md).
+After the timeout, the status is `failed` and `lastError.code` is `MAKOO_TARGET_WAIT_TIMEOUT`. If the target appears only after a user action, call `core.injection('badge').start()` at the appropriate time.
 
-## When the Host Replaces Nodes
+## Handle a Replaced Mount Target
 
-When a single-page app switches views or partially refreshes a list, it may remove the mount target and create a new one. By default the component ends along with it; to make it remount on the new element, enable `reinject`; see [Handle Node Replacement](./reinject.md).
+A single-page app may remove the mount target and create a new element. To make the component follow the new element, set `reinject: true` in the declaration. See [Handle Node Replacement](./reinject.md).
 
-## Mount on Every Match
+## Mount on Every Matching Element
 
-When the same component belongs on many elements, such as a badge next to every comment author, declare it with `injectEach()` instead of `inject()`:
+Use `injectEach()` to create a Child Injection for every current and future matching element:
 
 ::: code-group
 ```ts [Vue]
 import { createMakoo, injectEach } from '@makoojs/core';
-import { createVueAdapter } from '@makoojs/vue';
+import { vueAdapter } from '@makoojs/vue';
 import Badge from './Badge.vue';
 
 const core = createMakoo();
-core.useAdapter(createVueAdapter());
 core.apply([
-  injectEach({ name: 'badges', injectAt: '.comment .author', adapter: 'vue', component: Badge })
+  injectEach({
+    name: 'badges',
+    injectAt: '.comment .author',
+    adapter: vueAdapter,
+    component: Badge
+  })
 ]);
 ```
 ```ts [React]
 import { createMakoo, injectEach } from '@makoojs/core';
-import { createReactAdapter } from '@makoojs/react';
+import { reactAdapter } from '@makoojs/react';
 import Badge from './Badge';
 
 const core = createMakoo();
-core.useAdapter(createReactAdapter());
 core.apply([
-  injectEach({ name: 'badges', injectAt: '.comment .author', adapter: 'react', component: Badge })
+  injectEach({
+    name: 'badges',
+    injectAt: '.comment .author',
+    adapter: reactAdapter,
+    component: Badge
+  })
 ]);
 ```
 :::
 
-Every matching element gets its own component, called a Child Injection. Compared with `inject()`:
+An Each Injection has no wait timeout, `reinject`, or attached listeners. When there are no matching elements, it stays `collecting` and keeps looking. Child Injection statuses are `idle`, `mounted`, or `failed`, and they appear in the Each Injection's `children` in document order.
 
-- All current matches are mounted, in document order. Elements that match later, such as comments loaded by scrolling, are mounted too while the Each Injection is running.
-- There is no `timeout`. When nothing matches yet, the status stays `collecting` and Core keeps watching; it never fails with `MAKOO_TARGET_WAIT_TIMEOUT`.
-- There is no `reinject`. When the host removes an element, its component ends; when a matching element is inserted, it gets a new component.
-- There are no attached listeners. Use a [standalone listener](./listeners.md) for host events.
-- Every component receives the same `props` object.
+After a Child Injection leaves the page cleanly, it becomes `idle` and retires from `children`. If the element is reinserted before Core's observer detects that it is disconnected, the current Child Injection continues to be used. To control a Child Injection, see [Control Each Child Injections](./control.md#control-each-child-injections).
 
-Inside each component, `useMakooComponent()` and the React hooks refer to that one component, so a close button only closes its own badge. To control the components from outside, see [Control Each Child Injection](./control.md#control-each-child-injection).
+## Next Steps
 
-## Use Vue and React Together
-
-Register both adapters and let each component choose:
-
-```ts
-core.useAdapter(createVueAdapter());
-core.useAdapter(createReactAdapter());
-core.apply([
-  inject({ name: 'toolbar', injectAt: '#header', adapter: 'vue', component: Toolbar }),
-  inject({ name: 'sidebar', injectAt: '#aside', adapter: 'react', component: Sidebar })
-]);
-```
-
-## Release the Component's Own Resources
-
-Makoo mounts and unmounts components. Timers, events on `document`, requests, and nodes inserted into `body` that the component creates itself must be released in Vue's `onUnmounted` or a React effect's cleanup function:
-
-```ts
-let timer: ReturnType<typeof setInterval> | undefined;
-onMounted(() => {
-  timer = setInterval(refresh, 5000);
-});
-onUnmounted(() => clearInterval(timer));
-```
-
-When you need to listen to elements of the host page, prefer [attached listeners](./listeners.md#listen-along-with-a-component), which Makoo binds and unbinds for you.
-
-## Reference
-
-- [All fields of `inject()`](../api/declarations.md#inject) / [`injectEach()`](../api/declarations.md#injecteach)
-- [Vue API](../api/vue.md) / [React API](../api/react.md)
+- [Listen to Page Events](./listeners.md): declare attached or standalone listeners.
+- [Control Injections](./control.md): start, stop, and remove Component Injections.
+- [Read Injection Status](./status.md): subscribe to status and read errors.
