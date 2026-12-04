@@ -10,7 +10,7 @@ import type { ListenerDeclaration } from './declaration';
  * - `idle`: not started yet, or stopped.
  * - `waiting`: looking for the listener target.
  * - `bound`: the event listener is attached to the target.
- * - `failed`: the last execution ended in an execution failure or a cleanup failure; see
+ * - `failed`: the last run ended in an execution failure or a cleanup failure; see
  *   `lastError`. A standalone listener may start again after a cleanup failure; the
  *   affected element stays residue-locked.
  */
@@ -18,7 +18,8 @@ export type ListenerStatus = 'idle' | 'waiting' | 'bound' | 'failed';
 
 /**
  * A standalone host listener: the flattened control, status and subscription of one
- * registration. Commands return `void`; outcomes live on `status` / `lastError`.
+ * registration. `start`, `stop` and `remove` return `void`; outcomes live on `status` /
+ * `lastError`.
  */
 export type ListenerInjection = {
 	readonly kind: 'listener';

@@ -10,9 +10,10 @@ import type { ListenerInjection } from '../injections/listen/listen';
  * - `injection-removed`: a top-level injection finished cleanup and left the instance.
  * - `instance-disposed`: {@link MakooRuntime.dispose} finished tearing down every injection;
  *   `error` is the aggregate cleanup failure when one or more removals failed.
- * - `diagnostic`: a callback error that does not change any status, such as a throwing
- *   status subscriber or event handler; `name` is the owning injection (omitted when there
- *   is none), `child` names a Child Injection the failure belongs to.
+ * - `diagnostic`: a failure reported outside the caller's control flow: a throwing status
+ *   subscriber, event handler or observer handler, or a Child Injection that failed on its own
+ *   (its status becomes `failed`); `name` is the owning injection (omitted when there is none),
+ *   `child` names the Child Injection the failure belongs to.
  */
 export type ObservationNotice =
 	| { type: 'injection-removed'; name: string }
@@ -27,11 +28,13 @@ export interface MakooRuntime {
 	/**
 	 * Registers a batch of injections and starts each of them.
 	 *
-	 * The batch is checked as a whole first: if any name is taken, an attached listener sets
-	 * `reinject` or a `listenAt` selector is invalid, nothing in the batch is registered.
+	 * The batch is checked as a whole first; if any declaration is rejected, nothing in the
+	 * batch is registered. Rejected: an empty batch, an unknown `kind`, an invalid `injectAt` or
+	 * `listenAt` selector, an attached listener that sets `reinject`, duplicate attached
+	 * listener names, or a name already taken in the instance or the batch.
 	 *
-	 * @throws {@link MakooError} `DECLARATION_INVALID`, `INJECTION_NAME_CONFLICT`,
-	 * or `INSTANCE_DISPOSED`.
+	 * @throws {@link MakooError} `MAKOO_DECLARATION_INVALID`, `MAKOO_INJECTION_NAME_CONFLICT`,
+	 * or `MAKOO_INSTANCE_DISPOSED`.
 	 */
 	apply(declarations: readonly InjectionDeclaration[]): void;
 	/**
@@ -41,8 +44,8 @@ export interface MakooRuntime {
 	 * removed and a new one is applied under the same name, a later call returns a new object.
 	 * Narrow with `kind` (`component` vs `component-each`) for `children`.
 	 *
-	 * @throws {@link MakooError} `INJECTION_NOT_FOUND` when no component or Each Injection has that name,
-	 * or `INSTANCE_DISPOSED` after {@link MakooRuntime.dispose}.
+	 * @throws {@link MakooError} `MAKOO_INJECTION_NOT_FOUND` when no component or Each Injection
+	 * has that name, or `MAKOO_INSTANCE_DISPOSED` after {@link MakooRuntime.dispose}.
 	 */
 	injection(name: string): ComponentInjection | ComponentEachInjection;
 	/**
@@ -51,15 +54,15 @@ export interface MakooRuntime {
 	 * Repeated calls for the same registration return the same object. After that listener is
 	 * removed and a new one is applied under the same name, a later call returns a new object.
 	 *
-	 * @throws {@link MakooError} `INJECTION_NOT_FOUND` when no standalone listener has that name, or
-	 * `INSTANCE_DISPOSED` after {@link MakooRuntime.dispose}.
+	 * @throws {@link MakooError} `MAKOO_INJECTION_NOT_FOUND` when no standalone listener has
+	 * that name, or `MAKOO_INSTANCE_DISPOSED` after {@link MakooRuntime.dispose}.
 	 */
 	listener(name: string): ListenerInjection;
 	/**
 	 * Subscribes to instance notices.
 	 *
 	 * @returns A function that ends the subscription.
-	 * @throws {@link MakooError} `INSTANCE_DISPOSED` after {@link MakooRuntime.dispose}.
+	 * @throws {@link MakooError} `MAKOO_INSTANCE_DISPOSED` after {@link MakooRuntime.dispose}.
 	 */
 	observe(handler: ObservationHandler): () => void;
 	/**

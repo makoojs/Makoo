@@ -13,7 +13,7 @@ import type { ComponentDeclaration } from './declaration';
  * - `idle`: not started yet, or stopped.
  * - `waiting`: looking for the mount target, or mounting into it.
  * - `mounted`: mounted, with every attached listener started.
- * - `failed`: the last execution ended in an execution failure or a cleanup failure; see
+ * - `failed`: the last run ended in an execution failure or a cleanup failure; see
  *   `lastError`.
  */
 export type ComponentStatus = 'idle' | 'waiting' | 'mounted' | 'failed';
@@ -39,7 +39,8 @@ function checkListeners(declaration: ComponentDeclaration): void {
 
 /**
  * A top-level component injection: flattened control, status, subscription, and read-only
- * views of its attached listeners. Commands return `void`; outcomes live on `status` / `lastError`.
+ * views of its attached listeners. `start`, `stop` and `remove` return `void`; outcomes live
+ * on `status` / `lastError`.
  */
 export type ComponentInjection = {
 	readonly kind: 'component';

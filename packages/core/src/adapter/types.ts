@@ -2,14 +2,14 @@ import type { ComponentInjection } from '../injections/inject/inject';
 import type { ChildInjection } from '../injections/injectEach/injectEach';
 import type { ListenerInjection } from '../injections/listen/listen';
 
-/** What Core passes to {@link MountAdapter.mount} for one component execution. */
+/** What Core passes to {@link MountAdapter.mount} for one mount. */
 export interface AdapterMountParams<TComponent = unknown, TProps = unknown> {
 	/** The `component` from the declaration, unchanged. */
 	component: TComponent;
 	/**
 	 * The component injection being mounted; same object as `core.injection(name)` for a
-	 * top-level injection, or the Child bag (without `start`/`remove`) for a mount under an
-	 * Each Injection.
+	 * top-level injection, or the Child Injection object (without `start`/`remove`) for a mount
+	 * under an Each Injection.
 	 */
 	injection: ComponentInjection | ChildInjection;
 	/** The `props` from the declaration, unchanged. */
@@ -19,7 +19,8 @@ export interface AdapterMountParams<TComponent = unknown, TProps = unknown> {
 	/**
 	 * Looks up a standalone listener in the owning Core Instance.
 	 *
-	 * @throws `MakooError` with `INJECTION_NOT_FOUND` when no standalone listener has that name.
+	 * @throws `MakooError` with `MAKOO_INJECTION_NOT_FOUND` when no standalone listener has that
+	 * name.
 	 */
 	listener(name: string): ListenerInjection;
 }
@@ -30,7 +31,10 @@ export interface AdapterMountParams<TComponent = unknown, TProps = unknown> {
  * @typeParam THandle - Whatever `mount` returns; Core passes it back to `unmount` untouched.
  */
 export interface MountAdapter<TComponent = unknown, TProps = unknown, THandle = unknown> {
-	/** Mounts the component into `params.container` synchronously; a throw fails the execution. */
+	/**
+	 * Mounts the component into `params.container` synchronously; a throw is an execution failure
+	 * (`MAKOO_MOUNT_FAILED`).
+	 */
 	mount(params: AdapterMountParams<TComponent, TProps>): THandle;
 	/** Unmounts what `mount` created; a throw is a cleanup failure. */
 	unmount(mountHandle: THandle): void;

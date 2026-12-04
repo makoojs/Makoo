@@ -4,7 +4,7 @@ import type { InjectionHost, InjectionStatus, MountDeclaration, SetupContext } f
 import { type Appearance, type MatchHandle, match } from './match';
 import { createScope, type Scope, type ScopeOutcome } from './scope';
 
-/** The top-level injection's unit: it owns the root scope the shell starts and stops. */
+/** The top-level injection's unit: it owns the root scope that `start` and `stop` drive. */
 export type RootStateNode = {
 	readonly hasErrors: boolean;
 	readonly isRunning: boolean;

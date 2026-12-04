@@ -80,7 +80,10 @@ export type MountDeclaration = {
 
 export type MountTarget = {
 	readonly appearance: Appearance;
-	/** The current scope's public object, handed through to the adapter unread. */
+	/**
+	 * The public object of the injection or Child Injection this mount belongs to, handed through
+	 * to the adapter unread.
+	 */
 	readonly injection: object;
 	readonly name: string;
 };
@@ -128,7 +131,8 @@ export function createInjection<Injection extends BaseInjection, Resolved>(
 	const flushStart = () => {
 		if (!hasDeferredStart) return;
 		hasDeferredStart = false;
-		// A deferred start is dropped when the run ended with errors: status stays failed until start() is called again
+		// A deferred start is dropped when the injection was removed, is already running, or its
+		// run ended with errors (status stays failed until start() is called again).
 		if (removed || root.isRunning || root.hasErrors) return;
 		host.assertOpen();
 		launch();
@@ -137,7 +141,7 @@ export function createInjection<Injection extends BaseInjection, Resolved>(
 		kind: injectionkind.kind,
 		name,
 		start() {
-			// A disposed instance answers DISPOSED even for the injections it just removed.
+			// A disposed instance answers MAKOO_INSTANCE_DISPOSED even for the injections it just removed.
 			host.assertOpen();
 			if (removed) throw coreErrors.createThrowable('MAKOO_INJECTION_REMOVED', { name });
 			if (root.isTransitioning) {
@@ -163,8 +167,8 @@ export function createInjection<Injection extends BaseInjection, Resolved>(
 					host.dirty(injection);
 					return;
 				}
-				// Mid-teardown (isEnded without outcome): a no-op — the in-flight end
-				// delivers its outcome, including any cleanup failure, through ended.
+				// Live: end it now. Mid-teardown (isEnded without outcome): stop() is a no-op and
+				// the in-flight end delivers its outcome, including any cleanup failure, through ended.
 				root.scope?.stop();
 			});
 		},
@@ -240,7 +244,8 @@ export function createOperationContext(
 		if (operationDepth > 0 || isFlushing) return;
 		isFlushing = true;
 		try {
-			// Flush runs at depth 0: subscriber commands are new outermost operations; isFlushing blocks nested flushes.
+			// Flush runs at depth 0: subscriber calls are new outermost operations; isFlushing
+			// blocks nested flushes.
 			while (deferredTasks.length || removedInjections.size || dirtyInjections.size) {
 				// Flush phase ①: deferred starts run inside their own operations.
 				while (deferredTasks.length) context.operation(deferredTasks.shift() as () => void);

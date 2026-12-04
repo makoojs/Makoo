@@ -85,7 +85,7 @@ export function useAttachedListener(name: string): VueAttachedListener {
 /**
  * Returns a standalone listener with reactive status and last-error refs and core commands.
  *
- * @throws `INJECTION_NOT_FOUND` when no standalone listener has that name.
+ * @throws `MAKOO_INJECTION_NOT_FOUND` when no standalone listener has that name.
  * @throws `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` without a Makoo Vue adapter context.
  * @throws `MAKOO_VUE_HOOK_OUTSIDE_SCOPE` without an active effect scope.
  */

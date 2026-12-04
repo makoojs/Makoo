@@ -44,7 +44,10 @@ export type MatchContext = {
 
 // Results
 
-/** One element's matched span: the child scope match spawned for it, plus the DOM-only verbs. */
+/**
+ * One element's matched span: the element, the child scope match spawned for it, and the
+ * DOM-only verbs.
+ */
 export type Appearance = {
 	readonly element: Element;
 	readonly scope: Scope;
@@ -65,7 +68,7 @@ export type MatchHandle = {
 
 /**
  * The only DOM lifecycle primitive. `match` keeps appearances alive while their element
- * stays connected and still matches: `first` mounts at most one (with wait timeout,
+ * stays connected and still matches: `first` keeps at most one (with wait timeout,
  * optional reinject after leave, escalate supervision); `all` collects every match
  * (isolate supervision). Cleanup failures always residue-lock the element.
  */

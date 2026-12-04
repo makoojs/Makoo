@@ -1,7 +1,7 @@
 import { defineMakooErrors, type MakooErrorsFor, type MakooErrorTable } from './defineMakooErrors';
 
 const coreErrorTable = {
-	// configuration：声明、命名错误，批处理开始前抛出
+	// configuration：声明错误在批处理开始前抛出；setup 内的误用在调用处同步抛出
 	MAKOO_CALL_OUTSIDE_MATCH: {
 		category: 'configuration',
 		message: (d: { call: 'bind' | 'mount' }) =>
@@ -40,7 +40,8 @@ const coreErrorTable = {
 		message: () => 'Core instance is disposed'
 	},
 
-	// execution：执行失败，写入注入的 lastError（Child 走 diagnostic）
+	// execution：执行失败，写入注入的 lastError（Child 写入自己的 lastError 并发 diagnostic，
+	// 组的 lastError 不变）
 	MAKOO_ATTACHED_LISTENER_FAILED: {
 		category: 'execution',
 		message: (d: { name: string; listener: string }) =>

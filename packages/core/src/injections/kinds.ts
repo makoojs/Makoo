@@ -17,7 +17,7 @@ export type InjectionDeclaration =
 
 export type Injection = ComponentInjection | ComponentEachInjection | ListenerInjection;
 
-/** Declaration `kind` → injection definition on the unified pipeline. */
+/** Declaration `kind` → its injection kind. */
 export const kinds: Record<string, InjectionKind<unknown, BaseInjection>> = {
 	component: componentKind,
 	'component-each': componentEachKind,

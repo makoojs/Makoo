@@ -19,7 +19,7 @@ const vueErrorTable = {
 			`Unknown listener "${d.name}" in "${d.injection}"`
 	},
 
-	// cleanup：挂载失败后的清理结果，聚合进 MOUNT_CLEANUP_FAILED
+	// cleanup：挂载失败后的清理结果，聚合进 MAKOO_MOUNT_CLEANUP_FAILED
 	MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED: {
 		category: 'cleanup',
 		message: () => 'Cannot confirm Vue component cleanup after mount failed; reload the page'

@@ -268,7 +268,7 @@ export function instrument(
 							kind === 'listener' ? runtime.listener(name) : runtime.injection(name)
 						);
 					} catch {
-						// An earlier mount in the same batch may have already removed this injection.
+						// Starting this batch may already have removed it (e.g. a component calling remove()).
 					}
 				}
 				submit();

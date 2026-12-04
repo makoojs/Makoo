@@ -86,7 +86,7 @@ function endScope(node: ScopeNode, reason: ScopeOutcome['reason'], error: unknow
 		node.cleanupErrors.push(...child.cleanupErrors);
 	}
 	node.childScopes.clear();
-	// clean the childrens
+	// Run this scope's own cleanups in reverse registration order.
 	for (const fn of node.cleanups.reverse()) {
 		try {
 			fn();
@@ -136,7 +136,6 @@ function createScopeNode(parent: ScopeNode | undefined, options: ScopeOptions): 
 
 		isEnded: false,
 		get isTransitioning() {
-			// Determine if the entire tree is busy
 			return tree.depth > 0;
 		},
 		outcome: undefined,

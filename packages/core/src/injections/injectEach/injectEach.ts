@@ -7,8 +7,8 @@ import type { ComponentEachDeclaration } from './declaration';
  * The run phase of an Each Injection.
  *
  * - `idle`: not started yet, or stopped.
- * - `collecting`: started; mounting current matches and (when continuous collect is active)
- *   waiting for later ones. Zero matches stay here without a target-wait timeout.
+ * - `collecting`: started; mounting current matches and waiting for later ones. Zero matches
+ *   stay here without a target-wait timeout.
  * - `failed`: a group-level orchestration or cleanup failure; see `lastError`.
  */
 export type ComponentEachStatus = 'idle' | 'collecting' | 'failed';

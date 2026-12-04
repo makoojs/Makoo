@@ -116,7 +116,7 @@ export function createMakooDev(deps: MakooDevDeps): Plugin {
 			}
 			return;
 		}
-		// warining this IP is connect the external machine
+		// Non-loopback address: other machines can reach the bridge, guarded by the token alone.
 		if (!isLoopbackHost(address.host)) {
 			server.config.logger.warn(
 				`[makoo] the makooDev bridge is listening on ${address.host}:${address.port}, reachable beyond this machine; access is protected by token only.`
@@ -154,7 +154,7 @@ export function createMakooDev(deps: MakooDevDeps): Plugin {
 		},
 		configResolved(config) {
 			const first = config.plugins.findIndex((p) => p.name === PLUGIN_NAME);
-			// Check if there are any extra makoodev plugins running.
+			// Only the first registered makooDev() stays active.
 			if (config.plugins.indexOf(plugin) !== first) {
 				disabled = true;
 				config.logger.warn(

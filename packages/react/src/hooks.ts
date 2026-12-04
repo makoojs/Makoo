@@ -74,7 +74,7 @@ export function useAttachedListener(name: string): ReactAttachedListener {
 /**
  * Returns a standalone listener with reactive status and lastError and its core commands.
  *
- * @throws `INJECTION_NOT_FOUND` when no standalone listener has that name.
+ * @throws `MAKOO_INJECTION_NOT_FOUND` when no standalone listener has that name.
  * @throws `MAKOO_REACT_HOOK_OUTSIDE_COMPONENT` without a Makoo React adapter context.
  */
 export function useListener(name: string): ReactListener {
