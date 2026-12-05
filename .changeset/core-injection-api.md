@@ -25,5 +25,3 @@
 - feat: escalate cleanup failures anywhere in an injection's scope tree, ending it `failed` with a `MAKOO_INJECTION_CLEANUP_FAILED` aggregate
 
 - feat: report throwing event handlers, status subscribers, and observer handlers through the `diagnostic` observation notice instead of failing the injection; the binding or subscription stays alive
-
-- fix: deliver the final status notification when `remove()` consumes a settled outcome
