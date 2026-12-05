@@ -143,9 +143,11 @@ export function createStateTree(options: {
 						name,
 						addHandle: (h) => handles.push(h)
 					};
-					scope = createScope({
+					createScope({
 						setup: (rootScope) => {
-							// Assign before setup so stop()/remove() called inside setup can reach it
+							// Assign before setup so stop()/remove() called inside setup can reach it.
+							// This is the only assignment: reassigning from the createScope return value
+							// after setup completes would clobber any round launched reentrantly during setup.
 							scope = rootScope;
 							const previous = currentFrame;
 							currentFrame = { injection, round, scope: rootScope };

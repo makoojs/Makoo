@@ -253,6 +253,49 @@ describe('injection', () => {
 			expect(injection.status).toBe('idle');
 		});
 
+		it('keeps the restarted round reachable when stop-stop-start runs inside setup', () => {
+			const harness = createHarness();
+			const { kind, hooks } = fakeKind();
+			let round = 0;
+			const injection = harness.spawn('d', kind, 'a');
+			hooks.setup = () => {
+				round++;
+				if (round !== 1) return;
+				injection.stop();
+				injection.stop();
+				injection.start();
+			};
+
+			injection.start();
+			expect(round).toBe(2);
+			expect(injection.status).toBe('waiting');
+			injection.stop();
+			expect(injection.status).toBe('idle');
+			expect(round).toBe(2);
+		});
+
+		it('defers the restart instead of nesting it inside the running setup', () => {
+			const harness = createHarness();
+			const { kind, hooks } = fakeKind();
+			const events: string[] = [];
+			let round = 0;
+			const injection = harness.spawn('d', kind, 'a');
+			hooks.setup = () => {
+				round++;
+				if (round !== 1) {
+					events.push('round2-setup');
+					return;
+				}
+				injection.stop();
+				injection.stop();
+				injection.start();
+				events.push('round1-tail');
+			};
+
+			injection.start();
+			expect(events).toEqual(['round1-tail', 'round2-setup']);
+		});
+
 		it('restarts a deferred start after a clean teardown', () => {
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();

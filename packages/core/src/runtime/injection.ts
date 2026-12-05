@@ -164,9 +164,13 @@ export function createInjection<Injection extends BaseInjection, Resolved>(
 				if (removed) return;
 				hasDeferredStart = false;
 				if (root.scope?.outcome !== undefined) {
-					// Consume the settled outcome: failed → idle, lastError is kept.
-					root.consume();
-					host.dirty(injection);
+					// Consume the settled outcome: failed → idle, lastError is kept. Mid-transition
+					// the consume is skipped: the scope reference is the only way to read
+					// isTransitioning, and dropping it now would blind the start() guard.
+					if (!root.isTransitioning) {
+						root.consume();
+						host.dirty(injection);
+					}
 					return;
 				}
 				// Live: end it now. Mid-teardown (isEnded without outcome): stop() is a no-op and
