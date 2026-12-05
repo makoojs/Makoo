@@ -1,15 +1,13 @@
 import {
-	type ComponentCommand,
-	type ComponentStatusHandle,
+	type ComponentInjection,
 	createMakoo,
 	inject,
 	type ListenerInjection,
-	MakooAggregateError,
-	MakooErrorCode
+	MakooError
 } from '@makoojs/core';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createReactAdapter } from '../src/ReactAdapter';
+import { reactAdapter } from '../src/ReactAdapter';
 
 const reactDomClientMock = vi.hoisted(() => {
 	const root = {
@@ -42,32 +40,36 @@ describe('ReactAdapter', () => {
 		reactDomClientMock.root.unmount.mockReset();
 	});
 
-	it('creates its root in the core container and unmounts that root on stop', async () => {
+	function badgeOf(core: ReturnType<typeof createMakoo>): ComponentInjection {
+		const found = core.injection('badge');
+		if (found.kind !== 'component') throw new Error('Expected component');
+		return found;
+	}
+
+	it('creates its root in the core container and unmounts that root on stop', () => {
 		const core = createMakoo();
-		core.useAdapter(createReactAdapter());
 
 		core.apply([
-			inject({ name: 'badge', injectAt: '#host', adapter: 'react', component: Badge })
+			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Badge })
 		]);
-		const command = core.injection('badge').command;
+		const badge = badgeOf(core);
 
 		const container = reactDomClientMock.createRoot.mock.calls[0]?.[0];
 		expect(container?.parentElement?.id).toBe('host');
-		expect(core.injection('badge').statusHandle.getSnapshot()).toBe('mounted');
+		expect(badge.status).toBe('mounted');
 
-		await command.stop();
+		badge.stop();
 		expect(reactDomClientMock.root.unmount).toHaveBeenCalledOnce();
 	});
 
 	it('treats a returned root as mounted without waiting for React to commit', () => {
 		const core = createMakoo();
-		core.useAdapter(createReactAdapter());
 		core.apply([
-			inject({ name: 'badge', injectAt: '#host', adapter: 'react', component: Badge })
+			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Badge })
 		]);
 
 		expect(reactDomClientMock.root.render).toHaveBeenCalledOnce();
-		expect(core.injection('badge').statusHandle.getSnapshot()).toBe('mounted');
+		expect(badgeOf(core).status).toBe('mounted');
 	});
 
 	it('rethrows a createRoot failure unchanged, including a non-Error cause', () => {
@@ -76,14 +78,20 @@ describe('ReactAdapter', () => {
 		});
 
 		expect(() =>
-			createReactAdapter().mount({
+			reactAdapter.mount({
 				component: Badge,
 				props: undefined,
 				container: document.createElement('div'),
 				injection: {
 					kind: 'component',
-					command: {} as ComponentCommand,
-					statusHandle: {} as ComponentStatusHandle
+					name: 'badge',
+					status: 'mounted',
+					lastError: undefined,
+					attachedListeners: {},
+					start() {},
+					stop() {},
+					remove() {},
+					subscribe: () => () => {}
 				},
 				listener: () => ({}) as ListenerInjection
 			})
@@ -102,14 +110,20 @@ describe('ReactAdapter', () => {
 
 		let thrown: unknown;
 		try {
-			createReactAdapter().mount({
+			reactAdapter.mount({
 				component: Badge,
 				props: undefined,
 				container: document.createElement('div'),
 				injection: {
 					kind: 'component',
-					command: {} as ComponentCommand,
-					statusHandle: {} as ComponentStatusHandle
+					name: 'badge',
+					status: 'mounted',
+					lastError: undefined,
+					attachedListeners: {},
+					start() {},
+					stop() {},
+					remove() {},
+					subscribe: () => () => {}
 				},
 				listener: () => ({}) as ListenerInjection
 			});
@@ -118,9 +132,9 @@ describe('ReactAdapter', () => {
 		}
 
 		expect(reactDomClientMock.root.unmount).toHaveBeenCalledOnce();
-		expect(thrown).toBeInstanceOf(MakooAggregateError);
+		expect(thrown).toBeInstanceOf(MakooError);
 		expect(thrown).toMatchObject({
-			code: MakooErrorCode.MOUNT_CLEANUP_FAILED,
+			code: 'MAKOO_MOUNT_CLEANUP_FAILED',
 			cause,
 			errors: [releaseCause]
 		});
@@ -134,7 +148,7 @@ describe('ReactAdapter', () => {
 			})
 		} as unknown as Root;
 
-		expect(() => createReactAdapter().unmount(root)).toThrow(cause);
+		expect(() => reactAdapter.unmount(root)).toThrow(cause);
 	});
 
 	it('reports a render failure through core with the original cause', async () => {
@@ -143,42 +157,40 @@ describe('ReactAdapter', () => {
 			throw cause;
 		});
 		const core = createMakoo();
-		core.useAdapter(createReactAdapter());
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		core.apply([
-			inject({ name: 'badge', injectAt: '#host', adapter: 'react', component: Badge })
+			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Badge })
 		]);
 
-		await vi.waitFor(() =>
-			expect(core.injection('badge').statusHandle.getSnapshot()).toBe('failed')
-		);
+		expect(badgeOf(core).status).toBe('failed');
 		expect(reactDomClientMock.root.unmount).toHaveBeenCalledOnce();
-		expect(core.injection('badge').statusHandle.lastError).toMatchObject({
-			code: MakooErrorCode.MOUNT_FAILED,
+		expect(badgeOf(core).lastError).toMatchObject({
+			code: 'MAKOO_MOUNT_FAILED',
 			cause
 		});
 	});
 
-	it('reports a throwing root unmount as a cleanup failure in core', async () => {
+	it('reports a throwing root unmount as a cleanup failure in core', () => {
 		const cause = new Error('root unmount failed');
 		const core = createMakoo();
-		core.useAdapter(createReactAdapter());
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		core.apply([
-			inject({ name: 'badge', injectAt: '#host', adapter: 'react', component: Badge })
+			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Badge })
 		]);
 		reactDomClientMock.root.unmount.mockImplementationOnce(() => {
 			throw cause;
 		});
-		const command = core.injection('badge').command;
+		const badge = badgeOf(core);
 
-		await expect(command.stop()).rejects.toMatchObject({
-			code: MakooErrorCode.INJECTION_CLEANUP_FAILED,
-			errors: [expect.objectContaining({ code: MakooErrorCode.UNMOUNT_FAILED, cause })]
+		badge.stop();
+		expect(badge.status).toBe('failed');
+		expect(badge.lastError).toMatchObject({
+			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
+			errors: [expect.objectContaining({ code: 'MAKOO_UNMOUNT_FAILED', cause })]
 		});
-		expect(core.injection('badge').statusHandle.getSnapshot()).toBe('failed');
-		expect(() => command.start()).toThrow(
-			expect.objectContaining({ code: MakooErrorCode.INJECTION_CLOSED })
-		);
+		// Cleanup failure locks only the host element; restarting skips it and waits.
+		badge.start();
+		expect(badge.status).toBe('waiting');
+		badge.remove();
 	});
 });

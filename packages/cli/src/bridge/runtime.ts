@@ -1,32 +1,30 @@
-import type { createMakoo, Injection, MakooError, MakooRuntime, StateView } from '@makoojs/core';
+import {
+	type createMakoo,
+	type Injection,
+	isMakooError,
+	type MakooError,
+	type MakooRuntime
+} from '@makoojs/core';
 import { connectDevframe } from 'devframe/client';
 import {
 	type DevEndpoint,
 	type InjectionSnapshot,
 	type PageRuntimeRow,
 	type SerializedDiagnostic,
+	type SerializedErrorNode,
 	type SerializedMakooError,
 	SUBMIT_PAGE_RPC
 } from './protocol';
 
-const MAX_DIAGNOSTICS = 5;
-const DEFAULT_RECONNECT_DELAY_MS = 1000;
-
 export type CreateMakooFn = typeof createMakoo;
 
-/** The page-side half of the bridge: accepts whole-table submissions. */
-export type PageReporter = {
-	submit(rows: PageRuntimeRow[]): void;
-	close(): void;
-};
-
 type DevframeClientLike = {
-	readonly status: string;
+	call(method: string, ...args: unknown[]): Promise<unknown>;
+	close?(): void;
 	readonly events: {
 		on(event: 'connection:status', listener: (status: string) => void): unknown;
 	};
-	call(method: string, ...args: unknown[]): Promise<unknown>;
-	close?(): void;
+	readonly status: string;
 };
 
 export type DevframeReporterDeps = {
@@ -35,25 +33,51 @@ export type DevframeReporterDeps = {
 	reconnectDelayMs?: number;
 };
 
+/** The page-side half of the bridge: accepts whole-table submissions. */
+export type PageReporter = {
+	close(): void;
+	submit(rows: PageRuntimeRow[]): void;
+};
+
+type StatusSource<T extends string = string> = {
+	readonly status: T;
+	subscribe(listener: () => void): () => void;
+};
+
+type StatusOf = <T extends string>(source: StatusSource<T>) => T;
+
+type WatchedRuntime = {
+	diagnostics: SerializedDiagnostic[];
+	// Core cannot enumerate an instance's injections, so applied ones are tracked by name.
+	injections: Map<string, Injection>;
+};
+
+const DEFAULT_RECONNECT_DELAY_MS = 1000;
+const liveReporters = new Set<PageReporter>();
+const MAX_DIAGNOSTICS = 5;
+
+/** Closes every reporter created on this page. Test/teardown hook (e.g. SSR runners). */
+export function closePageReporters(): void {
+	for (const reporter of [...liveReporters]) reporter.close();
+}
+
 function connectToBridge(endpoint: DevEndpoint): Promise<DevframeClientLike> {
 	// The explicit descriptor skips the __connection.json fetch entirely.
 	return connectDevframe({
+		authToken: endpoint.token,
 		connection: {
+			authToken: endpoint.token,
 			connectionMeta: {
 				backend: 'websocket',
 				websocket: `ws://${endpoint.host}:${endpoint.port}/__ws`
 			},
-			metaBaseUrl: `http://${endpoint.host}:${endpoint.port}/`,
-			authToken: endpoint.token
+			metaBaseUrl: `http://${endpoint.host}:${endpoint.port}/`
 		},
-		authToken: endpoint.token,
 		// A static token either works or it does not; never block the page on a prompt.
 		otpParam: false,
 		simpleAuth: false
 	}) as Promise<DevframeClientLike>;
 }
-
-const liveReporters = new Set<PageReporter>();
 
 /**
  * Page-level reporter: one devframe client per page, whole-table submissions.
@@ -71,13 +95,23 @@ export function createDevframeReporter(
 	const reconnectDelayMs = deps.reconnectDelayMs ?? DEFAULT_RECONNECT_DELAY_MS;
 
 	let client: DevframeClientLike | undefined;
+	let closed = false;
 	let connected = false;
-	let inflight = false;
-	let latest: PageRuntimeRow[] | undefined;
 	// latest has not reached the current client yet.
 	let dirty = false;
-	let closed = false;
+	let inflight = false;
+	let latest: PageRuntimeRow[] | undefined;
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+	const dropClient = (retry: boolean) => {
+		const stale = client;
+		client = undefined;
+		connected = false;
+		// The dead call may still settle; clearing now would only re-flush, which is fine.
+		inflight = false;
+		stale?.close?.();
+		if (retry) scheduleRetry();
+	};
 
 	const flush = () => {
 		if (closed || !connected || inflight || !dirty || !latest || client === undefined) {
@@ -99,24 +133,6 @@ export function createDevframeReporter(
 		} catch {
 			done();
 		}
-	};
-
-	const scheduleRetry = () => {
-		if (closed || retryTimer !== undefined) return;
-		retryTimer = setTimeout(() => {
-			retryTimer = undefined;
-			void open();
-		}, reconnectDelayMs);
-	};
-
-	const dropClient = (retry: boolean) => {
-		const stale = client;
-		client = undefined;
-		connected = false;
-		// The dead call may still settle; clearing now would only re-flush, which is fine.
-		inflight = false;
-		stale?.close?.();
-		if (retry) scheduleRetry();
 	};
 
 	const onStatus = (owner: DevframeClientLike, status: string) => {
@@ -149,14 +165,17 @@ export function createDevframeReporter(
 		onStatus(next, next.status);
 	};
 
+	const scheduleRetry = () => {
+		if (closed || retryTimer !== undefined) return;
+		retryTimer = setTimeout(() => {
+			retryTimer = undefined;
+			void open();
+		}, reconnectDelayMs);
+	};
+
 	void open();
 
 	const reporter: PageReporter = {
-		submit(rows) {
-			latest = rows;
-			dirty = true;
-			flush();
-		},
 		close() {
 			closed = true;
 			if (retryTimer !== undefined) {
@@ -165,77 +184,15 @@ export function createDevframeReporter(
 			}
 			dropClient(false);
 			liveReporters.delete(reporter);
+		},
+		submit(rows) {
+			latest = rows;
+			dirty = true;
+			flush();
 		}
 	};
 	liveReporters.add(reporter);
 	return reporter;
-}
-
-/** Closes every reporter created on this page. Test/teardown hook (e.g. SSR runners). */
-export function closePageReporters(): void {
-	for (const reporter of [...liveReporters]) reporter.close();
-}
-
-function serializeError(error: MakooError): SerializedMakooError;
-function serializeError(error: MakooError | undefined): SerializedMakooError | undefined;
-function serializeError(error: MakooError | undefined): SerializedMakooError | undefined {
-	if (error === undefined) return undefined;
-	const serialized: SerializedMakooError = { code: error.code, message: error.message };
-	if (error.cause !== undefined) {
-		serialized.cause = error.cause instanceof Error ? error.cause.message : String(error.cause);
-	}
-	return serialized;
-}
-
-type SnapshotOf = <T>(handle: StateView<T>) => Readonly<T>;
-
-type WatchedRuntime = {
-	// Core cannot enumerate an instance's injections, so applied ones are tracked by name.
-	injections: Map<string, Injection>;
-	diagnostics: SerializedDiagnostic[];
-};
-
-function snapshotInjection(
-	name: string,
-	injection: Injection,
-	snapshotOf: SnapshotOf
-): InjectionSnapshot {
-	const lastError = serializeError(injection.statusHandle.lastError);
-	switch (injection.kind) {
-		case 'component': {
-			const handle = injection.statusHandle;
-			return {
-				name,
-				kind: 'component',
-				status: snapshotOf(handle),
-				lastError,
-				attachedListeners: handle.attachedListenerNames.map((listenerName) => ({
-					name: listenerName,
-					status: snapshotOf(handle.attachedListener(listenerName))
-				}))
-			};
-		}
-		case 'component-each':
-			return {
-				name,
-				kind: 'component-each',
-				status: snapshotOf(injection.statusHandle),
-				lastError,
-				// Core emits no child-added event: reading children on every submission is
-				// what discovers new ones, and reading subscribes them.
-				children: injection.children.map((child) => ({
-					status: snapshotOf(child.statusHandle),
-					lastError: serializeError(child.statusHandle.lastError)
-				}))
-			};
-		case 'listener':
-			return {
-				name,
-				kind: 'standalone-listener',
-				status: snapshotOf(injection.statusHandle),
-				lastError
-			};
-	}
 }
 
 /**
@@ -249,30 +206,30 @@ export function instrument(
 ): CreateMakooFn {
 	let nextRuntimeId = 1;
 	const runtimes = new Map<number, WatchedRuntime>();
-	// Subscriptions follow the table: every status handle a snapshot reads is subscribed,
-	// and handles that drop out of the table (removed injections, gone children) are released.
-	const subscriptions = new Map<StateView<unknown>, () => void>();
+	// Every status source a snapshot reads is subscribed; sources that leave the table
+	// (removed injections, gone children) are released.
+	const subscriptions = new Map<StatusSource, () => void>();
 
 	const submit = () => {
-		const seen = new Set<StateView<unknown>>();
-		const snapshotOf: SnapshotOf = (handle) => {
-			seen.add(handle);
-			return handle.getSnapshot();
+		const seen = new Set<StatusSource>();
+		const statusOf: StatusOf = (source) => {
+			seen.add(source);
+			return source.status;
 		};
 		const rows = [...runtimes].map(([runtimeId, row]) => ({
-			runtimeId,
+			diagnostics: row.diagnostics,
 			injections: [...row.injections].map(([name, injection]) =>
-				snapshotInjection(name, injection, snapshotOf)
+				snapshotInjection(name, injection, statusOf)
 			),
-			diagnostics: row.diagnostics
+			runtimeId
 		}));
-		for (const handle of seen) {
-			if (!subscriptions.has(handle)) subscriptions.set(handle, handle.subscribe(submit));
+		for (const source of seen) {
+			if (!subscriptions.has(source)) subscriptions.set(source, source.subscribe(submit));
 		}
-		for (const [handle, unsubscribe] of subscriptions) {
-			if (seen.has(handle)) continue;
+		for (const [source, unsubscribe] of subscriptions) {
+			if (seen.has(source)) continue;
 			unsubscribe();
-			subscriptions.delete(handle);
+			subscriptions.delete(source);
 		}
 		reporter.submit(rows);
 	};
@@ -280,7 +237,7 @@ export function instrument(
 	return function instrumentedCreateMakoo(): MakooRuntime {
 		const runtime = base();
 		const runtimeId = nextRuntimeId++;
-		const row: WatchedRuntime = { injections: new Map(), diagnostics: [] };
+		const row: WatchedRuntime = { diagnostics: [], injections: new Map() };
 		runtimes.set(runtimeId, row);
 		submit();
 
@@ -291,9 +248,9 @@ export function instrument(
 				runtimes.delete(runtimeId);
 			} else {
 				row.diagnostics.push({
-					type: 'diagnostic',
+					error: serializeError(notice.error),
 					name: notice.name,
-					error: serializeError(notice.error)
+					type: 'diagnostic'
 				});
 				if (row.diagnostics.length > MAX_DIAGNOSTICS) row.diagnostics.shift();
 			}
@@ -311,11 +268,75 @@ export function instrument(
 							kind === 'listener' ? runtime.listener(name) : runtime.injection(name)
 						);
 					} catch {
-						// An earlier mount in the same batch may have already removed this injection.
+						// Starting this batch may already have removed it (e.g. a component calling remove()).
 					}
 				}
 				submit();
 			}
 		};
 	};
+}
+
+function serializeError(error: MakooError): SerializedMakooError;
+function serializeError(error: MakooError | undefined): SerializedMakooError | undefined;
+function serializeError(error: MakooError | undefined): SerializedMakooError | undefined {
+	if (error === undefined) return undefined;
+	return { ...serializeErrorNode(error), code: error.code };
+}
+
+function serializeErrorNode(value: unknown): SerializedErrorNode {
+	if (value instanceof Error) {
+		const node: SerializedErrorNode = { message: value.message, name: value.name };
+		if (isMakooError(value)) {
+			if (value.category !== undefined) node.category = value.category;
+			node.code = value.code;
+			if (value.details !== undefined) node.details = value.details;
+			if (value.errors !== undefined) node.errors = value.errors.map(serializeErrorNode);
+		} else if (value instanceof AggregateError) {
+			node.errors = value.errors.map(serializeErrorNode);
+		}
+		if (value.cause !== undefined) node.cause = serializeErrorNode(value.cause);
+		return node;
+	}
+	return { message: String(value) };
+}
+
+function snapshotInjection(
+	name: string,
+	injection: Injection,
+	statusOf: StatusOf
+): InjectionSnapshot {
+	switch (injection.kind) {
+		case 'component':
+			return {
+				attachedListeners: Object.entries(injection.attachedListeners).flatMap(
+					([listenerName, listener]) =>
+						listener ? [{ name: listenerName, status: statusOf(listener) }] : []
+				),
+				kind: 'component',
+				lastError: serializeError(injection.lastError),
+				name,
+				status: statusOf(injection)
+			};
+		case 'component-each':
+			return {
+				// Core emits no child-added event: reading children on every submission is
+				// what discovers new ones, and reading subscribes them.
+				children: injection.children.map((child) => ({
+					lastError: serializeError(child.lastError),
+					status: statusOf(child)
+				})),
+				kind: 'component-each',
+				lastError: serializeError(injection.lastError),
+				name,
+				status: statusOf(injection)
+			};
+		case 'listener':
+			return {
+				kind: 'standalone-listener',
+				lastError: serializeError(injection.lastError),
+				name,
+				status: statusOf(injection)
+			};
+	}
 }

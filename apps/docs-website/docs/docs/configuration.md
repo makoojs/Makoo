@@ -1,3 +1,7 @@
+---
+description: Configure Vite plugins, userscript metadata, and runtime options.
+---
+
 # Project Configuration
 
 This page covers the development server and userscript configuration in `vite.config.ts`. Components and listeners are written in the browser entry; see [Mount Components](./injection.md). Below is a Vue project configuration; React projects use the corresponding `react()` plugin:

@@ -1,3 +1,7 @@
+---
+description: 了解 Vite 和框架插件如何更新开发中的 Makoo 页面。
+---
+
 # 热更新
 
 开发时修改代码后，浏览器里的脚本怎样更新？简短的回答是：Makoo 不处理热更新，全部交给 Vite 和框架插件。本页解释这为什么足够，以及唯一需要你自己清理的情况。
@@ -32,7 +36,7 @@ Vite 收到文件变化后，会沿着导入链向上寻找能接受更新的模
 import { createMakoo } from '@makoojs/core';
 
 const core = createMakoo();
-// ...useAdapter、apply
+// ...应用注入声明
 
 if (import.meta.hot) {
   import.meta.hot.accept();
@@ -45,3 +49,8 @@ Makoo 不会替你生成这段代码。建议把 `createMakoo()` 和 `apply()` �
 ## 配置和依赖变化
 
 安装或升级依赖、修改 `vite.config.ts` 后，观察 Vite 是否自动重启；需要手动重启时，在开发终端按 `r`。修改 `@match` 等脚本元信息后，还要确认脚本管理器中的开发脚本已经更新，见[本地开发](./development.md)。
+
+## 下一步
+
+- [本地开发](./development.md)：查看开发服务和终端状态页。
+- [常见问题](./troubleshooting.md)：排查重复挂载和开发脚本未更新。

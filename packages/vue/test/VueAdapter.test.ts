@@ -1,51 +1,37 @@
 import {
-	type ComponentCommand,
 	type ComponentInjection,
-	type ComponentStatusHandle,
+	createMakoo,
+	inject,
 	type ListenerInjection,
-	type ListenerStatus,
-	MakooAggregateError,
-	MakooErrorCode,
-	type StateView
+	type ListenerView,
+	MakooError
 } from '@makoojs/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type App, defineComponent, h } from 'vue';
-import { useMakooComponent, VueErrorCode } from '../src';
-import { createVueAdapter } from '../src/VueAdapter';
+import { useAttachedListener } from '../src';
+import { vueAdapter } from '../src/VueAdapter';
 import { VuePlugin } from '../src/VuePlugin';
-
-function createCommand(): ComponentCommand {
-	return {
-		name: 'panel',
-		start: vi.fn(),
-		stop: vi.fn(async () => {}),
-		remove: vi.fn(async () => {})
-	};
-}
-
-function createStatus(view: StateView<ListenerStatus>): ComponentStatusHandle {
-	return {
-		getSnapshot: () => 'mounted',
-		subscribe: () => () => {},
-		lastError: undefined,
-		attachedListenerNames: ['play'],
-		attachedListener: () => view
-	};
-}
 
 const listener = () => ({}) as ListenerInjection;
 
-function createInjection(view: StateView<ListenerStatus>): ComponentInjection {
+function createInjection(view: ListenerView): ComponentInjection {
 	return {
 		kind: 'component',
-		command: createCommand(),
-		statusHandle: createStatus(view)
+		name: 'panel',
+		status: 'mounted',
+		lastError: undefined,
+		attachedListeners: { play: view },
+		start: vi.fn(),
+		stop: vi.fn(),
+		remove: vi.fn(),
+		subscribe: () => () => {}
 	};
 }
 
-function createView(unsubscribe: () => void): StateView<ListenerStatus> {
+function createView(unsubscribe: () => void): ListenerView {
 	return {
-		getSnapshot: () => 'waiting',
+		status: 'waiting',
+		lastError: undefined,
 		subscribe: vi.fn(() => unsubscribe)
 	};
 }
@@ -58,8 +44,8 @@ const FailingChild = defineComponent({
 
 const SubscribingParent = defineComponent({
 	setup() {
-		const play = useMakooComponent().attachedListener('play');
-		return () => h('div', [play.value, h(FailingChild)]);
+		const play = useAttachedListener('play');
+		return () => h('div', [play.status.value, h(FailingChild)]);
 	}
 });
 
@@ -68,30 +54,6 @@ describe('VueAdapter', () => {
 		document.body.innerHTML = '';
 		vi.restoreAllMocks();
 		VuePlugin.clear();
-	});
-
-	it('is registered under the explicit name "vue"', () => {
-		expect(createVueAdapter().name).toBe('vue');
-	});
-
-	it('rejects useMakooComponent from a plugin outside an effect scope', () => {
-		VuePlugin.usePlugins({
-			install(app) {
-				app.runWithContext(() => {
-					useMakooComponent();
-				});
-			}
-		});
-
-		expect(() =>
-			createVueAdapter().mount({
-				component: defineComponent({ render: () => h('div') }),
-				props: undefined,
-				container: document.createElement('div'),
-				injection: createInjection(createView(() => {})),
-				listener
-			})
-		).toThrow(expect.objectContaining({ code: VueErrorCode.VUE_HOOK_OUTSIDE_SCOPE }));
 	});
 
 	it('rethrows a mount failure when cleanup has nothing to report', () => {
@@ -103,7 +65,7 @@ describe('VueAdapter', () => {
 		});
 
 		expect(() =>
-			createVueAdapter().mount({
+			vueAdapter.mount({
 				component: defineComponent({ render: () => h('div') }),
 				props: undefined,
 				container: document.createElement('div'),
@@ -119,7 +81,7 @@ describe('VueAdapter', () => {
 		const view = createView(unsubscribe);
 
 		expect(() =>
-			createVueAdapter().mount({
+			vueAdapter.mount({
 				component: SubscribingParent,
 				props: undefined,
 				container: document.createElement('div'),
@@ -128,11 +90,9 @@ describe('VueAdapter', () => {
 			})
 		).toThrow(
 			expect.objectContaining({
-				code: MakooErrorCode.MOUNT_CLEANUP_FAILED,
+				code: 'MAKOO_MOUNT_CLEANUP_FAILED',
 				cause: expect.objectContaining({ message: 'child setup failed' }),
-				errors: [
-					expect.objectContaining({ code: VueErrorCode.VUE_PARTIAL_MOUNT_UNCONFIRMED })
-				]
+				errors: [expect.objectContaining({ code: 'MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED' })]
 			})
 		);
 		expect(view.subscribe).toHaveBeenCalledOnce();
@@ -145,7 +105,7 @@ describe('VueAdapter', () => {
 
 		let thrown: unknown;
 		try {
-			createVueAdapter().mount({
+			vueAdapter.mount({
 				component: SubscribingParent,
 				props: undefined,
 				container: document.createElement('div'),
@@ -160,17 +120,17 @@ describe('VueAdapter', () => {
 			thrown = error;
 		}
 
-		expect(thrown).toBeInstanceOf(MakooAggregateError);
-		const aggregate = thrown as MakooAggregateError;
+		expect(thrown).toBeInstanceOf(MakooError);
+		const aggregate = thrown as MakooError;
 		expect(aggregate).toMatchObject({
-			code: MakooErrorCode.MOUNT_CLEANUP_FAILED,
+			code: 'MAKOO_MOUNT_CLEANUP_FAILED',
 			cause: expect.objectContaining({ message: 'child setup failed' })
 		});
 		expect(aggregate.errors).toHaveLength(2);
 		expect(aggregate.errors).toEqual(
 			expect.arrayContaining([
 				releaseCause,
-				expect.objectContaining({ code: VueErrorCode.VUE_PARTIAL_MOUNT_UNCONFIRMED })
+				expect.objectContaining({ code: 'MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED' })
 			])
 		);
 	});
@@ -183,6 +143,37 @@ describe('VueAdapter', () => {
 			}
 		} as unknown as App;
 
-		expect(() => createVueAdapter().unmount(app)).toThrow(cause);
+		expect(() => vueAdapter.unmount(app)).toThrow(cause);
+	});
+
+	it('reports a throwing Vue unmount as cleanup failure through core', () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		document.body.innerHTML = '<section id="host"></section>';
+		const cause = new Error('unmounted hook failed');
+		const Panel = defineComponent({
+			setup() {
+				return () => h('p', 'panel');
+			},
+			unmounted() {
+				throw cause;
+			}
+		});
+		const core = createMakoo();
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
+		]);
+		const panel = core.injection('panel');
+		if (panel.kind !== 'component') throw new Error('Expected a component injection');
+
+		panel.stop();
+		expect(panel.status).toBe('failed');
+		expect(panel.lastError).toMatchObject({
+			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
+			errors: [expect.objectContaining({ code: 'MAKOO_UNMOUNT_FAILED', cause })]
+		});
+		panel.start();
+		expect(panel.status).toBe('waiting');
+		panel.remove();
 	});
 });

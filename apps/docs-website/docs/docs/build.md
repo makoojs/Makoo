@@ -1,3 +1,7 @@
+---
+description: Build a userscript, then preview and inspect the output on a target page.
+---
+
 # Build and Preview
 
 This page starts from a Makoo project that already runs, produces an installable userscript, and checks the build result on a real target page.

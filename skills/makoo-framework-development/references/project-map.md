@@ -4,12 +4,12 @@ Use this file when a change spans packages, adds files, or needs a check on wher
 
 ## Package Responsibilities
 
-- `packages/core`: framework-agnostic runtime. `CONTEXT.md` defines its vocabulary.
-  - `core/`: `createMakoo`, the declaration batch, Injection registration, and disposal.
-  - `component/` and `listener/`: declarations, Commands, Status, and executions for Components and Host Listeners (`listener/attach.ts` holds Attached Listeners).
-  - `dom/`: the shared DOM observer, `waitForElement`, and `watchElement`.
-  - `adapter/`: the Component Adapter contract and registry.
-  - `state/`: StateView. `error/`: `MakooError`, `MakooAggregateError`, and `MakooErrorCode`.
+- `packages/core`: framework-agnostic runtime. `docs/architecture.md` defines its vocabulary.
+  - `instance/`: `createMakoo`, batch `apply`, registry lookup, disposal, instance observation, and residue locks (`residue.ts`).
+  - `runtime/`: Scope tree (`scope.ts`), state tree and status derivation (`stateNode.ts`), injection object, operations and flush (`injection.ts`), `match` / Appearance (`match.ts`), the shared DOM observer (`observer.ts`), and selector validation.
+  - `injections/`: the three injection kinds (`inject/`, `injectEach/`, `listen/`, each with `declaration.ts`), the kind table (`kinds.ts`), and component mounting (`mount.ts`).
+  - `adapter/`: the `MountAdapter` contract and `MountedInjection`.
+  - `error/`: `MakooError`, `isMakooError`, `defineMakooErrors`, and `coreErrors`.
 - `packages/cli`: config types and resolution (`config/`), project commands (`commands/`), the Vite plugins (`vite/`), the dev bridge (`bridge/`: devframe server, `RuntimeStore`, protocol, and the page-side instrument `runtime.ts`), the dev terminal (`tui/`), and `monkey/` aliases over userscript manager APIs.
   - Keep `entry`, application metadata, and monkey options separate in resolved config.
   - Resolve the configured application module relative to the project root before passing it to `vite-plugin-monkey`.
@@ -26,7 +26,7 @@ Use this file when a change spans packages, adds files, or needs a check on wher
 
 ## Package-Level Test Focus
 
-- Core tests use real DOM fixtures and drive lifecycle transitions and reentry through Commands and Status.
+- Core tests use real DOM fixtures and drive lifecycle transitions and reentry through injection controls and status.
 - Adapter tests cover mount and unmount success and wrapped failure behavior.
 - CLI tests cover config transformation, command behavior, and Vite plugin options.
 - Template tests check that the generated project matches the current public API.

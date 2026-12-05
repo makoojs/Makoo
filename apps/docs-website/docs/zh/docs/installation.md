@@ -1,6 +1,10 @@
+---
+description: 将 Makoo 接入现有 Vite 项目并在网页中运行组件注入。
+---
+
 # 接入已有项目
 
-本页适用于已经有 Vite 项目、想加入 Makoo 的情况。新项目请直接用[快速开始](./getting-started.md)中的脚手架。
+本页适用于已经有 Vite 项目、想加入 Makoo 的情况。新项目请直接用[创建第一个 Makoo 脚本](./getting-started.md)中的脚手架。
 
 前提：项目使用 ESM（`package.json` 中有 `"type": "module"`），Node.js 为 20.19 及以上的 20.x，或 22.12 及以上（21.x 不支持）。
 
@@ -64,24 +68,22 @@ export default defineConfig({
 ::: code-group
 ```ts [Vue]
 import { createMakoo, inject } from '@makoojs/core';
-import { createVueAdapter } from '@makoojs/vue';
+import { vueAdapter } from '@makoojs/vue';
 import App from './App.vue';
 
 const core = createMakoo();
-core.useAdapter(createVueAdapter());
 core.apply([
-  inject({ name: 'app', injectAt: 'body', adapter: 'vue', component: App })
+  inject({ name: 'app', injectAt: 'body', adapter: vueAdapter, component: App })
 ]);
 ```
 ```ts [React]
 import { createMakoo, inject } from '@makoojs/core';
-import { createReactAdapter } from '@makoojs/react';
+import { reactAdapter } from '@makoojs/react';
 import App from './App';
 
 const core = createMakoo();
-core.useAdapter(createReactAdapter());
 core.apply([
-  inject({ name: 'app', injectAt: 'body', adapter: 'react', component: App })
+  inject({ name: 'app', injectAt: 'body', adapter: reactAdapter, component: App })
 ]);
 ```
 :::
@@ -99,3 +101,9 @@ pnpm dev
 ```
 
 从终端打印的地址安装开发脚本，再打开 `@match` 匹配的网页，组件应出现在页面上。没有出现时，按[常见问题](./troubleshooting.md)逐步检查。
+
+## 下一步
+
+- [挂载组件](./injection.md)：选择挂载目标并配置组件声明。
+- [本地开发](./development.md)：在终端查看注入状态。
+- [项目配置](./configuration.md)：调整 userscript 元信息和构建选项。

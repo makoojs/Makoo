@@ -1,4 +1,5 @@
 import { emitKeypressEvents, type Key } from 'node:readline';
+import { isMakooError } from '@makoojs/core';
 import { createLogUpdate } from 'log-update';
 import type { LogErrorOptions, Logger, LogOptions, ViteDevServer } from 'vite';
 import type { RuntimeSnapshot } from '../bridge/store';
@@ -136,10 +137,10 @@ export class DevTerminal {
 		if (this.closed || !this.interactive) return;
 		const previous = this.currentView;
 		this.currentView = view;
+		// Leaving logs: return to the alternate screen the other views draw on.
 		if (previous === 'logs' && view !== 'logs') process.stdout.write(ENTER_ALT_SCREEN);
-		// last screen is not 'logs' and now view is  'logs', switch to common screen and write logs
+		// Entering logs: erase the TUI frame, switch to the normal screen and print the buffered logs.
 		if (previous !== 'logs' && view === 'logs') {
-			// clear the screen
 			this.screenOutput.clear();
 			process.stdout.write(LEAVE_ALT_SCREEN);
 			this.flushLogs();
@@ -148,7 +149,7 @@ export class DevTerminal {
 				colorize('Press l or Esc to return home. Press Ctrl+C to stop.', ansi.dim)
 			);
 		}
-		// print something
+		// Redraw for the new view.
 		this.refresh();
 	}
 
@@ -312,7 +313,12 @@ export class DevTerminal {
 					break;
 			}
 		} catch (error) {
-			this.logger.error(`[makoo] ${error instanceof Error ? error.message : String(error)}`);
+			const detail = isMakooError(error)
+				? `${error.code}: ${error.message}`
+				: error instanceof Error
+					? error.message
+					: String(error);
+			this.logger.error(`[makoo] ${detail}`);
 		} finally {
 			this.actionRunning = false;
 		}

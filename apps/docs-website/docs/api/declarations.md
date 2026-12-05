@@ -8,18 +8,19 @@ Declares a component: mounts a framework component into an element of the host p
 
 ```ts
 function inject<TComponent = unknown, TProps = unknown>(
-  input: MakooComponentInput<TComponent, TProps>
-): MakooComponentDeclaration<TComponent, TProps>;
+  input: ComponentInput<TComponent, TProps>
+): ComponentDeclaration<TComponent, TProps>;
 ```
 
 ```ts
 import { inject, listen } from '@makoojs/core';
+import { vueAdapter } from '@makoojs/vue';
 import Toolbar from './Toolbar.vue';
 
 const toolbar = inject({
   name: 'toolbar',
   injectAt: '#header',
-  adapter: 'vue',
+  adapter: vueAdapter,
   component: Toolbar,
   props: { compact: true },
   timeout: 30000,
@@ -30,21 +31,24 @@ const toolbar = inject({
 });
 ```
 
-### `MakooComponentInput`
+### `ComponentInput` {#componentinput}
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `name` | `string` | Required | Injection name, unique among the top-level injections of the same Core instance |
 | `injectAt` | `string` | Required | CSS selector of the mount target |
-| `adapter` | `string` | Required | Name of a registered adapter, such as `'vue'` or `'react'` |
+| `adapter` | `MountAdapter<TComponent, TProps>` | Required | The adapter object that mounts the component, such as `vueAdapter` or `reactAdapter` |
 | `component` | `TComponent` | Required | The framework component to mount |
 | `props` | `TProps` | `undefined` | Props passed as-is to the root component |
 | `timeout` | `number` | `15000` | Wait budget for each search for the mount target, in milliseconds |
-| `reinject` | `boolean` | `false` | Whether to search and mount again after the mount target or component container becomes invalid; also determines whether attached listeners can recover locally |
-| `listeners` | Array of `listen()` declarations | `[]` | Attached listeners, started and stopped together with the component |
+| `reinject` | `boolean` | `false` | Whether to search and mount again after the mount target or component container becomes invalid; also determines whether attached listeners can recover |
+| `listeners` | Array of `listen()` declarations | `[]` | Attached listeners, started and stopped with each mount of the component |
+
+The `adapter` field takes the adapter object itself, not a name. `TComponent` and `TProps` are inferred from the adapter, so `component` and `props` are type-checked against the adapter's own typing; how strict that check is depends on how narrowly the adapter types its component and props.
 
 ### Field Constraints
 
+- `injectAt` must be a valid CSS selector; `apply()` throws `MAKOO_DECLARATION_INVALID` when it is not.
 - Attached listener names are unique within the owning component and may match top-level injection names.
 - Attached listeners can't set `reinject`; they use the component's `reinject`.
 
@@ -52,7 +56,9 @@ When an attached listener sets `reinject`, `apply()` throws `MAKOO_DECLARATION_I
 
 ### Mount Position
 
-Core uses the first element matching `injectAt` as the mount target, appends a `div` at its end as the component container, and mounts the component in that container. When the component stops, Core unmounts the component and removes the container, without touching the mount target's original content.
+Core uses the first matching element that isn't skipped (for example by a residue lock) as the mount target, appends a `div` at its end as the component container, and mounts the component in that container. When the component stops, Core unmounts the component and removes the container, without touching the mount target's original content.
+
+The target or container "becoming invalid" — what `reinject` reacts to — means the target disconnected, or the container was removed or moved out of the target. An element that stays connected but stops matching the selector does not count as invalid: matching is evaluated when searching, not re-checked continuously.
 
 Makoo doesn't copy or freeze `props`. Vue shallow-copies root props, so for the component to see outside changes, pass a `reactive()` or `ref()` as a property of `props`, for example `props: { state }`.
 
@@ -62,51 +68,52 @@ Declares an Each Injection: mounts the same framework component on every element
 
 ```ts
 function injectEach<TComponent = unknown, TProps = unknown>(
-  input: MakooComponentEachInput<TComponent, TProps>
-): MakooComponentEachDeclaration<TComponent, TProps>;
+  input: ComponentEachInput<TComponent, TProps>
+): ComponentEachDeclaration<TComponent, TProps>;
 ```
 
 ```ts
 import { injectEach } from '@makoojs/core';
+import { vueAdapter } from '@makoojs/vue';
 import Badge from './Badge.vue';
 
 const badges = injectEach({
   name: 'badges',
   injectAt: '.comment .author',
-  adapter: 'vue',
+  adapter: vueAdapter,
   component: Badge,
   props: { compact: true }
 });
 ```
 
-### `MakooComponentEachInput`
+### `ComponentEachInput` {#componenteachinput}
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `name` | `string` | Required | Injection name, unique among the top-level injections of the same Core instance |
 | `injectAt` | `string` | Required | CSS selector; every matching element gets its own Child Injection |
-| `adapter` | `string` | Required | Name of a registered adapter, such as `'vue'` or `'react'` |
+| `adapter` | `MountAdapter<TComponent, TProps>` | Required | The adapter object that mounts the component, such as `vueAdapter` or `reactAdapter` |
 | `component` | `TComponent` | Required | The framework component to mount on each element |
 | `props` | `TProps` | `undefined` | Props passed as-is to every mounted component; all of them receive the same object |
 
-`injectEach()` has no `timeout`, `reinject`, or `listeners`.
+`injectEach()` has no `timeout`, `reinject`, or `listeners`. Like `inject()`, the adapter object drives the type checking of `component` and `props`.
 
 ### Matching and Mounting
 
 - On start, every current match is mounted in document order. While running, elements that start matching later are mounted too, until the Each Injection is stopped or removed.
 - There is no wait timeout: when nothing matches, the status stays `collecting` instead of failing.
-- Each element gets its own component container at its end, exactly like `inject()`. An element is mounted at most once per run.
-- A Child Injection that is stopped, removed, or fails is not remounted on the same element until the Each Injection is stopped and started again. When its element leaves the page, the Child ends with `failed`; if that element or a new matching element is inserted later, a new Child is mounted.
-- A Child Injection's failure doesn't affect the Each Injection or other Children.
+- Each element gets its own component container at its end, exactly like `inject()`. An element is mounted at most once at a time.
+- What happens after a Child ends depends on how it ended: after a clean leave the element can match again immediately; after an execution failure the element is not retried while it stays on the page, but becomes eligible again when it leaves the page or when the group restarts; after a cleanup failure the element carries a residue lock and stays skipped until the page reloads; after `stop()` the element is skipped until the group restarts. See [Injection Lifecycle](../docs/lifecycle.md#each-injections-and-child-injections).
+- While the group keeps running, a Child Injection's failure doesn't affect the Each Injection or other Children. The exception: when the group itself is stopped or removed, Child cleanup errors aggregate into it.
 
-To control the Children, see [`injection()`](./instance.md#injection) and [Each Injection Status](./status.md#componenteachstatus).
+To control the Children, see [`injection()`](./instance.md#injection) and [Each Children](./status.md#each-children).
 
 ## `listen()`
 
 Declares a host listener: binds a native event on an element of the host page.
 
 ```ts
-function listen(input: MakooListenerInput): MakooListenerDeclaration;
+function listen(input: ListenerInput): ListenerDeclaration;
 ```
 
 ```ts
@@ -125,7 +132,7 @@ const escape = listen({
 
 Putting the return value directly into `apply()` makes it a standalone listener; putting it into `inject()`'s `listeners` makes it an attached listener.
 
-### `MakooListenerInput`
+### `ListenerInput` {#listenerinput}
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -137,35 +144,37 @@ Putting the return value directly into `apply()` makes it a standalone listener;
 | `timeout` | `number` | `15000` | Wait budget for each search for the listener target, in milliseconds |
 | `reinject` | `boolean` | `false` | Whether to search and bind again after the listener target becomes invalid; only standalone listeners can set it |
 
+`listenAt` must be a valid CSS selector, checked at `apply()` time like `injectAt`.
+
 ### Event Handler
 
-- The listener is bound to the first element matching `listenAt`. `this` is that element, and `event` is the native event object.
-- When the callback throws synchronously or returns a rejected Promise, Core prints a `MAKOO_LISTENER_CALLBACK_FAILED` error and the listener stays bound. Standalone listeners also write this error to `lastError`.
+- The listener is bound to the first matching element that isn't skipped (for example by a residue lock). `this` is that element, and `event` is the native event object.
+- When the callback throws synchronously or returns a rejected Promise, Core prints a `MAKOO_LISTENER_CALLBACK_FAILED` error and emits a `diagnostic` notice; the listener stays bound, and neither `status` nor `lastError` changes.
 - The listener target can only be read through `this` when the callback is a regular `function`; with arrow functions, use `event.currentTarget`.
 
 ## Declaration Types
 
 ```ts
-type MakooComponentDeclaration<TComponent = unknown, TProps = unknown> = Readonly<
-  MakooComponentInput<TComponent, TProps> & { kind: 'component' }
+type ComponentDeclaration<TComponent = unknown, TProps = unknown> = Readonly<
+  ComponentInput<TComponent, TProps> & { kind: 'component' }
 >;
 
-type MakooComponentEachDeclaration<TComponent = unknown, TProps = unknown> = Readonly<
-  MakooComponentEachInput<TComponent, TProps> & { kind: 'component-each' }
+type ComponentEachDeclaration<TComponent = unknown, TProps = unknown> = Readonly<
+  ComponentEachInput<TComponent, TProps> & { kind: 'component-each' }
 >;
 
-type MakooListenerDeclaration = Readonly<MakooListenerInput & { kind: 'listener' }>;
+type ListenerDeclaration = Readonly<ListenerInput & { kind: 'listener' }>;
 ```
 
-### `MakooInjectionDeclaration`
+### `InjectionDeclaration` {#injectiondeclaration}
 
 The element type of the array accepted by `apply()`:
 
 ```ts
-type MakooInjectionDeclaration =
-  | MakooListenerDeclaration
-  | MakooComponentDeclaration
-  | MakooComponentEachDeclaration;
+type InjectionDeclaration =
+  | ListenerDeclaration
+  | ComponentDeclaration
+  | ComponentEachDeclaration;
 ```
 
-Declarations are fixed at `apply()` time; modifying the original object afterwards doesn't affect registered injections. To change selectors, timeouts, or other settings, `remove()` first and then `apply()` the new declaration.
+Don't mutate a declaration after applying it: registrations hold the same object, and later rounds read it again, so mutation can affect future restarts. To change selectors, timeouts, or other settings, `remove()` first and then `apply()` the new declaration.

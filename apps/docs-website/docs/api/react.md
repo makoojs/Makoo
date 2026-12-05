@@ -2,141 +2,126 @@
 
 The APIs on this page are imported from `@makoojs/react`.
 
-## `createReactAdapter()`
+## `reactAdapter`
 
-Creates a component adapter named `'react'`.
+The shared React component adapter, passed to the `adapter` field of component declarations.
 
 ```ts
-function createReactAdapter(): ReactMountAdapter;
+const reactAdapter: ReactMountAdapter;
 ```
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
-import { createReactAdapter } from '@makoojs/react';
+import { reactAdapter } from '@makoojs/react';
 import Panel from './Panel';
 
 const core = createMakoo();
-core.useAdapter(createReactAdapter());
 core.apply([
-  inject({ name: 'panel', injectAt: 'body', adapter: 'react', component: Panel })
+  inject({ name: 'panel', injectAt: 'body', adapter: reactAdapter, component: Panel })
 ]);
 ```
 
-On each mount, the adapter calls `createRoot()` on the component container and renders the component with `root.render()`; a return from `render()` counts as a successful mount, without waiting for the first commit or effects. On unmount, it calls `root.unmount()`.
+The adapter is a plain object; the same object serves all Core instances and injections. On each mount, it calls `createRoot()` on the component container and renders the component with `root.render()`; a return from `render()` counts as a successful mount, without waiting for the first commit or effects. On unmount, it calls `root.unmount()`.
 
-So by the component's first render, the status is usually already `mounted`. Errors thrown during rendering (including hooks not finding a name) are handled by React itself and don't fail this mount; the injection stays `mounted`. If you need a fallback, use an Error Boundary inside the component.
+So by the component's first render, the status is usually already `mounted`. Errors thrown during rendering (including hooks not finding a name) are handled by React itself and don't fail this mount; the injection stays `mounted`. Be aware of what that means: an uncaught render error makes React discard the whole root, while the adapter has no way to notice, so the injection keeps reporting `mounted` although the UI is gone. If you need a fallback, use an Error Boundary — it only catches errors from its descendants, so the boundary must sit above the code that may throw, for example as the root of the component passed to the declaration.
 
 The `props` in the declaration are passed as the component's props.
 
 ## Hooks
 
-The following hooks can only be called in a React component tree mounted by Makoo, child components included; otherwise they throw `MAKOO_REACT_HOOK_OUTSIDE_COMPONENT`. All subscriptions are released automatically when the component unmounts.
+The following hooks can only be called in a React component tree mounted by Makoo, child components included; called in a component outside such a tree, they throw `MAKOO_REACT_HOOK_OUTSIDE_COMPONENT`. All subscriptions are released automatically when the component unmounts.
 
-In a component mounted by [`injectEach()`](./declarations.md#injecteach), the hooks refer to that Child Injection only: `useComponentCommand()` returns a `ChildCommand` (`{ name, stop }`, no `start`/`remove`), and `stop()` unmounts this one component while the other matches stay mounted. A Child has no attached listeners, so `useAttachedListenerStatus()` always throws `MAKOO_LISTENER_NOT_FOUND`.
+### `useInjection()` {#useinjection}
 
-| Hook | Returns | Subscribes |
-| --- | --- | --- |
-| [`useComponentCommand()`](#usecomponentcommand) | The owning component's command handle | No |
-| [`useComponentStatus()`](#usecomponentstatus) | The component status | Yes |
-| [`useAttachedListenerStatus()`](#useattachedlistenerstatus) | The status of an attached listener | Yes |
-| [`useListener()`](#uselistener) | The command and status of a standalone listener | Yes |
-| [`useComponentStatusHandle()`](#usecomponentstatushandle) | The owning component's raw status handle | No |
+Returns the control methods of the injection this component belongs to.
+
+```ts
+function useInjection(): MountedInjection;
+
+type MountedInjection =
+  | Pick<ComponentInjection, 'kind' | 'name' | 'remove' | 'stop'>
+  | Pick<ChildInjection, 'kind' | 'name' | 'stop'>;
+```
 
 ```tsx
-import { useAttachedListenerStatus, useComponentCommand } from '@makoojs/react';
+import { useInjection } from '@makoojs/react';
 
 export default function Panel() {
-  const { remove } = useComponentCommand();
-  const search = useAttachedListenerStatus('search-submit');
-
-  return (
-    <aside>
-      <p>Search box: {search}</p>
-      <button onClick={() => remove()}>Close</button>
-    </aside>
-  );
+  const injection = useInjection();
+  return <button type="button" onClick={injection.stop}>Close</button>;
 }
 ```
 
-### `useComponentCommand()`
+- For a top-level component, the result is `{ kind, name, stop, remove }`. For an Each Child, it is `{ kind, name, stop }` only; narrow by `kind`.
+- The result intentionally carries no `status` or `subscribe()`: the component only renders while its injection is mounted, so there is no own-status transition worth subscribing to. To read the owning injection's status, do it outside the component: for a top-level component through `core.injection(name)`; for an Each Child — which isn't registered under a top-level name — find its object in the parent group's `children` by name, or hold a reference obtained earlier.
+- The reference doesn't change across normal re-renders of one mount and creates no subscription, so it can go into effect dependencies.
+
+### `useAttachedListener()` {#useattachedlistener}
+
+Returns an attached listener's name and reactive status.
 
 ```ts
-function useComponentCommand(): ComponentCommand;
-```
+function useAttachedListener(name: string): ReactAttachedListener;
 
-Returns the owning component's [command handle](./status.md#command-handle). The reference is stable within one mount and creates no status subscription, so it can go into effect dependencies.
-
-### `useComponentStatus()`
-
-```ts
-function useComponentStatus(): ComponentStatus;
-function useComponentStatus<T>(select: (status: ComponentStatus) => T): T;
-```
-
-Subscribes to the owning component's status. With a selector, returns the selected result, compared with `Object.is`; no re-render is triggered when it doesn't change. If the selector returns a new object every time, every status change re-renders; return primitive values such as booleans or strings.
-
-```ts
-const failed = useComponentStatus((status) => status === 'failed');
-```
-
-### `useAttachedListenerStatus()`
-
-```ts
-function useAttachedListenerStatus(name: string): ListenerStatus;
-function useAttachedListenerStatus<T>(name: string, select: (status: ListenerStatus) => T): T;
-```
-
-Subscribes only to the attached listener named `name` in the owning component. The subscription switches when `name` changes. Throws `MAKOO_LISTENER_NOT_FOUND` if the name doesn't exist.
-
-### `useListener()`
-
-```ts
-function useListener(name: string): ListenerCommand & {
+type ReactAttachedListener = {
+  readonly name: string;
   readonly status: ListenerStatus;
-  readonly lastError: MakooError | undefined;
 };
 ```
 
-Finds a standalone listener in the same Core instance, returns flat command methods wrapping `core.listener(name)`, and subscribes to its status. Unmounting the component only releases the subscription and doesn't stop this listener.
+```tsx
+import { useAttachedListener } from '@makoojs/react';
 
-When no standalone listener is found (the name doesn't exist, belongs to a component, or is only an attached listener), it throws `MAKOO_INJECTION_NOT_FOUND`.
+export default function Panel() {
+  const { status: searchStatus } = useAttachedListener('search-submit');
+  return <p>Search box: {searchStatus}</p>;
+}
+```
 
-The lookup is repeated on every render. After that standalone listener is removed and `apply()`d again, the new listener's command and status are picked up on the next render. When the callback fails, the status stays `bound` and only `lastError` is written, which doesn't trigger a re-render.
+- Throws `MAKOO_REACT_LISTENER_NOT_FOUND` when the component declared no listener with that name, or when called inside an Each Child (Children have no attached listeners).
+- The component re-renders when the status changes. `lastError` is not part of this view; read it outside the component or through the injection object.
+
+### `useListener()` {#uselistener}
+
+Looks up a standalone listener in the same Core instance and returns it with reactive status and error values.
+
+```ts
+function useListener(name: string): ReactListener;
+
+type ReactListener = Pick<
+  ListenerInjection,
+  'kind' | 'name' | 'status' | 'lastError' | 'start' | 'stop' | 'remove'
+>;
+```
 
 ```tsx
-function ShortcutToggle() {
+import { useListener } from '@makoojs/react';
+
+export default function ShortcutToggle() {
   const shortcut = useListener('shortcut');
 
   return (
-    <button onClick={() => (shortcut.status === 'idle' ? shortcut.start() : shortcut.stop())}>
+    <button type="button" onClick={() => (shortcut.status === 'idle' ? shortcut.start() : shortcut.stop())}>
       Shortcut: {shortcut.status}
     </button>
   );
 }
 ```
 
-### `useComponentStatusHandle()`
+- Throws `MAKOO_INJECTION_NOT_FOUND` when no standalone listener has that name (it doesn't exist, belongs to a component or an Each Injection, or is only an attached listener).
+- The lookup runs again on every render. If the listener was removed and a same-named replacement exists, the next render picks up the replacement; if none exists, that render throws `MAKOO_INJECTION_NOT_FOUND` — removing a listener can therefore fail the next render of a component using it.
+- The component re-renders when the status or `lastError` changes.
+- The command methods act on the listener itself; stopping it from inside a component doesn't affect the component.
+- Unmounting the component only releases the subscription; the listener keeps running.
 
-```ts
-function useComponentStatusHandle(): ComponentStatusHandle;
-```
+## Error Codes
 
-Returns the owning component's raw [status handle](./status.md#status-handle), the same as `core.injection(name).statusHandle`. Getting it creates no subscription; it is commonly used to read `lastError`:
+`reactErrors` is the React adapter's error table; `ReactErrorCode` is the union of its codes and `ReactError<C>` narrows an error by code. See [Errors](./errors.md#error-tables-and-typed-errors).
 
-```tsx
-const failed = useComponentStatus((status) => status === 'failed');
-const { lastError } = useComponentStatusHandle();
-
-return failed ? <p>{lastError?.message}</p> : null;
-```
-
-`lastError` is not part of the status snapshot, and reading it doesn't trigger updates. The example above re-renders on failure by subscribing to `failed`, and then reads `lastError`.
-
-## `ReactErrorCode`
-
-| Constant | Value |
+| Code | Thrown when |
 | --- | --- |
-| `REACT_HOOK_OUTSIDE_COMPONENT` | `'MAKOO_REACT_HOOK_OUTSIDE_COMPONENT'` |
+| `MAKOO_REACT_HOOK_OUTSIDE_COMPONENT` | A Makoo hook was called outside a React tree mounted by Makoo |
+| `MAKOO_REACT_LISTENER_NOT_FOUND` | `useAttachedListener()` can't find the named attached listener |
 
 ## Types
 
@@ -146,3 +131,5 @@ type ReactMountProps = Record<string, unknown>;
 type ReactMountRoot = Root;
 type ReactMountAdapter = MountAdapter<ReactMountComponent, ReactMountProps, ReactMountRoot>;
 ```
+
+`ReactAttachedListener` and `ReactListener` are the return types of the hooks; for their shapes, see above.

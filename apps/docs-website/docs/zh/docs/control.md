@@ -1,185 +1,136 @@
-# 控制注入与读取状态
+---
+description: 从组件内外启动、停止或移除注入，并处理 Each 子注入和实例销毁。
+---
 
-本页说明如何启动、停止、移除一个注入，以及如何在组件内外读取它的状态。每个顶层注入都有命令入口（`start` / `stop` / `remove`）和状态入口（状态与 `lastError`），概念见[核心概念](./concepts.md#命令入口与状态入口)。
+# 控制注入
 
-## 在组件外控制
+控制注入就是控制组件挂载到网页 DOM 的运行过程。本页介绍如何在 Core 实例外、组件内和 Each 注入中调用控制方法。
 
-用注入名称从 Core 实例取得入口：
+## 从组件外启动或停止注入
+
+组件和 Each 注入通过 `core.injection(name)` 取得，独立监听通过 `core.listener(name)` 取得。对象直接提供控制方法：
 
 ```ts
 const panel = core.injection('panel');
 
-await panel.command.stop();       // 卸载组件，保留登记
-panel.command.start();            // 重新查找挂载目标并挂载
-console.log(panel.statusHandle.getSnapshot());
+panel.stop();
+console.log(panel.status, panel.lastError);
+
+panel.start();
 ```
 
-入口可以在任何能访问 `core` 的模块中取得，不需要从 `apply()` 处传递。名称不存在时抛出 `MAKOO_INJECTION_NOT_FOUND`。
+`start()`、`stop()` 和 `remove()` 都返回 `void`。调用后可直接读取 `status` 和 `lastError`。不存在的名称会抛出 `MAKOO_INJECTION_NOT_FOUND`。
 
-### 例：用脚本管理器菜单开关面板
+### 示例：从脚本管理器菜单开关面板
+
+在脚本管理器菜单中注册命令，可以从组件外开关面板：
 
 ```ts
 import { gmMenu } from '@makoojs/cli/monkey';
 
 gmMenu.register('显示 / 隐藏面板', () => {
   const panel = core.injection('panel');
-  const status = panel.statusHandle.getSnapshot();
-  if (status === 'idle') panel.command.start();
-  else void panel.command.stop();
+  if (panel.status === 'idle') panel.start();
+  else panel.stop();
 });
 ```
 
-## 在组件内控制自己
+## 在组件内关闭自己
 
-组件可以取得所属注入的命令入口，例如做一个关闭按钮：
+组件内用 `useInjection()` 取得当前注入的控制方法。下面两个版本都在按钮点击时停止所属注入：
 
 ::: code-group
 ```vue [Vue]
 <script setup lang="ts">
-import { useMakooComponent } from '@makoojs/vue';
+import { useInjection } from '@makoojs/vue';
 
-const makoo = useMakooComponent();
+const injection = useInjection();
 </script>
 
 <template>
-  <button @click="makoo.stop()">关闭</button>
+  <button type="button" @click="injection.stop()">关闭</button>
 </template>
 ```
 ```tsx [React]
-import { useComponentCommand } from '@makoojs/react';
+import { useInjection } from '@makoojs/react';
 
 export default function Panel() {
-  const { stop } = useComponentCommand();
-  return <button onClick={() => stop()}>关闭</button>;
+  const injection = useInjection();
+  return <button type="button" onClick={injection.stop}>关闭</button>;
 }
 ```
 :::
 
-组件停止自己后就被卸载了，无法再自己启动。需要重新打开时，由组件外的代码（例如上面的菜单）调用 `start()`。
+组件停止后会卸载，不能再从自身调用 `start()`。需要重新打开时，由组件外的代码取得注入对象并调用 `start()`。
 
-`stop()` 和 `remove()` 的区别：
+## 选择停止还是移除
 
-| 操作 | 之后 |
+| 方法 | 结果 |
 | --- | --- |
-| `stop()` | 保留登记，可以再次 `start()` |
-| `remove()` | 注销，名称释放；原入口永久失效 |
+| `stop()` | 结束当前运行，保留登记；之后可以再次 `start()` |
+| `remove()` | 结束运行并注销注入；名称可用于之后的新注入 |
 
-## 在组件内显示状态
+`remove()` 立即标记该注入已移除，并在当前调用结束时从实例登记中注销。它不返回等待清理完成的 Promise。清理错误会写入 `lastError` 并报告到控制台。
 
-::: code-group
-```vue [Vue]
-<script setup lang="ts">
-import { useMakooComponent } from '@makoojs/vue';
+## 控制 Each 子注入
 
-const makoo = useMakooComponent();
-const status = makoo.status;
-const button = makoo.attachedListener('site-button');
-</script>
-
-<template>
-  <p>组件：{{ status }}，网站按钮：{{ button }}</p>
-</template>
-```
-```tsx [React]
-import { useAttachedListenerStatus, useComponentStatus } from '@makoojs/react';
-
-export default function Panel() {
-  const status = useComponentStatus();
-  const button = useAttachedListenerStatus('site-button');
-  return <p>组件：{status}，网站按钮：{button}</p>;
-}
-```
-:::
-
-Vue 返回只读 ref，赋给 `<script setup>` 顶层变量后在模板中自动解包；React hooks 返回状态字符串。订阅在组件卸载时自动释放。
-
-React 组件只需要部分信息时，传入选择器可以减少渲染：
-
-```ts
-const ready = useAttachedListenerStatus('site-button', (status) => status === 'bound');
-```
-
-## 在组件外订阅状态
-
-```ts
-const status = core.injection('panel').statusHandle;
-const unsubscribe = status.subscribe(() => {
-  if (status.getSnapshot() === 'failed') console.warn('panel 失败：', status.lastError);
-});
-```
-
-`subscribe()` 的回调不接收参数，请在回调中调用 `getSnapshot()`。不再需要时调用返回的 `unsubscribe()`。
-
-组件的状态入口还能读取附属监听的状态。`core.injection()` 也会返回 Each 注入，所以先按 `kind` 收窄：
-
-```ts
-const panel = core.injection('panel');
-if (panel.kind === 'component') {
-  for (const name of panel.statusHandle.attachedListenerNames) {
-    console.log(name, panel.statusHandle.attachedListener(name).getSnapshot());
-  }
-}
-```
-
-## 控制每个子注入
-
-用 [`injectEach()`](./injection.md#在每个匹配元素上挂载) 声明的 Each 注入，通过自己的入口整体控制，并在 `children` 中列出它的子注入：
+Each 注入通过 `children` 提供当前子注入的文档顺序列表。重新读取该属性可取得最新列表：
 
 ```ts
 const badges = core.injection('badges');
+
 if (badges.kind === 'component-each') {
-  console.log(badges.statusHandle.getSnapshot()); // 'collecting'
   for (const child of badges.children) {
-    console.log(child.command.name, child.statusHandle.getSnapshot()); // 'badges#1' 'mounted'
+    console.log(child.name, child.status);
   }
-  await badges.children[0]?.command.stop(); // 只卸载第一个徽章
+  badges.children[0]?.stop();
 }
 ```
 
-- `children` 是按文档顺序排列的快照。页面变化后请重新读取；子注入的增减没有订阅。
-- 被停止或结束的子注入会离开 `children`，在整个 Each 注入停止并重新启动之前，它的元素不会再得到组件。子注入的命令只有 `stop`——子注入只执行一次、也不按名称注册，没有可重启或可注销的东西。
-- `badges.command.stop()` 卸载所有子注入，并停止监视新的匹配；`start()` 在每个匹配上重新挂载。
-- 子注入失败不会改变 Each 注入的状态；请查看这个子注入自己的 `statusHandle.lastError`。
+子注入只有 `stop()`，没有 `start()` 或 `remove()`。停止或结束的子注入会从 `children` 移除。被 `stop()` 的子注入所在元素，要等整个 Each 注入停止并重新启动后才会再挂载；其他情况见[注入的生命周期](./lifecycle.md#each-注入和子注入)。
 
-## 等待停止完成
+子注入名称的格式为 `组名#序号`，例如 `badges#0`；序号从 0 开始递增，不会重复使用。
 
-`stop()` 和 `remove()` 返回 Promise，在清理完成后兑现。需要确认资源已释放再继续时，`await` 它们：
+Each 注入的 `subscribe()` 不会因 `children` 增减而通知；通知条件见[读取注入状态](./status.md)。
 
-```ts
-try {
-  await core.injection('panel').command.remove();
-} catch (error) {
-  // 清理失败：error 是 MakooAggregateError，注入已被关闭
-  console.error(error);
-}
-```
+## 更换注入配置
 
-只是发出停止请求、不关心结果时，用 `void core.injection('panel').command.stop()` 即可，清理失败仍会打印到控制台。
+要更改同名注入的配置，先移除旧对象，再应用新声明，并重新查询取得新对象：
 
-## 换一份配置
-
-声明在 `apply()` 时固定。要修改选择器、超时、props 对象等配置，先移除再重新声明：
+以下代码假设 `core` 已创建，`inject`、`Panel` 和 `vueAdapter` 已导入。
 
 ```ts
-await core.injection('panel').command.remove();
+const oldPanel = core.injection('panel');
+oldPanel.remove();
+
 core.apply([
-  inject({ name: 'panel', injectAt: '#new-place', adapter: 'vue', component: Panel })
+  inject({
+    name: 'panel',
+    injectAt: '#new-container',
+    adapter: vueAdapter,
+    component: Panel
+  })
 ]);
+
+const newPanel = core.injection('panel');
 ```
 
-移除前取得的旧入口仍指向旧注入，请重新调用 `core.injection('panel')` 取得新入口。
+旧对象始终绑定到旧注入，不会转而控制新对象。
 
-## 销毁整个实例
+## 销毁 Core 实例
 
-`core.dispose()` 移除实例中的全部注入，之后实例不再接受新的声明：
+调用 `dispose()` 停止并移除实例中的注入：
 
 ```ts
-await core.dispose();
+core.dispose();
 ```
 
-页面刷新或跳转时，浏览器会连同实例一起清理，通常不需要手动调用。自定义热更新边界时才需要它，见[热更新](./hmr.md#自定义热更新边界)。
+`dispose()` 返回 `void`。若清理失败，Core 会在控制台报告错误，并通过 `observe()` 发出 `instance-disposed` 通知。
 
-## 参考
+`dispose()` 可以重复调用，之后的调用不做任何事。销毁后再调用 `apply()`、`injection()`、`listener()` 或 `observe()` 会抛出 `MAKOO_INSTANCE_DISPOSED`。
 
-- [命令与状态 API](../api/status.md)
-- [Vue `useMakooComponent()`](../api/vue.md#usemakoocomponent) / [React hooks](../api/react.md#hooks)
+## 下一步
+
+- [读取注入状态](./status.md)：在组件内外订阅状态，读取错误和附属监听状态。
+- [注入的生命周期](./lifecycle.md)：查看停止、移除和清理失败时的状态变化。
+- [Core API](../api/core.md)：查询实例方法和注入对象类型。

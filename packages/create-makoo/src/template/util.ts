@@ -72,8 +72,7 @@ function resolveAssetRoot(): string {
 	throw new Error('[makoo] Template assets directory not found.');
 }
 
-// DEBUG Code
-// This code will be deleted when those packages are published.
+// Local dependency mode (MAKOO_DEBUG_LOCAL_DEPS): links the scaffold to this repository's packages.
 function resolveRepoRoot(): string {
 	const currentDir = dirname(fileURLToPath(import.meta.url));
 	const candidateDirs = [join(currentDir, '../../../..'), join(currentDir, '../../..')];

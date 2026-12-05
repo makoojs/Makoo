@@ -1,84 +1,94 @@
+---
+description: Configure how components and listeners recover after a page replaces their mount targets.
+---
+
 # Handle Node Replacement
 
-When a single-page app switches views or re-renders a list, it often removes the entire element your component is mounted on and creates a new one. This page shows how to make components and listeners recover on the new element. For the mechanism, see [Injection Lifecycle](./lifecycle.md#full-reinjection-and-local-recovery).
+When a single-page app switches views or re-renders a list, it may remove a mount target and create a new element. This page explains how to make components and listeners recover after their targets are replaced.
 
-## Confirm It Is Node Replacement
+## Confirm the Target Has Left
 
-When "the component is there at first, then disappears after a while":
+Read the injection object's status and error directly:
 
-1. Read the status: `core.injection('toolbar').statusHandle.lastError?.code`.
-2. If it is `MAKOO_MOUNT_TARGET_DETACHED`, the mount target left the page, or the component container was removed or moved out of the mount target.
-3. If it is `MAKOO_ATTACHED_LISTENER_FAILED`, expand `cause` to see which attached listener's target became invalid.
+```ts
+const toolbar = core.injection('toolbar');
+console.log(toolbar.status, toolbar.lastError?.code);
+```
 
-You can also watch the Elements panel in the developer tools: when an element is replaced, the whole block of nodes flashes and highlights.
+`MAKOO_TARGET_DETACHED` means the mount target or component container has become disconnected from the page. If an attached listener target leaves and cannot be recovered, the owning component ends with `MAKOO_ATTACHED_LISTENER_FAILED`.
 
-## Make the Component Remount
+## Make the Component Mount Again
 
-Enable `reinject` in the declaration:
+Set `reinject: true` in the component declaration:
+
+The following snippet assumes that `core` exists and `inject`, `vueAdapter`, and `Toolbar` are imported.
 
 ```ts
 inject({
   name: 'toolbar',
   injectAt: '#header .actions',
-  adapter: 'vue',
+  adapter: vueAdapter,
   component: Toolbar,
   reinject: true
-})
+});
 ```
 
-After the mount target becomes invalid, Core first fully cleans up the old component and container, the status becomes `waiting`, and then it finds a new mount target by `injectAt` and mounts again.
+After the mount target or component container leaves, Core cleans up the old round and looks for a new target. If the target is temporarily missing, the injection status is `waiting`; after `timeout`, it fails with `MAKOO_TARGET_WAIT_TIMEOUT`.
 
-Remounting creates a new component instance, so the component's internal state (such as Vue's `ref` or React's `useState`) goes back to its initial value. Data that needs to survive remounts should live outside the component, such as a module-level `ref`, a Pinia store, or a `reactive()` object passed as a `props` property.
+Remounting creates a new component instance and resets its internal state. Keep data that needs to persist outside the component, then pass it in through props or shared data.
 
-## Make Listeners Rebind
+If a replacement target is found immediately after cleanup succeeds, the status may go directly to `mounted` during the same call. Subscribers are not guaranteed to see a temporary `waiting` status.
 
-Attached listeners use their owning component's `reinject` and can't set it in their own declaration (it is rejected with `MAKOO_DECLARATION_INVALID`). Once the component enables `reinject`, when an attached listener's target is replaced, only that listener finds and binds again; the component itself and other listeners stay unchanged:
+## Make an Attached Listener Rebind
+
+An attached listener uses its owning component's `reinject` setting and cannot set this field separately. When recovery is enabled on the component and an attached listener's target is replaced, Core looks for the target and binds the listener again. The following snippet assumes `inject`, `listen`, `reactAdapter`, `PlayerPanel`, and `onPlay` are imported:
 
 ```ts
 inject({
   name: 'player-panel',
   injectAt: 'body',
-  adapter: 'react',
+  adapter: reactAdapter,
   component: PlayerPanel,
   reinject: true,
   listeners: [
-    listen({ name: 'video-play', listenAt: 'video', type: 'play', callback: onPlay })
+    listen({
+      name: 'video-play',
+      listenAt: 'video',
+      type: 'play',
+      callback: onPlay
+    })
   ]
-})
+});
 ```
 
-During recovery, that listener's status is `waiting`, and the component can use it to show a hint such as "waiting for the player".
+If attached-listener recovery fails, the owning component ends with `MAKOO_ATTACHED_LISTENER_FAILED`.
 
-Standalone listeners use their own `reinject`:
+## Make a Standalone Listener Rebind
+
+Set `reinject: true` on the standalone listener:
+
+The following snippet assumes `listen` is imported and `onKey` is defined.
 
 ```ts
-listen({ name: 'shortcut', listenAt: '#editor', type: 'keydown', callback: onKey, reinject: true })
+listen({
+  name: 'shortcut',
+  listenAt: '#editor',
+  type: 'keydown',
+  callback: onKey,
+  reinject: true
+});
 ```
 
-## When the New Element Takes Too Long
+The status and errors of a standalone listener affect only that listener. By default, recovery is disabled, and when its target leaves it fails with `MAKOO_TARGET_DETACHED`.
 
-Each new search has its own wait budget (`timeout`, default 15 seconds). After a timeout, the injection fails with `MAKOO_TARGET_WAIT_TIMEOUT` and stops waiting. When an attached listener's recovery times out, the whole component ends with `MAKOO_ATTACHED_LISTENER_FAILED` and is not fully reinjected again.
+## How Each Child Injections Handle Leaving
 
-You run into this when the user switches to a page without the target element and comes back after a while. Makoo doesn't track URL changes, so choose as needed:
+An Each Injection has no `reinject` or wait timeout. After a Child Injection leaves the page cleanly, it becomes `idle` and retires from `children`. A new matching element that appears later gets a new Child Injection.
 
-- Increase `timeout` to cover the usual time spent away.
-- Where you can detect page switches (for example, by listening to the site's own navigation buttons), call `start()` on an injection that is `failed`:
+If an element is reinserted after leaving the page but before Core observes that it is disconnected, the existing Child Injection continues running. See [Injection Lifecycle](./lifecycle.md).
 
-```ts
-const status = core.injection('toolbar').statusHandle;
-if (status.getSnapshot() === 'failed') core.injection('toolbar').command.start();
-```
+## Next Steps
 
-## Changes That Don't Trigger a Remount
-
-The following changes don't count as invalidation, and the component stays as it is:
-
-- The mount target's text, attributes, or classes change, even if it no longer matches `injectAt`.
-- The mount target is moved away and inserted back into the page within the same batch of DOM changes, with the component container still inside it.
-
-If the site just reuses the same element to show different data (for example, a virtual list), Makoo can't notice; refresh based on the data inside the component yourself.
-
-## Reference
-
-- [The `reinject` field](../api/declarations.md#makoocomponentinput)
-- [Status values](../api/status.md#status-values)
+- [Read Injection Status](./status.md): observe `status` and `lastError` during recovery.
+- [Control Injections](./control.md): manually stop or restart a failed injection.
+- [Troubleshooting](./troubleshooting.md): diagnose missing targets and residue locks.

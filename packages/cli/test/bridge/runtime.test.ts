@@ -12,7 +12,6 @@ import {
 const endpoint: DevEndpoint = { host: '127.0.0.1', port: 19999, token: 'test-token' };
 
 const fakeAdapter: MountAdapter = {
-	name: 'fake',
 	mount: () => ({}),
 	unmount: () => {}
 };
@@ -85,13 +84,12 @@ describe('instrument', () => {
 		const runtime = wrapped();
 		document.body.innerHTML = '<div id="app"></div><button id="save"></button>';
 
-		runtime.useAdapter(fakeAdapter);
 		runtime.apply([
 			listen({ name: 'save-click', listenAt: '#save', type: 'click', callback: () => {} }),
 			inject({
 				name: 'panel',
 				injectAt: '#app',
-				adapter: 'fake',
+				adapter: fakeAdapter,
 				component: {},
 				listeners: [
 					listen({
@@ -127,9 +125,8 @@ describe('instrument', () => {
 		const runtime = wrapped();
 		document.body.innerHTML = '<div class="card"></div><div class="card"></div>';
 
-		runtime.useAdapter(fakeAdapter);
 		runtime.apply([
-			injectEach({ name: 'cards', injectAt: '.card', adapter: 'fake', component: {} })
+			injectEach({ name: 'cards', injectAt: '.card', adapter: fakeAdapter, component: {} })
 		]);
 
 		await vi.waitFor(() => {
@@ -152,19 +149,61 @@ describe('instrument', () => {
 		runtime.apply([
 			listen({ name: 'l', listenAt: '#missing', type: 'click', callback: () => {} })
 		]);
-		const handle = runtime.listener('l').statusHandle;
+		const handle = runtime.listener('l');
 		for (let i = 0; i < 6; i++) {
 			handle.subscribe(() => {
 				throw new Error(`boom${i}`);
 			});
 		}
-		await runtime.listener('l').command.stop();
+		runtime.listener('l').stop();
 
 		await vi.waitFor(() => {
 			expect(last()?.[0]?.diagnostics).toHaveLength(5);
 		});
-		const causes = last()?.[0]?.diagnostics.map((diagnostic) => diagnostic.error.cause);
+		const causes = last()?.[0]?.diagnostics.map(
+			(diagnostic) => diagnostic.error.cause?.message
+		);
 		expect(causes).toEqual(['boom1', 'boom2', 'boom3', 'boom4', 'boom5']);
+	});
+
+	it('serializes lastError details, aggregate children, and cause chains', async () => {
+		const { reporter, last } = fakeReporter();
+		const wrapped = instrument(createMakoo, endpoint, reporter);
+		const runtime = wrapped();
+		document.body.innerHTML = '<div id="app"></div>';
+		const unmountCause = new Error('unmount exploded');
+		const adapter: MountAdapter = {
+			mount: () => ({}),
+			unmount: () => {
+				throw unmountCause;
+			}
+		};
+		runtime.apply([inject({ name: 'panel', injectAt: '#app', adapter, component: {} })]);
+		await vi.waitFor(() => {
+			expect(last()?.[0]?.injections?.[0]?.status).toBe('mounted');
+		});
+
+		const panel = runtime.injection('panel');
+		if (panel.kind !== 'component') throw new Error('Expected component');
+		panel.stop();
+
+		expect(last()?.[0]?.injections?.[0]?.lastError).toEqual({
+			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
+			category: 'cleanup',
+			name: 'MakooError',
+			message: 'Cleanup failed for "panel"\nFailed to unmount "panel"',
+			details: { name: 'panel' },
+			errors: [
+				{
+					code: 'MAKOO_UNMOUNT_FAILED',
+					category: 'cleanup',
+					name: 'MakooError',
+					message: 'Failed to unmount "panel"',
+					details: { name: 'panel' },
+					cause: { name: 'Error', message: 'unmount exploded' }
+				}
+			]
+		});
 	});
 
 	it('drops removed injections and disposed runtimes', async () => {
@@ -178,10 +217,10 @@ describe('instrument', () => {
 		]);
 		await vi.waitFor(() => expect(last()?.[0]?.injections).toHaveLength(1));
 
-		await runtime.listener('save-click').command.remove();
+		runtime.listener('save-click').remove();
 		expect(last()?.[0]?.injections).toEqual([]);
 
-		await runtime.dispose();
+		runtime.dispose();
 		expect(last()).toEqual([]);
 	});
 

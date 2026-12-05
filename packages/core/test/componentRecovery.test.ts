@@ -1,19 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createMakoo, type InjectionCommand, inject, MakooErrorCode } from '../src';
+import { type ComponentInjection, createMakoo, inject, type MountAdapter } from '../src';
 
 describe('injection target recovery', () => {
-	const controls: InjectionCommand[] = [];
+	const controls: ComponentInjection[] = [];
 	beforeEach(() => {
 		document.body.replaceChildren();
 		vi.useFakeTimers();
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 	});
-	afterEach(async () => {
-		for (const control of controls.splice(0)) await control.remove().catch(() => {});
+	afterEach(() => {
+		for (const control of controls.splice(0)) control.remove();
 		vi.restoreAllMocks();
 		vi.useRealTimers();
 		document.body.replaceChildren();
 	});
+
+	function componentOf(core: ReturnType<typeof createMakoo>, name: string): ComponentInjection {
+		const found = core.injection(name);
+		if (found.kind !== 'component') throw new Error(`Expected component "${name}"`);
+		return found;
+	}
 
 	function mountInjection(reinject = false, timeout?: number) {
 		const parent = document.createElement('section');
@@ -24,25 +30,25 @@ describe('injection target recovery', () => {
 		const mount = vi.fn(({ container }: { container: HTMLElement }) => container);
 		const unmount = vi.fn();
 		const core = createMakoo();
-		core.useAdapter({ name: 'plain', mount, unmount });
+		const plainAdapter: MountAdapter = { mount, unmount };
 		core.apply([
 			inject({
 				name: 'panel',
 				injectAt: '#host',
-				adapter: 'plain',
+				adapter: plainAdapter,
 				component: {},
 				reinject,
 				timeout
 			})
 		]);
-		const panel = core.injection('panel').command;
+		const panel = componentOf(core, 'panel');
 		controls.push(panel);
 		const container = mount.mock.results[0].value as HTMLElement;
 		return { core, panel, host, parent, container, mount, unmount };
 	}
 
 	it('cleans the old mount before reinjecting into a replacement target', async () => {
-		const { core, host, container, mount, unmount } = mountInjection(true);
+		const { panel, host, container, mount, unmount } = mountInjection(true);
 		const replacement = host.cloneNode() as HTMLElement;
 		unmount.mockImplementation(() => {
 			expect(mount).toHaveBeenCalledOnce();
@@ -53,29 +59,29 @@ describe('injection target recovery', () => {
 		expect(unmount).toHaveBeenCalledExactlyOnceWith(container);
 		expect(mount).toHaveBeenCalledTimes(2);
 		expect(mount.mock.results[1].value.parentElement).toBe(replacement);
-		expect(core.injection('panel').statusHandle.getSnapshot()).toBe('mounted');
+		expect(panel.status).toBe('mounted');
 		unmount.mockReset();
 	});
 
-	it('can stop reinjection from a waiting state notification before mounting again', async () => {
-		const { core, panel, host, mount, unmount } = mountInjection(true);
-		const status = core.injection('panel').statusHandle;
-		const unsubscribe = status.subscribe(() => {
-			if (status.getSnapshot() !== 'waiting') return;
+	it('can stop reinjection from a waiting state notification before a replacement appears', async () => {
+		const { panel, host, mount, unmount } = mountInjection(true);
+		const unsubscribe = panel.subscribe(() => {
+			if (panel.status !== 'waiting') return;
 			unsubscribe();
-			void panel.stop();
+			panel.stop();
 		});
-		host.replaceWith(host.cloneNode());
+		host.remove();
 		await vi.waitFor(() => expect(unmount).toHaveBeenCalledOnce(), { interval: 1 });
-		await vi.advanceTimersByTimeAsync(0);
-		expect(status.getSnapshot()).toBe('idle');
+		document.body.append(host.cloneNode());
+		await Promise.resolve();
+		expect(panel.status).toBe('idle');
 		expect(mount).toHaveBeenCalledOnce();
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
 	it('keeps the mount through same-delivery moves, selector changes, and content updates', async () => {
-		const { core, host, parent, container, mount, unmount } = mountInjection(true);
-		const snapshot = core.injection('panel').statusHandle.getSnapshot();
+		const { panel, host, parent, container, mount, unmount } = mountInjection(true);
+		const snapshot = panel.status;
 		parent.remove();
 		document.body.append(parent);
 		container.remove();
@@ -86,27 +92,25 @@ describe('injection target recovery', () => {
 		await Promise.resolve();
 		expect(mount).toHaveBeenCalledOnce();
 		expect(unmount).not.toHaveBeenCalled();
-		expect(core.injection('panel').statusHandle.getSnapshot()).toBe(snapshot);
+		expect(panel.status).toBe(snapshot);
 	});
 
 	it.each([
 		undefined,
 		50
 	])('gives recovery a fresh budget %s and does not retry timeout', async (timeout) => {
-		const { core, panel, host, mount } = mountInjection(true, timeout);
+		const { panel, host, mount } = mountInjection(true, timeout);
 		const budget = timeout ?? 15000;
 		vi.advanceTimersByTime(budget * 2);
 		host.remove();
 		await vi.advanceTimersByTimeAsync(0);
-		expect(core.injection('panel').statusHandle.getSnapshot()).toBe('waiting');
+		expect(panel.status).toBe('waiting');
 		vi.advanceTimersByTime(budget - 1);
 		document.body.append(document.createElement('div'));
 		await Promise.resolve();
-		expect(core.injection('panel').statusHandle.getSnapshot()).toBe('waiting');
+		expect(panel.status).toBe('waiting');
 		await vi.advanceTimersByTimeAsync(1);
-		expect(core.injection('panel').statusHandle.lastError?.code).toBe(
-			'MAKOO_TARGET_WAIT_TIMEOUT'
-		);
+		expect(panel.lastError?.code).toBe('MAKOO_TARGET_WAIT_TIMEOUT');
 		document.body.append(host);
 		await Promise.resolve();
 		expect(mount).toHaveBeenCalledOnce();
@@ -119,79 +123,83 @@ describe('injection target recovery', () => {
 		'stop',
 		'remove'
 	] as const)('lets %s override recovery during its waiting notification', async (operation) => {
-		const { core, panel, host, mount } = mountInjection(true);
-		const status = core.injection('panel').statusHandle;
-		status.subscribe(() => {
-			if (status.getSnapshot() === 'waiting') void panel[operation]();
+		const { panel, host, mount } = mountInjection(true);
+		panel.subscribe(() => {
+			if (panel.status === 'waiting') panel[operation]();
 		});
-		host.replaceWith(host.cloneNode());
-		await vi.waitFor(() => expect(status.getSnapshot()).toBe('idle'), {
+		host.remove();
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), {
 			interval: 1
 		});
+		document.body.append(host.cloneNode());
+		await Promise.resolve();
 		expect(mount).toHaveBeenCalledOnce();
-		expect(status.getSnapshot()).toBe('idle');
+		expect(panel.status).toBe('idle');
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
-	it('blocks recovery after cleanup failure while still removing the container', async () => {
-		const { core, panel, host, container, mount, unmount } = mountInjection(true);
+	it('escalates on leave + cleanup failure without reinjecting, and locks only the failed element', async () => {
+		const { panel, host, container, mount, unmount } = mountInjection(true);
 		unmount.mockImplementation(() => {
 			throw new Error('unmount failed');
 		});
-		host.replaceWith(host.cloneNode());
-		await vi.waitFor(
-			() => expect(core.injection('panel').statusHandle.getSnapshot()).toBe('failed'),
-			{
-				interval: 1
-			}
-		);
+		const replacement = host.cloneNode() as HTMLElement;
+		host.replaceWith(replacement);
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), {
+			interval: 1
+		});
 		expect(container.isConnected).toBe(false);
-		expect(core.injection('panel').statusHandle.lastError).toMatchObject({
+		expect(panel.lastError).toMatchObject({
+			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
 			errors: expect.arrayContaining([
 				expect.objectContaining({
-					code: MakooErrorCode.UNMOUNT_FAILED,
+					code: 'MAKOO_UNMOUNT_FAILED',
 					cause: expect.objectContaining({ message: 'unmount failed' })
 				})
 			])
 		});
 		expect(mount).toHaveBeenCalledOnce();
-		expect(() => panel.start()).toThrow(/cannot restart/);
-		await expect(panel.stop()).rejects.toBe(core.injection('panel').statusHandle.lastError);
+
+		// Cleanup failure locks only the old element: stop() resets to idle and start() mounts on the replacement.
+		panel.stop();
+		expect(panel.status).toBe('idle');
+		unmount.mockReset();
+		panel.start();
+		expect(panel.status).toBe('mounted');
+		expect(mount).toHaveBeenCalledTimes(2);
+		expect(mount.mock.results[1].value.parentElement).toBe(replacement);
 	});
 
-	it('rejects a container moved outside its target during mount before publishing mounted', async () => {
+	it('rejects a container moved outside its target during mount before publishing mounted', () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		document.body.append(host);
 		const unmount = vi.fn();
 		const core = createMakoo();
-		core.useAdapter({
-			name: 'plain',
+		const plainAdapter: MountAdapter = {
 			mount({ container }) {
 				document.body.append(container);
 				return container;
 			},
 			unmount
-		});
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
-		const panel = core.injection('panel').command;
+		};
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
+		const panel = componentOf(core, 'panel');
 		controls.push(panel);
-		await vi.waitFor(
-			() => expect(core.injection('panel').statusHandle.getSnapshot()).toBe('failed'),
-			{
-				interval: 1
-			}
-		);
 		expect(unmount).toHaveBeenCalledOnce();
-		expect(core.injection('panel').statusHandle.getSnapshot()).toBe('failed');
+		expect(panel.status).toBe('failed');
+		expect(panel.lastError?.code).toBe('MAKOO_TARGET_DETACHED');
 	});
 
-	it('starts validity observation before invoking the adapter and cleans it up on stop', async () => {
+	it('starts validity observation on the shared observer and cleans it up on stop', async () => {
 		const observe = vi.spyOn(MutationObserver.prototype, 'observe');
+		const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
 		const { panel, host, mount, unmount } = mountInjection(true);
-		// Finding an existing target ends discovery; validity tracking registers separately.
-		expect(observe).toHaveBeenCalledTimes(2);
-		await panel.stop();
+		expect(observe).toHaveBeenCalledOnce();
+		panel.stop();
+		expect(disconnect).toHaveBeenCalledOnce();
 		host.replaceWith(host.cloneNode());
 		await Promise.resolve();
 		expect(mount).toHaveBeenCalledOnce();
@@ -204,20 +212,18 @@ describe('injection target recovery', () => {
 		'container',
 		'outside'
 	] as const)('cleans up a disconnected %s without reinjection', async (removedPart) => {
-		const { core, host, parent, container, mount, unmount } = mountInjection();
+		const { panel, host, parent, container, mount, unmount } = mountInjection();
 		if (removedPart === 'target') host.remove();
 		if (removedPart === 'ancestor') parent.remove();
 		if (removedPart === 'container') container.remove();
 		if (removedPart === 'outside') document.body.append(container);
-		await vi.waitFor(
-			() => expect(core.injection('panel').statusHandle.getSnapshot()).toBe('failed'),
-			{
-				interval: 1
-			}
-		);
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), {
+			interval: 1
+		});
 		expect(unmount).toHaveBeenCalledExactlyOnceWith(container);
 		expect(container.isConnected).toBe(false);
-		expect(core.injection('panel').statusHandle.getSnapshot()).toBe('failed');
+		expect(panel.status).toBe('failed');
+		expect(panel.lastError?.code).toBe('MAKOO_TARGET_DETACHED');
 		expect(mount).toHaveBeenCalledOnce();
 	});
 });
