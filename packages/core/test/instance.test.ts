@@ -452,6 +452,50 @@ describe('core instance', () => {
 			expect(click.lastError).toBeDefined();
 		});
 
+		it('delivers notifications for injections dirtied mid-delivery by a later-registered injection', () => {
+			const first = document.createElement('button');
+			first.id = 'first';
+			const second = document.createElement('button');
+			second.id = 'second';
+			document.body.append(first, second);
+			vi.spyOn(first, 'addEventListener').mockImplementation(() => {
+				throw new Error('bind boom');
+			});
+			const core = createMakoo();
+			core.apply([
+				listen({ name: 'aaa', listenAt: '#first', type: 'click', callback: vi.fn() }),
+				listen({ name: 'bbb', listenAt: '#second', type: 'click', callback: vi.fn() })
+			]);
+			const aaa = core.listener('aaa');
+			const bbb = core.listener('bbb');
+			expect(aaa.status).toBe('failed');
+			expect(bbb.status).toBe('bound');
+			const statuses: string[] = [];
+			aaa.subscribe(() => statuses.push(aaa.status));
+			bbb.subscribe(() => aaa.stop());
+			bbb.stop();
+			expect(statuses).toEqual(['idle']);
+		});
+
+		it('stop() is a no-op on a removed injection', () => {
+			const play = document.createElement('button');
+			play.id = 'play';
+			document.body.append(play);
+			const core = createMakoo();
+			core.apply([
+				listen({ name: 'click', listenAt: '#play', type: 'click', callback: vi.fn() })
+			]);
+			const click = core.listener('click');
+			expect(click.status).toBe('bound');
+			vi.spyOn(play, 'removeEventListener').mockImplementation(() => {
+				throw new Error('unbind boom');
+			});
+			click.remove();
+			expect(click.status).toBe('failed');
+			click.stop();
+			expect(click.status).toBe('failed');
+		});
+
 		it('notifies subscribers when stop() consumes a settled failure', () => {
 			const play = document.createElement('button');
 			play.id = 'play';

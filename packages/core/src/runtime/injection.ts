@@ -160,6 +160,8 @@ export function createInjection<Injection extends BaseInjection, Resolved>(
 		},
 		stop() {
 			host.operation(() => {
+				// Removed injections are terminal: there is nothing left to stop.
+				if (removed) return;
 				hasDeferredStart = false;
 				if (root.scope?.outcome !== undefined) {
 					// Consume the settled outcome: failed → idle, lastError is kept.
@@ -263,7 +265,11 @@ export function createOperationContext(
 					if (dirtyInjections.delete(injection)) deliver();
 				}
 				for (const injection of unregistered) tracked.delete(injection);
-				dirtyInjections.clear();
+				// Marks added mid-delivery survive to the next loop round while their injection is
+				// still tracked; only marks of untracked injections are dropped.
+				for (const injection of dirtyInjections) {
+					if (!tracked.has(injection)) dirtyInjections.delete(injection);
+				}
 			}
 			onFlushed();
 		} finally {
