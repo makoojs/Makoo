@@ -66,14 +66,14 @@ type MakooDevOptions = {
 | `port` | `9999` | 桥接服务的固定端口，1 到 65535 的整数；被占用时不会改用其他端口 |
 | `host` | `'127.0.0.1'` | 桥接服务的监听地址，IPv4/IPv6 字面量或 `'localhost'` |
 
-`port` 或 `host` 不合法时，调用 `makooDev()` 就会抛错。开发服务重启前后，桥接地址保持不变。
+`port` 或 `host` 不合法时，调用 `makooDev()` 抛出 `MAKOO_DEV_PORT_INVALID` / `MAKOO_DEV_HOST_INVALID`；见 [CLI 错误码](./errors.md#cli-错误码)。开发服务重启前后，桥接地址保持不变。
 
 - 桥接端口被占用时，终端打印警告并且不启动桥接服务；Vite 服务照常运行，终端不会显示注入。用 `makooDev({ port })` 换一个端口。
 - `host` 不是本机回环地址时，其他机器也能访问桥接服务，只靠 token 保护，启动时终端会打印警告。
 - 不支持中间件模式（`server.middlewareMode`）：插件打印警告，桥接服务和终端都不启动。
 - 多次注册 `makooDev()` 时只有第一个生效，并打印警告。
 
-`makooDev()` 只读取状态入口和实例观察并上报，不会启动、停止或移除注入，也不处理热更新。
+`makooDev()` 只读取注入状态和实例观察并上报，不会启动、停止或移除注入，也不处理热更新。
 
 `makoo()` 负责 userscript 构建和安装入口；`makooDev()` 负责开发时的注入查看。两者分别添加。
 

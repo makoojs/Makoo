@@ -1,142 +1,97 @@
 # Core 实例
 
-本页 API 从 `@makoojs/core` 导入。
+本页的 API 从 `@makoojs/core` 导入。
 
 ## `createMakoo()`
 
-创建一个 Core 实例。每个实例拥有自己的适配器注册表、注入名称空间和 DOM 观察；不同实例中的同名注入互不相关。
+创建一个 Core 实例。每个实例有自己的注入命名空间、DOM 观察和残留锁；不同实例中的同名注入互不相干。
 
 ```ts
 function createMakoo(): MakooRuntime;
 ```
 
-不接收参数。适配器通过 [`useAdapter()`](#useadapter) 注册，组件与监听通过 [`apply()`](#apply) 交给实例。
+不接收参数。组件和监听声明通过 [`apply()`](#apply) 交给实例；组件使用哪个适配器在声明内部选择。
 
 ## `MakooRuntime`
 
 ```ts
 interface MakooRuntime {
-  useAdapter(adapter: MountAdapter): void;
-  apply(declarations: readonly MakooInjectionDeclaration[]): void;
+  apply(declarations: readonly InjectionDeclaration[]): void;
   injection(name: string): ComponentInjection | ComponentEachInjection;
   listener(name: string): ListenerInjection;
   observe(handler: ObservationHandler): () => void;
-  dispose(): Promise<void>;
+  dispose(): void;
 }
 ```
 
-### `useAdapter()`
-
-注册一个组件适配器。组件声明通过 `adapter` 字段按名称选择它。
-
-```ts
-core.useAdapter(createVueAdapter());   // 名称为 'vue'
-core.useAdapter(createReactAdapter()); // 名称为 'react'
-```
-
-| 情况 | 错误码 |
-| --- | --- |
-| 同名适配器已注册 | `MAKOO_ADAPTER_NAME_CONFLICT` |
-| 实例已销毁 | `MAKOO_INSTANCE_DISPOSED` |
-
-已注册的适配器不能替换或注销。
-
 ### `apply()`
 
-接收一批声明，校验通过后登记并立即启动。
+接受一批声明，校验后登记并立即启动它们。
 
 ```ts
 core.apply([
-  inject({ name: 'panel', injectAt: 'body', adapter: 'vue', component: Panel }),
+  inject({ name: 'panel', injectAt: 'body', adapter: vueAdapter, component: Panel }),
   listen({ name: 'escape', listenAt: 'body', type: 'keydown', callback: onKeydown })
 ]);
 ```
 
 执行顺序：
 
-1. 按以下顺序检查整批声明：参数是否为非空数组；每一项是否为组件、Each 注入或监听声明，其中附属监听是否符合规则（在同一组件内不能重名，不能设置 `reinject`）；名称是否与批内其他项或实例中已有的注入冲突；组件选择的适配器是否已注册。
-2. 任一项不通过时同步抛出错误，整批都不登记、不启动。
-3. 全部通过后登记每一项，此时 `injection()` / `listener()` 已能查到它们；随后按数组顺序启动。
+1. 校验整批：批次必须非空；然后按数组顺序逐项检查——`kind` 必须已知、`injectAt` 和 `listenAt` 必须是合法的 CSS 选择器、附属监听必须遵守规则（同一组件内不重名、不设置 `reinject`）；全部条目通过后，名字不得与批内其他条目或实例中已有注入冲突。
+2. 任何一项失败，同步抛错，整批都不登记、不启动。
+3. 全部通过则逐项登记，此时 `injection()` / `listener()` 已能查到；然后按数组顺序启动（若某次登记被同批较早的启动移除或替换，则跳过它）。
 
 | 情况 | 错误码 |
 | --- | --- |
-| 参数不是非空数组，某一项不是组件、Each 注入或监听声明，或附属监听设置了 `reinject` | `MAKOO_DECLARATION_INVALID` |
-| 名称与批内其他项或实例中已有注入重复 | `MAKOO_INJECTION_NAME_CONFLICT` |
-| 组件选择的适配器未注册 | `MAKOO_ADAPTER_NOT_FOUND` |
+| 批次为空、条目 `kind` 未知、选择器非法，或附属监听设置了 `reinject` | `MAKOO_DECLARATION_INVALID` |
+| 名字与批内其他条目或实例中已有注入重复，或同一组件的两个附属监听重名 | `MAKOO_INJECTION_NAME_CONFLICT` |
 | 实例已销毁 | `MAKOO_INSTANCE_DISPOSED` |
 
-`apply()` 没有返回值。登记后通过名称取得控制入口，可以多次调用 `apply()` 追加声明。启动之后的等待超时、挂载失败等问题不会从 `apply()` 抛出，而是写入对应注入的 `lastError`，见[错误的分类与处置](../docs/errors.md)。
+`apply()` 没有返回值。登记后按名字取得注入对象；可以多次调用 `apply()` 追加声明。启动后的问题，如等待超时、挂载失败，不从 `apply()` 抛出，而是写入对应注入的 `lastError`；见[错误的分类与处置](../docs/errors.md)。
+
+已移除注入的名字立即释放，不等注销落定：同名的替代注入可以在与 `remove()` 相同的最外层调用内应用。
 
 ### `injection()`
 
-按名称取得组件或 Each 注入。返回的对象包含[命令入口](./status.md#命令入口) `command` 和[状态入口](./status.md#状态入口) `statusHandle`；用 `kind` 区分是哪一种。
-
-```ts
-interface ComponentInjection {
-  readonly kind: 'component';
-  readonly command: ComponentCommand;
-  readonly statusHandle: ComponentStatusHandle;
-}
-
-interface ComponentEachInjection {
-  readonly kind: 'component-each';
-  readonly command: ComponentCommand;
-  readonly statusHandle: ComponentEachStatusHandle;
-  readonly children: readonly ChildInjection[];
-}
-
-interface ChildInjection {
-  readonly kind: 'component';
-  readonly command: { readonly name: string; stop(): Promise<void> };
-  readonly statusHandle: ChildStatusHandle;
-}
-```
+按名字取得组件或 Each 注入。返回的对象是扁平的：控制方法、状态字段和 `subscribe()` 都直接在上面；用 `kind` 区分是哪一种。完整形状和语义见[注入对象、命令与状态](./status.md)。
 
 ```ts
 const panel = core.injection('panel');
-await panel.command.stop();
-panel.command.start();
-console.log(panel.statusHandle.getSnapshot()); // 'waiting' | 'mounted' | ...
+panel.stop();
+panel.start();
+console.log(panel.status, panel.lastError);
 ```
 
-只有某一种才有的成员，例如组件的 `attachedListener()`、Each 注入的 `children`，需要先按 `kind` 收窄：
+只存在于某一种上的成员，如组件的 `attachedListeners` 或 Each 注入的 `children`，按 `kind` 收窄后可用：
 
 ```ts
 const badges = core.injection('badges');
 if (badges.kind === 'component-each') {
   for (const child of badges.children) {
-    console.log(child.command.name, child.statusHandle.getSnapshot()); // 'badges#1' 'mounted'
+    console.log(child.name, child.status); // 'badges#0' 'mounted'
   }
 }
 ```
 
-`children` 按元素的文档顺序列出存活的子注入。每次读取都返回一个新数组，数组中的条目在多次读取间是同一个对象。子注入条目的 `kind` 为 `'component'`，`command` 只有 `{ name, stop }`，`statusHandle` 是 `ChildStatusHandle`（状态和 `lastError`，没有附属监听成员）。它的 `command.name` 是 `badges#1` 这样的展示名称，不能用 `injection()` 查找。子注入被停止或结束后会离开 `children`：`stop()` 仍然兑现，状态入口仍可读取。
+`children` 按元素的文档顺序列出活着的子注入。每次读取返回新数组；其中的条目跨读取是同一对象。子注入的 `kind` 是 `'component-child'`，方法只有 `stop()` 和 `subscribe()`，`name` 是形如 `badges#0` 的显示名，不是 `injection()` 能查找的名字。结束或被停止的子注入从 `children` 退休。
 
-名称不存在或属于独立监听时抛出 `MAKOO_INJECTION_NOT_FOUND`。对同一个注入重复调用，得到的是同一个对象。这个对象绑定的是取得时的那一个注入：注入被移除后，即使之后登记了同名注入，旧对象也不会作用到新注入上。
+名字不存在或属于独立监听时抛出 `MAKOO_INJECTION_NOT_FOUND`。对同一次登记的重复调用返回同一对象。对象绑定的是取得它时的那次登记：该注入被移除后，旧对象不会作用于之后登记的同名注入。
 
 ### `listener()`
 
-按名称取得独立监听。返回的对象包含命令入口 `command` 和状态入口 `statusHandle`。
-
-```ts
-interface ListenerInjection {
-  readonly kind: 'listener';
-  readonly command: ListenerCommand;
-  readonly statusHandle: ListenerStatusHandle;
-}
-```
+按名字取得独立监听；形状与上面相同。
 
 ```ts
 const clicks = core.listener('page-click');
-await clicks.command.stop();
-console.log(clicks.statusHandle.getSnapshot()); // 'waiting' | 'bound' | ...
+clicks.stop();
+console.log(clicks.status); // 'idle' | 'waiting' | 'bound' | 'failed'
 ```
 
-名称不存在或属于组件时抛出 `MAKOO_INJECTION_NOT_FOUND`。与 `injection()` 一样，返回的对象绑定的是取得时的那一个独立监听。
+名字不存在、属于组件或属于 Each 注入时抛出 `MAKOO_INJECTION_NOT_FOUND`。与 `injection()` 一样，返回的对象绑定的是取得它时的那次登记。
 
 ### `observe()`
 
-订阅实例级的[观察通知](./status.md#实例观察)，返回取消订阅函数。
+订阅实例级[观察通知](./status.md#实例观察)，返回取消订阅函数。
 
 ```ts
 const stopObserving = core.observe((notice) => {
@@ -144,23 +99,23 @@ const stopObserving = core.observe((notice) => {
 });
 ```
 
-- 通知在对应事实生效后同步发出。
-- 回调抛错时打印 `MAKOO_INSTANCE_OBSERVER_FAILED`，其他回调照常收到通知。
-- 实例已销毁时调用会抛出 `MAKOO_INSTANCE_DISPOSED`；实例销毁完成后会清空全部订阅。
-- 组件内拿不到这个方法。单个注入的状态变化请订阅它的状态入口。
+- 通知在它报告的事实落定后发出。
+- 回调抛错时，打印 `MAKOO_INSTANCE_OBSERVER_FAILED` 并以 `diagnostic` 报告，其他回调照常收到通知。一个例外：在处理 `diagnostic` 通知时抛错的回调只打印，避免递归。
+- 实例销毁后调用抛出 `MAKOO_INSTANCE_DISPOSED`；销毁完成时所有订阅被清除。
+- 组件内不可用这个方法。要跟踪单个注入的状态变化，用注入对象的 `subscribe()`。
 
 ### `dispose()`
 
-销毁整个实例：停止并移除全部注入，之后实例不再接受新的适配器、声明和订阅。
+销毁整个实例：停止并移除所有注入，之后实例不再接受新声明或订阅。
 
 ```ts
-await core.dispose();
+core.dispose();
 ```
 
-- 调用后实例立即关闭，随后按登记顺序移除每个注入；某一项清理失败时继续清理其余项。
-- 全部完成后发出 `instance-disposed` 通知。
-- 有清理失败时，返回的 Promise 以 `MakooAggregateError`（`MAKOO_INSTANCE_CLEANUP_FAILED`）拒绝，`errors` 包含每个注入的清理汇总。
-- 重复调用返回同一个 Promise，不会重新尝试失败的清理。
-- 移除成功的注入被注销，之后按名称查找会抛出 `MAKOO_INJECTION_NOT_FOUND`。清理失败的注入仍保留登记，可以查到它的入口读取 `lastError`；对它调用 `start()` 会抛出 `MAKOO_INSTANCE_DISPOSED`。
+- `dispose()` 返回 `void`；它不需要等待任何东西，因为拆除是同步的。
+- 实例在调用时立即关闭，然后在一个操作内按登记顺序移除每个注入；某个注入清理失败时，其余的仍然清理。
+- 全部结束后，发出 `instance-disposed` 通知。若本次销毁过程中有清理失败，通知的 `error` 字段带有聚合的 `MAKOO_INSTANCE_CLEANUP_FAILED`，错误同时打印到控制台。`dispose()` 调用前就已落定的失败会被移除消费掉，不进入这次聚合。
+- 重复调用什么都不做。
+- 之后 `apply()`、`injection()`、`listener()` 和 `observe()` 抛出 `MAKOO_INSTANCE_DISPOSED`。对之前取得的注入对象调用 `start()` 同样抛出 `MAKOO_INSTANCE_DISPOSED`，即使该注入就是销毁本身移除的。
 
-通常不需要调用 `dispose()`：页面刷新或跳转时，旧页面连同实例一起结束。需要它的场景见[热更新](../docs/hmr.md#自定义热更新边界)。
+通常不需要调用 `dispose()`：页面刷新或离开时，旧页面与实例一起结束。需要它的场景见[热更新](../docs/hmr.md)。
