@@ -432,6 +432,46 @@ describe('core instance', () => {
 			);
 		});
 
+		it('delivers a final notification when removal consumes a settled failure', () => {
+			const play = document.createElement('button');
+			play.id = 'play';
+			document.body.append(play);
+			vi.spyOn(play, 'addEventListener').mockImplementation(() => {
+				throw new Error('bind boom');
+			});
+			const core = createMakoo();
+			core.apply([
+				listen({ name: 'click', listenAt: '#play', type: 'click', callback: vi.fn() })
+			]);
+			const click = core.listener('click');
+			expect(click.status).toBe('failed');
+			const statuses: string[] = [];
+			click.subscribe(() => statuses.push(click.status));
+			click.remove();
+			expect(statuses).toEqual(['idle']);
+			expect(click.lastError).toBeDefined();
+		});
+
+		it('notifies subscribers when stop() consumes a settled failure', () => {
+			const play = document.createElement('button');
+			play.id = 'play';
+			document.body.append(play);
+			vi.spyOn(play, 'addEventListener').mockImplementation(() => {
+				throw new Error('bind boom');
+			});
+			const core = createMakoo();
+			core.apply([
+				listen({ name: 'click', listenAt: '#play', type: 'click', callback: vi.fn() })
+			]);
+			const click = core.listener('click');
+			expect(click.status).toBe('failed');
+			const statuses: string[] = [];
+			click.subscribe(() => statuses.push(click.status));
+			click.stop();
+			expect(statuses).toEqual(['idle']);
+			expect(click.lastError).toBeDefined();
+		});
+
 		it('notifies in registration order when several listeners change in one delivery', async () => {
 			const parent = document.createElement('div');
 			const first = document.createElement('button');

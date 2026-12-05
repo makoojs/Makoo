@@ -179,8 +179,10 @@ export function createInjection<Injection extends BaseInjection, Resolved>(
 				hasDeferredStart = false;
 				// Settled: consume it like stop(). Live: end it now. Mid-teardown: stop() is a
 				// no-op and the in-flight end settles the outcome; removal never waits for it.
-				if (root.scope?.outcome !== undefined) root.consume();
-				else root.scope?.stop();
+				if (root.scope?.outcome !== undefined) {
+					root.consume();
+					host.dirty(injection);
+				} else root.scope?.stop();
 				host.removed(injection);
 			});
 		}
