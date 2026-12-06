@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MountAdapter, ObservationNotice } from '../src';
-import { createMakoo, inject, listen } from '../src';
+import { createMakoo, inject, injectEach, listen } from '../src';
 
 describe('core instance', () => {
 	beforeEach(() => {
@@ -387,6 +387,67 @@ describe('core instance', () => {
 			expect(() => core.observe(() => {})).toThrow(
 				expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' })
 			);
+		});
+
+		it('records a child unmount failure on the group and instance-disposed when unmount calls dispose and throws', () => {
+			const item = document.createElement('div');
+			item.className = 'card';
+			document.body.append(item);
+			const core = createMakoo();
+			const plainAdapter = adapter(
+				() => 'handle',
+				() => {
+					core.dispose();
+					throw new Error('unmount boom');
+				}
+			);
+			core.apply([
+				injectEach({
+					name: 'cards',
+					injectAt: '.card',
+					adapter: plainAdapter,
+					component: {}
+				})
+			]);
+			const group = core.injection('cards');
+			if (group.kind !== 'component-each') throw new Error('expected component-each');
+			const notices: ObservationNotice[] = [];
+			core.observe((notice) => notices.push(notice));
+			group.children[0].stop();
+			expect(group.status).toBe('failed');
+			expect(group.lastError).toMatchObject({ code: 'MAKOO_INJECTION_CLEANUP_FAILED' });
+			expect(notices.at(-1)).toMatchObject({
+				type: 'instance-disposed',
+				error: expect.objectContaining({ code: 'MAKOO_INSTANCE_CLEANUP_FAILED' })
+			});
+		});
+
+		it('records a late unmount failure on the group when a dynamically matched child stops it during mount', async () => {
+			const core = createMakoo();
+			const plainAdapter = adapter(
+				() => {
+					core.injection('cards').stop();
+					return 'handle';
+				},
+				() => {
+					throw new Error('late unmount boom');
+				}
+			);
+			core.apply([
+				injectEach({
+					name: 'cards',
+					injectAt: '.card',
+					adapter: plainAdapter,
+					component: {}
+				})
+			]);
+			const group = core.injection('cards');
+			const item = document.createElement('div');
+			item.className = 'card';
+			document.body.append(item);
+			await Promise.resolve();
+			expect(group.status).toBe('failed');
+			expect(group.lastError).toMatchObject({ code: 'MAKOO_INJECTION_CLEANUP_FAILED' });
 		});
 	});
 

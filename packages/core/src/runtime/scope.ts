@@ -25,6 +25,7 @@ type ScopeNode = Scope & {
 	phase: ScopePhase;
 	/** Whether this scope's own setup frame is still on the stack; outcomes seal only after it exits. */
 	isSettingUp: boolean;
+	isTearingDown: boolean;
 	cleanups: (() => void)[];
 
 	// Options
@@ -98,23 +99,28 @@ function endScope(node: ScopeNode, reason: ScopeOutcome['reason'], error: unknow
 		return;
 	}
 	node.phase = { kind: 'ending', reason, error, cleanupErrors: node.phase.cleanupErrors };
+	node.isTearingDown = true;
 	node.tree.depth++;
-	// Stop the child scopes; their cleanup errors reach this teardown when they seal.
+	// Stop the child scopes; each removes itself from childScopes when it seals and reports up.
 	for (const child of [...node.childScopes]) {
 		endScope(child, 'stopped', undefined);
 	}
-	node.childScopes.clear();
 	// Run this scope's own cleanups in reverse registration order.
 	for (const fn of node.cleanups.reverse()) runCleanup(node, fn);
 	node.tree.depth--;
-	// The outcome seals once the setup frame has exited, so late-registered cleanup errors
-	// still land in it; ending itself is immediate.
-	if (!node.isSettingUp) seal(node);
+	node.isTearingDown = false;
+	seal(node);
 }
 
-/** Freezes the outcome and accounts for it upward: handoff to an ending parent, or escalation to a live one. */
+/** Freezes the outcome once setup, teardown, and all child scopes have finished, then reports upward. */
 function seal(node: ScopeNode): void {
-	if (node.phase.kind !== 'ending') return;
+	if (
+		node.phase.kind !== 'ending' ||
+		node.isSettingUp ||
+		node.isTearingDown ||
+		node.childScopes.size > 0
+	)
+		return;
 	const outcome: ScopeOutcome = {
 		reason: node.phase.reason,
 		error: node.phase.error,
@@ -146,6 +152,7 @@ function seal(node: ScopeNode): void {
 				: outcome.error;
 		endScope(parent, 'failed', escalated);
 	}
+	seal(parent);
 }
 
 function createScopeNode(parent: ScopeNode | undefined, options: ScopeOptions): ScopeNode {
@@ -176,6 +183,7 @@ function createScopeNode(parent: ScopeNode | undefined, options: ScopeOptions): 
 
 		phase: { kind: 'live', cleanupErrors: [] },
 		isSettingUp: true,
+		isTearingDown: false,
 		childScopes: new Set(),
 		parent,
 		tree,
@@ -205,6 +213,6 @@ function createScopeNode(parent: ScopeNode | undefined, options: ScopeOptions): 
 	tree.depth--;
 	node.isSettingUp = false;
 	if (didThrow) endScope(node, 'failed', thrown);
-	if (node.phase.kind === 'ending') seal(node);
+	seal(node);
 	return node;
 }

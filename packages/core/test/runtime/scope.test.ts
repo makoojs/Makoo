@@ -303,6 +303,29 @@ describe('scope', () => {
 
 			expect(scope.outcome?.cleanupErrors).toHaveLength(1);
 		});
+
+		it('waits to seal the parent until an already-ending child finishes tearing down', () => {
+			const sealedOrder: string[] = [];
+			const parent = createRootScope({ ended: () => sealedOrder.push('parent') });
+			const child = parent.spawn({
+				supervision: 'isolate',
+				ended: () => sealedOrder.push('child'),
+				setup: (s) => {
+					s.onCleanup(() => {
+						parent.stop();
+						expect(parent.outcome).toBeUndefined();
+						throw new Error('child-late-cleanup');
+					});
+				}
+			});
+
+			child.stop();
+
+			expect(sealedOrder).toEqual(['child', 'parent']);
+			expect(parent.outcome?.cleanupErrors).toEqual([
+				expect.objectContaining({ message: 'child-late-cleanup' })
+			]);
+		});
 	});
 
 	describe('in-operation tracking', () => {
