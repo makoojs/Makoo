@@ -290,6 +290,45 @@ describe('instrument', () => {
 		expect(last()?.[0]?.injections?.[0]?.status).toBe('mounted');
 	});
 
+	it('keeps the replacement row when a same-name injection is re-applied inside one operation', async () => {
+		const { reporter, last } = fakeReporter();
+		const wrapped = instrument(createMakoo, endpoint, reporter);
+		const runtime = wrapped();
+		document.body.innerHTML = '<div id="app"></div>';
+
+		// The hook runs inside a core operation: remove() does not flush there, so the
+		// replacement is already registered when the old injection's removal notice fires.
+		const replacerAdapter: MountAdapter = {
+			mount: () => {
+				runtime.injection('panel').remove();
+				runtime.apply([
+					inject({ name: 'panel', injectAt: '#app', adapter: fakeAdapter, component: {} })
+				]);
+				return {};
+			},
+			unmount: () => {}
+		};
+		// The replacement must happen inside an operation that is not itself an apply carrying
+		// a same-name declaration — otherwise the outer wrapper re-adds the row after the delete.
+		runtime.apply([
+			inject({ name: 'panel', injectAt: '#app', adapter: fakeAdapter, component: {} })
+		]);
+		await vi.waitFor(() => expect(last()?.[0]?.injections).toHaveLength(1));
+
+		runtime.apply([
+			inject({ name: 'replacer', injectAt: '#app', adapter: replacerAdapter, component: {} })
+		]);
+
+		expect(
+			last()?.[0]
+				?.injections.map((injection) => injection.name)
+				.sort()
+		).toEqual(['panel', 'replacer']);
+		expect(
+			last()?.[0]?.injections.find((injection) => injection.name === 'panel')?.status
+		).toBe('mounted');
+	});
+
 	it('drops removed injections and disposed runtimes', async () => {
 		const { reporter, last } = fakeReporter();
 		const wrapped = instrument(createMakoo, endpoint, reporter);

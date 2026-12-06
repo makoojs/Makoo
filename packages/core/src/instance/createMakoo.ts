@@ -57,7 +57,7 @@ export function createMakoo(): MakooRuntime {
 			// Teardown has settled by phase ②; failed here means this removal's cleanup failed
 			if (disposeErrors && injection.status === 'failed')
 				disposeErrors.push(injection.lastError as MakooError);
-			emit({ type: 'injection-removed', name: injection.name });
+			emit({ type: 'injection-removed', name: injection.name, injection });
 		},
 		() => {
 			if (!disposeErrors) return;

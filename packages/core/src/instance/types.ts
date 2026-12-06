@@ -7,7 +7,8 @@ import type { ListenerInjection } from '../injections/listen/listen';
 /**
  * An instance-level notice, delivered after the fact it reports has been committed.
  *
- * - `injection-removed`: a top-level injection finished cleanup and left the instance.
+ * - `injection-removed`: a top-level injection finished cleanup and left the instance;
+ *   `injection` is the injection object that left.
  * - `instance-disposed`: {@link MakooRuntime.dispose} finished tearing down every injection;
  *   `error` is the aggregate cleanup failure when one or more removals failed.
  * - `diagnostic`: a failure reported outside the caller's control flow: a throwing status
@@ -16,7 +17,11 @@ import type { ListenerInjection } from '../injections/listen/listen';
  *   `child` names the Child Injection the failure belongs to.
  */
 export type ObservationNotice =
-	| { type: 'injection-removed'; name: string }
+	| {
+			type: 'injection-removed';
+			name: string;
+			injection: ComponentInjection | ComponentEachInjection | ListenerInjection;
+	  }
 	| { type: 'instance-disposed'; error?: MakooError }
 	| { type: 'diagnostic'; name?: string; child?: string; error: MakooError };
 

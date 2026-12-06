@@ -235,7 +235,9 @@ describe('core instance', () => {
 			click.remove();
 
 			// remove() frees the name regardless of the cleanup result; the residue lock guards re-apply
-			expect(notices).toEqual([{ type: 'injection-removed', name: 'click' }]);
+			expect(notices).toEqual([
+				{ type: 'injection-removed', name: 'click', injection: click }
+			]);
 			expect(click.status).toBe('failed');
 			expect(click.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 			expect(() => core.listener('click')).toThrow(
@@ -354,13 +356,16 @@ describe('core instance', () => {
 				inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} }),
 				listen({ name: 'last', listenAt: '#play', type: 'click', callback: vi.fn() })
 			]);
+			const first = core.listener('first');
+			const panel = core.injection('panel');
+			const last = core.listener('last');
 			const notices: ObservationNotice[] = [];
 			core.observe((notice) => notices.push(notice));
 			core.dispose();
 			expect(notices).toEqual([
-				{ type: 'injection-removed', name: 'first' },
-				{ type: 'injection-removed', name: 'panel' },
-				{ type: 'injection-removed', name: 'last' },
+				{ type: 'injection-removed', name: 'first', injection: first },
+				{ type: 'injection-removed', name: 'panel', injection: panel },
+				{ type: 'injection-removed', name: 'last', injection: last },
 				{ type: 'instance-disposed' }
 			]);
 		});

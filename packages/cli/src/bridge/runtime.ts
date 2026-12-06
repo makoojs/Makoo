@@ -252,7 +252,10 @@ export function instrument(
 
 		runtime.observe((notice) => {
 			if (notice.type === 'injection-removed') {
-				row.injections.delete(notice.name);
+				// The name may already belong to a same-name replacement; drop the row only
+				// when it still tracks the injection that actually left.
+				if (row.injections.get(notice.name) === notice.injection)
+					row.injections.delete(notice.name);
 			} else if (notice.type === 'instance-disposed') {
 				runtimes.delete(runtimeId);
 			} else {

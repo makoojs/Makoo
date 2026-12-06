@@ -236,7 +236,11 @@ The callback of [`core.observe()`](./instance.md#observe) receives observation n
 
 ```ts
 type ObservationNotice =
-  | { type: 'injection-removed'; name: string }
+  | {
+      type: 'injection-removed';
+      name: string;
+      injection: ComponentInjection | ComponentEachInjection | ListenerInjection;
+    }
   | { type: 'instance-disposed'; error?: MakooError }
   | { type: 'diagnostic'; name?: string; child?: string; error: MakooError };
 
@@ -245,7 +249,7 @@ type ObservationHandler = (notice: ObservationNotice) => void;
 
 | Notice | When it is emitted |
 | --- | --- |
-| `injection-removed` | A top-level injection left the instance registry |
+| `injection-removed` | A top-level injection left the instance registry; `injection` is the injection object that left |
 | `instance-disposed` | `dispose()` has processed all injections; emitted once per instance. `error` is the aggregate `MAKOO_INSTANCE_CLEANUP_FAILED` when one or more removals produced cleanup failures during this disposal |
 | `diagnostic` | A failure reported outside the caller's control flow: a throwing status subscriber or event handler, a Child Injection that failed on its own, or a throwing observer callback (one that throws while handling a `diagnostic` notice is only printed, to avoid recursion) |
 

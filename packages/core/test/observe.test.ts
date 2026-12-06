@@ -38,7 +38,7 @@ describe('instance observation', () => {
 		const panel = core.injection('panel');
 		if (panel.kind !== 'component') throw new Error('Expected component');
 		panel.remove();
-		expect(notices).toEqual([{ type: 'injection-removed', name: 'panel' }]);
+		expect(notices).toEqual([{ type: 'injection-removed', name: 'panel', injection: panel }]);
 	});
 
 	it('notifies injection-removed even when remove cleanup fails and locks the element', () => {
@@ -65,7 +65,7 @@ describe('instance observation', () => {
 		expect(() => core.injection('panel')).toThrow(
 			expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
 		);
-		expect(notices).toEqual([{ type: 'injection-removed', name: 'panel' }]);
+		expect(notices).toEqual([{ type: 'injection-removed', name: 'panel', injection: panel }]);
 	});
 
 	it('does not notify after unsubscribe', async () => {
@@ -108,8 +108,9 @@ describe('instance observation', () => {
 		core.listener('one').remove();
 		expect(order).toEqual(['first', 'second']);
 		expect(midFanOut).toEqual([]);
-		core.listener('two').remove();
-		expect(midFanOut).toEqual([{ type: 'injection-removed', name: 'two' }]);
+		const two = core.listener('two');
+		two.remove();
+		expect(midFanOut).toEqual([{ type: 'injection-removed', name: 'two', injection: two }]);
 	});
 
 	it('on dispose emits injection-removed for each success then one instance-disposed', () => {
@@ -124,14 +125,16 @@ describe('instance observation', () => {
 			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} }),
 			listen({ name: 'click', listenAt: '#play', type: 'click', callback: vi.fn() })
 		]);
+		const panel = core.injection('panel');
+		const click = core.listener('click');
 		const notices: ObservationNotice[] = [];
 		core.observe((notice) => {
 			notices.push(notice);
 		});
 		core.dispose();
 		expect(notices).toEqual([
-			{ type: 'injection-removed', name: 'panel' },
-			{ type: 'injection-removed', name: 'click' },
+			{ type: 'injection-removed', name: 'panel', injection: panel },
+			{ type: 'injection-removed', name: 'click', injection: click },
 			{ type: 'instance-disposed' }
 		]);
 		expect(() => core.observe(() => {})).toThrow(

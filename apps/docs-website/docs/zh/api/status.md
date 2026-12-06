@@ -236,7 +236,11 @@ if (badges.kind === 'component-each') {
 
 ```ts
 type ObservationNotice =
-  | { type: 'injection-removed'; name: string }
+  | {
+      type: 'injection-removed';
+      name: string;
+      injection: ComponentInjection | ComponentEachInjection | ListenerInjection;
+    }
   | { type: 'instance-disposed'; error?: MakooError }
   | { type: 'diagnostic'; name?: string; child?: string; error: MakooError };
 
@@ -245,7 +249,7 @@ type ObservationHandler = (notice: ObservationNotice) => void;
 
 | 通知 | 发出时机 |
 | --- | --- |
-| `injection-removed` | 顶层注入离开实例登记 |
+| `injection-removed` | 顶层注入离开实例登记；`injection` 是离开的注入对象 |
 | `instance-disposed` | `dispose()` 处理完所有注入；每个实例只发一次。有一个或多个移除在本次销毁过程中产生清理失败时，`error` 是聚合的 `MAKOO_INSTANCE_CLEANUP_FAILED` |
 | `diagnostic` | 不经过调用方控制流的失败报告：抛错的状态订阅者或事件处理函数、独立失败的子注入，或抛错的观察者回调（在处理 `diagnostic` 通知时抛错的回调只打印，避免递归） |
 
