@@ -103,15 +103,17 @@ Scope is the lifecycle backbone of the runtime, independent of both the DOM and 
 - **Teardown order**: ending a Scope proceeds strictly in this order:
   1. mark as ended (preventing re-entry);
   2. end all child Scopes with reason `stopped` and collect their cleanup errors;
-  3. run this Scope's own cleanups in **reverse registration order**, collecting any thrown errors without aborting remaining cleanups;
-  4. record the outcome (`reason`, `error`, `cleanupErrors`) and invoke the `ended` callback;
-  5. if a live parent exists, apply supervision to decide whether the parent fails.
-- **Setup throwing**: if `setup` throws, the Scope ends as `failed`. If `setup` ended its own Scope before throwing, the outcome is already settled and the error is only logged to the console.
+  3. run this Scope's own cleanups in **reverse registration order**, collecting any thrown errors without aborting remaining cleanups.
+- **Sealing**: a Scope does not report right after its teardown. It seals once its `setup` frame has exited, its teardown has finished, and every child Scope has detached; each of these events retries the attempt. On sealing, in order:
+  1. the outcome (`reason`, `error`, `cleanupErrors`) is frozen and the `ended` callback runs;
+  2. the Scope detaches from its parent, and its cleanup errors join the parent's outcome under the supervision rules;
+  3. the parent's seal is attempted, so reporting cascades bottom-up.
+- **Setup throwing**: if `setup` throws, the Scope ends as `failed` with that error. If `setup` ended its own Scope before throwing, the outcome still fails with the thrown error, unless it already carries one.
 - **Supervision** (chosen at spawn time):
   - `escalate`: if a child ends with an error or cleanup errors while its parent is still live, the parent ends as `failed`. An execution error may be mapped during escalation (for example, an Attached Listener failure maps to `MAKOO_ATTACHED_LISTENER_FAILED`), while the child's own outcome keeps the original error; cleanup-only escalation is not mapped.
   - `isolate`: a child ending on its own does not affect a live parent.
   - One invariant holds under both policies: **whenever a parent ends and tears down its children, every child's cleanup errors fold into the parent's outcome**.
-- **Transitioning**: while any Scope in the tree is running `setup` or teardown, the whole tree is transitioning. Calling `start()` during a transition does not interrupt it; the start is deferred to flush.
+- **Transitioning**: while any Scope in the tree is running `setup`, teardown, or reporting (sealing and its upward cascade), the whole tree is transitioning. Calling `start()` during a transition does not interrupt it; the start is deferred to flush.
 
 ### 3.2 Scope Hierarchy by Injection Kind
 
