@@ -71,8 +71,10 @@ export function useAttachedListener(name: string): VueAttachedListener {
 	const listener = injection.kind === 'component' ? injection.attachedListeners[name] : undefined;
 	if (!listener) {
 		throw vueErrors.createThrowable('MAKOO_VUE_LISTENER_NOT_FOUND', {
-			name,
-			injection: injection.name
+			details: {
+				name,
+				injection: injection.name
+			}
 		});
 	}
 	const statusSnapshot = shallowRef(listener.status);

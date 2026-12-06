@@ -55,11 +55,11 @@ describe('control races and cleanup failure', () => {
 		const host = hostElement();
 		const frameworkCleanup = new Error('framework cleanup failed');
 		const mountCause = new Error('mount failed');
-		const mountError = coreErrors.createRecorded(
-			'MAKOO_MOUNT_CLEANUP_FAILED',
-			{ name: 'panel' },
-			{ cause: mountCause, errors: [frameworkCleanup] }
-		);
+		const mountError = coreErrors.createRecorded('MAKOO_MOUNT_CLEANUP_FAILED', {
+			details: { name: 'panel' },
+			cause: mountCause,
+			errors: [frameworkCleanup]
+		});
 		const containerError = new Error('container cleanup failed');
 		const unmount = vi.fn();
 		const mount = vi.fn(({ container }: AdapterMountParams) => {

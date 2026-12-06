@@ -74,11 +74,11 @@ type MountedInjection =
 ```ts
 import { coreErrors } from '@makoojs/core';
 
-throw coreErrors.createRecorded(
-  'MAKOO_MOUNT_CLEANUP_FAILED',
-  { name: injection.name },
-  { cause, errors: cleanupErrors }
-);
+throw coreErrors.createRecorded('MAKOO_MOUNT_CLEANUP_FAILED', {
+  details: { name: injection.name },
+  cause,
+  errors: cleanupErrors
+});
 ```
 
 Core 把它视为清理失败。这一轮的 `lastError` 是聚合的 `MAKOO_INJECTION_CLEANUP_FAILED`，它的 `errors` 依次是：
@@ -118,4 +118,4 @@ const myErrorTable = {
 export const myErrors = defineMakooErrors(myErrorTable);
 ```
 
-`defineMakooErrors()` 返回三个构造器：`create` 覆盖所有错误码；`createThrowable` 类型上只接受 `configuration`/`control` 码，`createRecorded` 只接受 `execution`/`cleanup` 码。它们在编译期限定每个构造器接受哪些分类，而不限定创建出的错误实际用在哪里——上面的挂载失败契约本身就是抛出 recorded `cleanup` 错误的例子。这样创建的错误在 `code` 之外带有 `category`、`details` 和可选的 `errors`；行必须声明 `aggregate: true`，其构造器才能在编译期接受 `errors`。见[错误](./errors.md)。
+三个构造器的输入都是单对象，`details`、`cause`、`errors` 并列，没有位置参数：`create('CODE', { details: { name }, cause })`。`defineMakooErrors()` 返回三个构造器：`create` 覆盖所有错误码；`createThrowable` 类型上只接受 `configuration`/`control` 码，`createRecorded` 只接受 `execution`/`cleanup` 码。它们在编译期限定每个构造器接受哪些分类，而不限定创建出的错误实际用在哪里——上面的挂载失败契约本身就是抛出 recorded `cleanup` 错误的例子。这样创建的错误在 `code` 之外带有 `category`、`details` 和可选的 `errors`；行必须声明 `aggregate: true`，其构造器才能在编译期接受 `errors`。见[错误](./errors.md)。

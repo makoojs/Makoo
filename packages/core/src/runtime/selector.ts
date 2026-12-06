@@ -5,7 +5,9 @@ export function checkSelector(field: string, selector: string): void {
 		document.createDocumentFragment().querySelector(selector);
 	} catch {
 		throw coreErrors.createThrowable('MAKOO_DECLARATION_INVALID', {
-			reason: `${field}: Expected a valid CSS selector, got "${selector}"`
+			details: {
+				reason: `${field}: Expected a valid CSS selector, got "${selector}"`
+			}
 		});
 	}
 }

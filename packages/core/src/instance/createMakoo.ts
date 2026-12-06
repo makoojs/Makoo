@@ -127,7 +127,9 @@ export function createMakoo(): MakooRuntime {
 	function applyDeclarations(declarations: readonly InjectionDeclaration[]): void {
 		if (declarations.length === 0) {
 			throw coreErrors.createThrowable('MAKOO_DECLARATION_INVALID', {
-				reason: 'Expected a non-empty array of declarations'
+				details: {
+					reason: 'Expected a non-empty array of declarations'
+				}
 			});
 		}
 		const routedDecls = declarations.map(routeDeclaration);
@@ -139,7 +141,9 @@ export function createMakoo(): MakooRuntime {
 		for (const declEntry of routedDecls) {
 			if (injectionNames.has(declEntry.name)) {
 				throw coreErrors.createThrowable('MAKOO_INJECTION_NAME_CONFLICT', {
-					name: declEntry.name
+					details: {
+						name: declEntry.name
+					}
 				});
 			}
 			injectionNames.add(declEntry.name);
@@ -151,7 +155,9 @@ export function createMakoo(): MakooRuntime {
 		const injectionKind = kinds[input.kind];
 		if (!injectionKind) {
 			throw coreErrors.createThrowable('MAKOO_DECLARATION_INVALID', {
-				reason: 'Invalid declaration\nkind: Expected listener, component, or component-each'
+				details: {
+					reason: 'Invalid declaration\nkind: Expected listener, component, or component-each'
+				}
 			});
 		}
 		const resolved = injectionKind.resolve(input);
@@ -182,13 +188,13 @@ export function createMakoo(): MakooRuntime {
 		const injection = injections.get(name);
 		if (injection?.kind === 'component' || injection?.kind === 'component-each')
 			return injection;
-		throw coreErrors.createThrowable('MAKOO_INJECTION_NOT_FOUND', { name });
+		throw coreErrors.createThrowable('MAKOO_INJECTION_NOT_FOUND', { details: { name } });
 	}
 
 	function getListenerInjection(name: string): ListenerInjection {
 		const injection = injections.get(name);
 		if (injection?.kind !== 'listener') {
-			throw coreErrors.createThrowable('MAKOO_INJECTION_NOT_FOUND', { name });
+			throw coreErrors.createThrowable('MAKOO_INJECTION_NOT_FOUND', { details: { name } });
 		}
 		return injection;
 	}

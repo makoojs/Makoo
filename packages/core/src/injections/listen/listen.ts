@@ -63,11 +63,10 @@ function bindListener(
 ): void {
 	const handler = (event: Event) => {
 		const report = (cause: unknown) => {
-			const error = coreErrors.create(
-				'MAKOO_LISTENER_CALLBACK_FAILED',
-				{ name: declaration.name },
-				{ cause }
-			);
+			const error = coreErrors.create('MAKOO_LISTENER_CALLBACK_FAILED', {
+				details: { name: declaration.name },
+				cause
+			});
 			console.error(error);
 			setupContext.diagnostic(error);
 		};
@@ -81,11 +80,10 @@ function bindListener(
 	try {
 		element.addEventListener(declaration.type, handler, { capture: declaration.capture });
 	} catch (cause) {
-		throw coreErrors.createRecorded(
-			'MAKOO_LISTENER_BIND_FAILED',
-			{ name: declaration.name },
-			{ cause }
-		);
+		throw coreErrors.createRecorded('MAKOO_LISTENER_BIND_FAILED', {
+			details: { name: declaration.name },
+			cause
+		});
 	}
 	setupContext.onCleanup(() => {
 		try {
@@ -93,11 +91,10 @@ function bindListener(
 				capture: declaration.capture
 			});
 		} catch (cause) {
-			throw coreErrors.createRecorded(
-				'MAKOO_LISTENER_UNBIND_FAILED',
-				{ name: declaration.name },
-				{ cause }
-			);
+			throw coreErrors.createRecorded('MAKOO_LISTENER_UNBIND_FAILED', {
+				details: { name: declaration.name },
+				cause
+			});
 		}
 	});
 }

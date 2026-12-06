@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coreErrors, isMakooError, MakooError } from '../src';
+import { coreErrors, defineMakooErrors, isMakooError, MakooError } from '../src';
 
 describe('MakooError', () => {
 	it('keeps the message unchanged and requires a code', () => {
@@ -35,9 +35,11 @@ describe('MakooError', () => {
 describe('coreErrors', () => {
 	it('creates an error carrying code, category, details and the table message', () => {
 		const error = coreErrors.create('MAKOO_TARGET_WAIT_TIMEOUT', {
-			name: 'panel',
-			selector: '#host',
-			timeout: 15000
+			details: {
+				name: 'panel',
+				selector: '#host',
+				timeout: 15000
+			}
 		});
 
 		expect(error).toBeInstanceOf(MakooError);
@@ -61,13 +63,13 @@ describe('coreErrors', () => {
 	});
 
 	it('keeps cause and aggregates errors with one line per direct error', () => {
-		const child = coreErrors.create('MAKOO_UNMOUNT_FAILED', { name: 'panel' });
+		const child = coreErrors.create('MAKOO_UNMOUNT_FAILED', { details: { name: 'panel' } });
 		const cause = new Error('root');
-		const error = coreErrors.create(
-			'MAKOO_INJECTION_CLEANUP_FAILED',
-			{ name: 'panel' },
-			{ cause, errors: [child, 'plain'] }
-		);
+		const error = coreErrors.create('MAKOO_INJECTION_CLEANUP_FAILED', {
+			details: { name: 'panel' },
+			cause,
+			errors: [child, 'plain']
+		});
 
 		expect(error.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 		expect(error.category).toBe('cleanup');
@@ -80,9 +82,13 @@ describe('coreErrors', () => {
 
 	it('exposes createThrowable for configuration and control codes', () => {
 		const configuration = coreErrors.createThrowable('MAKOO_INJECTION_NAME_CONFLICT', {
-			name: 'vue'
+			details: {
+				name: 'vue'
+			}
 		});
-		const control = coreErrors.createThrowable('MAKOO_INJECTION_REMOVED', { name: 'panel' });
+		const control = coreErrors.createThrowable('MAKOO_INJECTION_REMOVED', {
+			details: { name: 'panel' }
+		});
 
 		expect(configuration.category).toBe('configuration');
 		expect(configuration.message).toContain('"vue"');
@@ -100,6 +106,44 @@ describe('coreErrors', () => {
 		expect(plain.cause).toBe(cause);
 		expect(aggregate.errors).toEqual(['a', 'b']);
 		expect(aggregate.message).toBe(['Failed to dispose core', 'a', 'b'].join('\n'));
+	});
+});
+
+describe('defineMakooErrors input shape', () => {
+	it('passes details through rows whose message parameter has a default value', () => {
+		const errors = defineMakooErrors({
+			TEST_DEFAULT_DETAILS: {
+				category: 'control',
+				message: (details = { name: 'default' }) => `Row for ${details.name}`
+			}
+		});
+
+		const error = errors.create('TEST_DEFAULT_DETAILS', { details: { name: 'actual' } });
+
+		expect(error.message).toBe('Row for actual');
+		expect(error.details).toEqual({ name: 'actual' });
+	});
+
+	it('combines details with cause and aggregate errors in one input object', () => {
+		const errors = defineMakooErrors({
+			TEST_AGGREGATE: {
+				category: 'execution',
+				aggregate: true,
+				message: (details: { name: string }) => `Row for ${details.name}`
+			}
+		});
+		const cause = new Error('root');
+
+		const error = errors.create('TEST_AGGREGATE', {
+			details: { name: 'panel' },
+			cause,
+			errors: ['a', 'b']
+		});
+
+		expect(error.details).toEqual({ name: 'panel' });
+		expect(error.cause).toBe(cause);
+		expect(error.errors).toEqual(['a', 'b']);
+		expect(error.message).toBe(['Row for panel', 'a', 'b'].join('\n'));
 	});
 });
 

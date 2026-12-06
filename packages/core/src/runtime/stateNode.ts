@@ -178,7 +178,9 @@ export function createStateTree(options: {
 			match(mode: 'first' | 'all', selector: string, ...rest: unknown[]) {
 				const frame = currentFrame;
 				if (frame?.round !== round)
-					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', { call: 'match' });
+					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', {
+						details: { call: 'match' }
+					});
 				const [declaration, appearanceSetup] = (
 					mode === 'first' ? rest : [{}, rest[0]]
 				) as [
@@ -229,9 +231,13 @@ export function createStateTree(options: {
 			mount(declaration: MountDeclaration) {
 				const frame = currentFrame;
 				if (frame?.round !== round)
-					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', { call: 'mount' });
+					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', {
+						details: { call: 'mount' }
+					});
 				if (!frame.appearance)
-					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_MATCH', { call: 'mount' });
+					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_MATCH', {
+						details: { call: 'mount' }
+					});
 				host.mount(
 					{ appearance: frame.appearance, injection: frame.injection, name: round.name },
 					declaration
@@ -240,7 +246,9 @@ export function createStateTree(options: {
 			onCleanup(fn) {
 				if (currentFrame?.round !== round)
 					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', {
-						call: 'onCleanup'
+						details: {
+							call: 'onCleanup'
+						}
 					});
 				currentFrame.scope.onCleanup(fn);
 			}
@@ -303,12 +311,18 @@ export function createStateTree(options: {
 			bind(injection) {
 				const frame = currentFrame;
 				if (!frame)
-					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', { call: 'bind' });
+					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', {
+						details: { call: 'bind' }
+					});
 				if (!frame.appearance)
-					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_MATCH', { call: 'bind' });
+					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_MATCH', {
+						details: { call: 'bind' }
+					});
 				if (source?.kind === 'bound')
 					throw coreErrors.createThrowable('MAKOO_STATE_NODE_ALREADY_BOUND', {
-						name: nodeName
+						details: {
+							name: nodeName
+						}
 					});
 				source = { appearance: frame.appearance, isReady: false, kind: 'bound' };
 				frame.injection = injection;
@@ -319,7 +333,9 @@ export function createStateTree(options: {
 				const frame = currentFrame;
 				if (!frame)
 					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', {
-						call: 'launch'
+						details: {
+							call: 'launch'
+						}
 					});
 				if (frame.scope.isEnded) return;
 				lastError = undefined;
@@ -396,11 +412,10 @@ function createStateNotifier(owner: string, getSnapshot: () => StateSnapshot): S
 				try {
 					fn();
 				} catch (cause) {
-					const error = coreErrors.create(
-						'MAKOO_STATE_SUBSCRIBER_FAILED',
-						{ owner },
-						{ cause }
-					);
+					const error = coreErrors.create('MAKOO_STATE_SUBSCRIBER_FAILED', {
+						details: { owner },
+						cause
+					});
 					console.error(error);
 					diagnostic(error);
 				}
@@ -448,10 +463,9 @@ function hasScopeErrors(outcome: Omit<ScopeOutcome, 'reason'> | undefined): bool
 /** The execution error, or a cleanup aggregate with the execution error first. */
 function outcomeError(outcome: Omit<ScopeOutcome, 'reason'>, name: string): MakooError {
 	return outcome.cleanupErrors.length
-		? coreErrors.createRecorded(
-				'MAKOO_INJECTION_CLEANUP_FAILED',
-				{ name },
-				{ errors: [outcome.error, ...outcome.cleanupErrors].filter((e) => e !== undefined) }
-			)
+		? coreErrors.createRecorded('MAKOO_INJECTION_CLEANUP_FAILED', {
+				details: { name },
+				errors: [outcome.error, ...outcome.cleanupErrors].filter((e) => e !== undefined)
+			})
 		: (outcome.error as MakooError);
 }

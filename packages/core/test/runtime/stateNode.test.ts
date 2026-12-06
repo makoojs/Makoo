@@ -246,7 +246,9 @@ describe('state node', () => {
 		document.body.innerHTML = '<div class="t"></div>';
 		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const { diagnostics, spawn } = createHarness();
-		const thrown = coreErrors.createRecorded('MAKOO_MOUNT_FAILED', { name: 'group#0' });
+		const thrown = coreErrors.createRecorded('MAKOO_MOUNT_FAILED', {
+			details: { name: 'group#0' }
+		});
 		let failNext = true;
 		const group = spawn(
 			eachKind(() => {

@@ -47,11 +47,11 @@ export const vueAdapter: VueMountAdapter = {
 				cleanupErrors.push(vueErrors.createRecorded('MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED'));
 			}
 			if (cleanupErrors.length === 0) throw cause;
-			throw coreErrors.createRecorded(
-				'MAKOO_MOUNT_CLEANUP_FAILED',
-				{ name: injection.name },
-				{ cause, errors: cleanupErrors }
-			);
+			throw coreErrors.createRecorded('MAKOO_MOUNT_CLEANUP_FAILED', {
+				details: { name: injection.name },
+				cause,
+				errors: cleanupErrors
+			});
 		}
 	},
 	unmount(app) {

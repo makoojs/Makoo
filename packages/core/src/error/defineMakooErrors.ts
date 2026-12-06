@@ -21,13 +21,18 @@ type OptionsOf<Row> = Row extends { readonly aggregate: true }
 	: { readonly cause?: unknown; readonly errors?: never };
 
 /**
- * Rows declared with a zero-parameter `message` take options directly; rows whose `message`
- * declares one details parameter require `details` first. Detected at call time via
- * `message.length`, matching how the rows are declared.
+ * Creation takes a single input object: `details` plus the options keys side by side, so
+ * argument positions are never inferred from the row's `message` arity. Rows whose `message`
+ * declares a details parameter require the `details` key; other rows may not pass it.
  */
+type CreateInput<Row> = OptionsOf<Row> &
+	([DetailsOf<Row>] extends [undefined]
+		? { readonly details?: undefined }
+		: { readonly details: DetailsOf<Row> });
+
 type CreateArgs<Row> = [DetailsOf<Row>] extends [undefined]
-	? [options?: OptionsOf<Row>]
-	: [details: DetailsOf<Row>, options?: OptionsOf<Row>];
+	? [input?: CreateInput<Row>]
+	: [input: CreateInput<Row>];
 
 /** A `MakooError` narrowed to one code and its declared details. */
 type MakooErrorFor<Code extends string, Details> = MakooError & {
@@ -62,19 +67,18 @@ export function defineMakooErrors<Table extends MakooErrorTable>(table: Table) {
 			category: ErrorCategory;
 			message: (d: unknown) => string;
 		};
-		const hasDetails = row.message.length > 0;
-		const details = hasDetails ? args[0] : undefined;
-		const options = (hasDetails ? args[1] : args[0]) as
-			| { cause?: unknown; errors?: readonly unknown[] }
+		const input = args[0] as
+			| { details?: unknown; cause?: unknown; errors?: readonly unknown[] }
 			| undefined;
+		const details = input?.details;
 		let message = row.message(details);
-		if (options?.errors?.length) message = aggregateMessage(message, options.errors);
+		if (input?.errors?.length) message = aggregateMessage(message, input.errors);
 		return new MakooError(message, {
 			category: row.category,
-			cause: options?.cause,
+			cause: input?.cause,
 			code,
 			details,
-			errors: options?.errors
+			errors: input?.errors
 		}) as Created<C>;
 	}
 

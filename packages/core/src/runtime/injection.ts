@@ -143,7 +143,8 @@ export function createInjection<Injection extends BaseInjection, Resolved>(
 		start() {
 			// A disposed instance answers MAKOO_INSTANCE_DISPOSED even for the injections it just removed.
 			host.assertOpen();
-			if (removed) throw coreErrors.createThrowable('MAKOO_INJECTION_REMOVED', { name });
+			if (removed)
+				throw coreErrors.createThrowable('MAKOO_INJECTION_REMOVED', { details: { name } });
 			if (root.isTransitioning) {
 				// This injection is mid setup/teardown: only set the flag, the start runs at flush time
 				if (!hasDeferredStart) {

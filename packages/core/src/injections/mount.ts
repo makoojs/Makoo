@@ -34,7 +34,10 @@ export function mount(target: MountTarget, options: MountOptions): void {
 		try {
 			container.remove();
 		} catch (cause) {
-			throw coreErrors.createRecorded('MAKOO_CONTAINER_REMOVE_FAILED', { name }, { cause });
+			throw coreErrors.createRecorded('MAKOO_CONTAINER_REMOVE_FAILED', {
+				details: { name },
+				cause
+			});
 		}
 	});
 
@@ -50,18 +53,17 @@ export function mount(target: MountTarget, options: MountOptions): void {
 		const adapterCleanup =
 			isMakooError(cause) && cause.code === 'MAKOO_MOUNT_CLEANUP_FAILED' ? cause : undefined;
 		if (adapterCleanup?.errors) scope.addCleanupErrors(adapterCleanup.errors);
-		throw coreErrors.createRecorded(
-			'MAKOO_MOUNT_FAILED',
-			{ name },
-			{ cause: adapterCleanup ? adapterCleanup.cause : cause }
-		);
+		throw coreErrors.createRecorded('MAKOO_MOUNT_FAILED', {
+			details: { name },
+			cause: adapterCleanup ? adapterCleanup.cause : cause
+		});
 	}
 
 	scope.onCleanup(() => {
 		try {
 			adapter.unmount(handle);
 		} catch (cause) {
-			throw coreErrors.createRecorded('MAKOO_UNMOUNT_FAILED', { name }, { cause });
+			throw coreErrors.createRecorded('MAKOO_UNMOUNT_FAILED', { details: { name }, cause });
 		}
 	});
 

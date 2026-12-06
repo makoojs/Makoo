@@ -43,10 +43,14 @@ function resolveBridgeAddress(options: MakooDevOptions): BridgeAddress {
 	const port = options.port ?? 9999;
 	const host = options.host ?? '127.0.0.1';
 	if (!Number.isInteger(port) || port < 1 || port > 65535) {
-		throw cliErrors.createThrowable('MAKOO_DEV_PORT_INVALID', { port: options.port });
+		throw cliErrors.createThrowable('MAKOO_DEV_PORT_INVALID', {
+			details: { port: options.port }
+		});
 	}
 	if (host !== 'localhost' && isIP(host) === 0) {
-		throw cliErrors.createThrowable('MAKOO_DEV_HOST_INVALID', { host: options.host });
+		throw cliErrors.createThrowable('MAKOO_DEV_HOST_INVALID', {
+			details: { host: options.host }
+		});
 	}
 	return { host, port };
 }

@@ -41,11 +41,11 @@ export const reactAdapter: ReactMountAdapter = {
 			try {
 				root.unmount();
 			} catch (unmountCause) {
-				throw coreErrors.createRecorded(
-					'MAKOO_MOUNT_CLEANUP_FAILED',
-					{ name: injection.name },
-					{ cause, errors: [unmountCause] }
-				);
+				throw coreErrors.createRecorded('MAKOO_MOUNT_CLEANUP_FAILED', {
+					details: { name: injection.name },
+					cause,
+					errors: [unmountCause]
+				});
 			}
 			throw cause;
 		}

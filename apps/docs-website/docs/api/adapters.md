@@ -74,11 +74,11 @@ The commands meaningful to a component while it is mounted: control methods only
 ```ts
 import { coreErrors } from '@makoojs/core';
 
-throw coreErrors.createRecorded(
-  'MAKOO_MOUNT_CLEANUP_FAILED',
-  { name: injection.name },
-  { cause, errors: cleanupErrors }
-);
+throw coreErrors.createRecorded('MAKOO_MOUNT_CLEANUP_FAILED', {
+  details: { name: injection.name },
+  cause,
+  errors: cleanupErrors
+});
 ```
 
 Core treats it as a cleanup failure. The round's `lastError` is an aggregate `MAKOO_INJECTION_CLEANUP_FAILED` whose `errors` are, in order:
@@ -118,4 +118,4 @@ const myErrorTable = {
 export const myErrors = defineMakooErrors(myErrorTable);
 ```
 
-`defineMakooErrors()` returns three creators: `create` covers every code, while `createThrowable` is typed to `configuration`/`control` codes and `createRecorded` to `execution`/`cleanup` codes. They restrict which categories each creator accepts at compile time, not where the created error is actually used — the mount-failure contract above is itself an example of throwing a recorded `cleanup` error. Errors created this way carry `category`, `details`, and optional `errors` alongside `code`; a row must declare `aggregate: true` for its creators to accept `errors` at compile time. See [Errors](./errors.md).
+All three take a single input object with `details`, `cause`, and `errors` side by side, never positional arguments: `create('CODE', { details: { name }, cause })`. `defineMakooErrors()` returns three creators: `create` covers every code, while `createThrowable` is typed to `configuration`/`control` codes and `createRecorded` to `execution`/`cleanup` codes. They restrict which categories each creator accepts at compile time, not where the created error is actually used — the mount-failure contract above is itself an example of throwing a recorded `cleanup` error. Errors created this way carry `category`, `details`, and optional `errors` alongside `code`; a row must declare `aggregate: true` for its creators to accept `errors` at compile time. See [Errors](./errors.md).

@@ -75,8 +75,10 @@ describe('scope', () => {
 		it('records a failed outcome with the error after fail', () => {
 			const scope = createRootScope();
 			const error = coreErrors.createRecorded('MAKOO_TARGET_DETACHED', {
-				name: 'x',
-				selector: '#x'
+				details: {
+					name: 'x',
+					selector: '#x'
+				}
 			});
 			scope.fail(error);
 			expect(scope.outcome).toEqual({ reason: 'failed', error, cleanupErrors: [] });

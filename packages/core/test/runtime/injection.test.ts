@@ -116,7 +116,9 @@ describe('injection', () => {
 			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
-			const thrown = coreErrors.createRecorded('MAKOO_MOUNT_FAILED', { name: 'a' });
+			const thrown = coreErrors.createRecorded('MAKOO_MOUNT_FAILED', {
+				details: { name: 'a' }
+			});
 			hooks.setup = () => {
 				throw thrown;
 			};

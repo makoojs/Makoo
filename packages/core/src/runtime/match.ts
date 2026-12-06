@@ -186,8 +186,10 @@ export function match(
 			else
 				scope.fail(
 					coreErrors.createRecorded('MAKOO_TARGET_DETACHED', {
-						name: context.name,
-						selector
+						details: {
+							name: context.name,
+							selector
+						}
 					})
 				);
 		}
@@ -210,10 +212,12 @@ export function match(
 				if (scope.isEnded || hasLiveAppearance()) return;
 				scope.fail(
 					coreErrors.createRecorded('MAKOO_TARGET_WAIT_TIMEOUT', {
-						name: context.name,
-						selector,
-						timeout,
-						...(lockedSkipCount ? { lockedSkipped: lockedSkipCount } : {})
+						details: {
+							name: context.name,
+							selector,
+							timeout,
+							...(lockedSkipCount ? { lockedSkipped: lockedSkipCount } : {})
+						}
 					})
 				);
 			});

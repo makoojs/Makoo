@@ -24,13 +24,17 @@ function checkListeners(declaration: ComponentDeclaration): void {
 	declaration.listeners?.forEach((listener, index) => {
 		if (names.has(listener.name)) {
 			throw coreErrors.createThrowable('MAKOO_INJECTION_NAME_CONFLICT', {
-				name: listener.name,
-				at: `listeners[${index}]`
+				details: {
+					name: listener.name,
+					at: `listeners[${index}]`
+				}
 			});
 		}
 		if ('reinject' in listener && listener.reinject !== undefined) {
 			throw coreErrors.createThrowable('MAKOO_DECLARATION_INVALID', {
-				reason: `Attached listeners inherit the component recovery setting (listeners[${index}].reinject)`
+				details: {
+					reason: `Attached listeners inherit the component recovery setting (listeners[${index}].reinject)`
+				}
 			});
 		}
 		names.add(listener.name);
@@ -84,11 +88,10 @@ export const componentKind: InjectionKind<ComponentDeclaration, ComponentInjecti
 				declaration: listenerDecl,
 				node: injectionContext.stateNode({ name: listenerDecl.name, active: 'bound' }),
 				escalateAs: (cause: unknown) =>
-					coreErrors.createRecorded(
-						'MAKOO_ATTACHED_LISTENER_FAILED',
-						{ name: declaration.name, listener: listenerDecl.name },
-						{ cause }
-					)
+					coreErrors.createRecorded('MAKOO_ATTACHED_LISTENER_FAILED', {
+						details: { name: declaration.name, listener: listenerDecl.name },
+						cause
+					})
 			};
 		});
 		// Listener names are user-controlled keys: a null-prototype record keeps undeclared
