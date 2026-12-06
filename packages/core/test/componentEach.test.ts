@@ -504,6 +504,28 @@ describe('injectEach', () => {
 		expect(badges.children).toEqual([childB]);
 	});
 
+	it('skips elements detached by an earlier mount in the same scan', () => {
+		const first = addBadge('a');
+		const second = addBadge('b');
+		const mount = vi.fn(({ container }: AdapterMountParams) => {
+			if (container.parentElement === first) second.remove();
+			return 'h';
+		});
+		const core = createMakoo();
+		core.apply([
+			injectEach({
+				name: 'badges',
+				injectAt: '.badge',
+				adapter: adapter(mount),
+				component: {}
+			})
+		]);
+		const badges = eachInjection(core, 'badges');
+		handles.push(badges);
+		expect(mount).toHaveBeenCalledTimes(1);
+		expect(badges.children).toHaveLength(1);
+	});
+
 	it('collects newly matching targets while the group stays collecting', async () => {
 		addBadge('a');
 		const mounts: HTMLElement[] = [];

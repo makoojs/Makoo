@@ -118,6 +118,8 @@ export function match(
 			for (const element of document.querySelectorAll(selector)) {
 				if (scope.isEnded) return;
 				if (
+					// The snapshot is stale once user code runs: re-check connectivity at spawn time
+					!element.isConnected ||
 					entries.has(element) ||
 					stoppedElements.has(element) ||
 					isInsideExcludedContainer(element)
