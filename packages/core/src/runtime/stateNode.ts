@@ -163,9 +163,7 @@ export function createStateTree(options: {
 								console.error(lastError);
 							}
 							changed();
-						},
-						// Setup stopped itself and then threw: the outcome stays "stopped", the error only goes to console
-						errorHandles: { uncaughtSetup: (cause) => console.error(cause) }
+						}
 					});
 					changed();
 				}

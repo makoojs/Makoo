@@ -97,20 +97,17 @@ describe('scope', () => {
 			expect(cleanup).toHaveBeenCalled();
 		});
 
-		it('routes a setup error thrown after stopping itself to errorHandles.uncaughtSetup, keeping the stopped outcome', () => {
-			const thrown = new Error('uncaught setup error');
-			const uncaughtSetup = vi.fn();
+		it('fails the outcome when setup stops itself and then throws', () => {
+			const thrown = new Error('setup error after stop');
 			const scope = createRootScope();
 			const child = scope.spawn({
 				setup: (s) => {
 					s.stop();
 					throw thrown;
-				},
-				errorHandles: { uncaughtSetup }
+				}
 			});
 
-			expect(child.outcome).toMatchObject({ reason: 'stopped' });
-			expect(uncaughtSetup).toHaveBeenCalledWith(thrown);
+			expect(child.outcome).toMatchObject({ reason: 'failed', error: thrown });
 		});
 
 		it('calls ended exactly once with the final outcome', () => {

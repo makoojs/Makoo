@@ -128,7 +128,7 @@ describe('control races and cleanup failure', () => {
 		expect(panel.lastError).toBeUndefined();
 	});
 
-	it('keeps outcome stopped when mount stops itself and then throws', () => {
+	it('records the throw as failure when mount stops itself and then throws', () => {
 		hostElement();
 		const core = createMakoo();
 		const plainAdapter = adapter(({ injection }) => {
@@ -141,9 +141,8 @@ describe('control races and cleanup failure', () => {
 		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
-		expect(panel.status).toBe('idle');
-		expect(panel.lastError).toBeUndefined();
-		expect(console.error).toHaveBeenCalled();
+		expect(panel.status).toBe('failed');
+		expect(panel.lastError).toBeDefined();
 	});
 
 	it('cleans up the mount handle once when mount stops itself synchronously', () => {

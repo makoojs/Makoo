@@ -516,6 +516,35 @@ describe('core instance', () => {
 			expect(click.lastError).toBeDefined();
 		});
 
+		it('records a late unmount failure as cleanup failure after a self-stop during mount', () => {
+			const host = document.createElement('section');
+			host.id = 'host';
+			document.body.append(host);
+			let mounts = 0;
+			const selfStopping = adapter(
+				(params) => {
+					mounts++;
+					params.injection.stop();
+					return 'handle';
+				},
+				() => {
+					throw new Error('unmount boom');
+				}
+			);
+			const core = createMakoo();
+			core.apply([
+				inject({ name: 'panel', injectAt: '#host', adapter: selfStopping, component: {} })
+			]);
+			const panel = core.injection('panel');
+			expect(panel.status).toBe('failed');
+			expect(panel.lastError).toMatchObject({ code: 'MAKOO_INJECTION_CLEANUP_FAILED' });
+			panel.remove();
+			core.apply([
+				inject({ name: 'panel', injectAt: '#host', adapter: selfStopping, component: {} })
+			]);
+			expect(mounts).toBe(1);
+		});
+
 		it('notifies in registration order when several listeners change in one delivery', async () => {
 			const parent = document.createElement('div');
 			const first = document.createElement('button');
