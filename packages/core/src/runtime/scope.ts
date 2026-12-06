@@ -107,9 +107,11 @@ function endScope(node: ScopeNode, reason: ScopeOutcome['reason'], error: unknow
 	}
 	// Run this scope's own cleanups in reverse registration order.
 	for (const fn of node.cleanups.reverse()) runCleanup(node, fn);
-	node.tree.depth--;
 	node.isTearingDown = false;
+	// Reporting stays inside the transition window: a start() issued reentrantly from an
+	// `ended` chain (diagnostic observers) defers instead of overtaking this settlement.
 	seal(node);
+	node.tree.depth--;
 }
 
 /** Freezes the outcome once setup, teardown, and all child scopes have finished, then reports upward. */
@@ -210,9 +212,9 @@ function createScopeNode(parent: ScopeNode | undefined, options: ScopeOptions): 
 		thrown = error;
 		didThrow = true;
 	}
-	tree.depth--;
 	node.isSettingUp = false;
 	if (didThrow) endScope(node, 'failed', thrown);
 	seal(node);
+	tree.depth--;
 	return node;
 }

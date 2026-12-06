@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
 	AdapterMountParams,
+	ComponentEachInjection,
 	ComponentInjection,
 	ListenerInjection,
 	MountAdapter
 } from '../src';
-import { coreErrors, createMakoo, inject, listen } from '../src';
+import { coreErrors, createMakoo, inject, injectEach, listen } from '../src';
 
 describe('control races and cleanup failure', () => {
-	const handles: Array<ComponentInjection | ListenerInjection> = [];
+	const handles: Array<ComponentEachInjection | ComponentInjection | ListenerInjection> = [];
 	beforeEach(() => {
 		document.body.replaceChildren();
 		vi.useFakeTimers();
@@ -580,6 +581,45 @@ describe('control races and cleanup failure', () => {
 		await Promise.resolve();
 		expect(play.status).toBe('failed');
 		expect(add).not.toHaveBeenCalled();
+	});
+
+	it('does not overwrite a restarted round with the previous round cleanup failure', async () => {
+		const badge = document.createElement('span');
+		badge.className = 'badge';
+		document.body.append(badge);
+		const core = createMakoo();
+		const throwing = adapter(
+			() => 'h',
+			() => {
+				throw new Error('unmount failed');
+			}
+		);
+		core.apply([
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: throwing, component: {} })
+		]);
+		const badges = core.injection('badges');
+		if (badges.kind !== 'component-each') throw new Error('Expected component-each');
+		handles.push(badges);
+		await Promise.resolve();
+		let restarted = false;
+		core.observe((notice) => {
+			if (restarted || notice.type !== 'diagnostic') return;
+			restarted = true;
+			badges.stop();
+			badges.start();
+		});
+		badge.remove();
+		await Promise.resolve();
+		// The restart issued inside the diagnostic cannot overtake the settling round:
+		// the group stays failed with its own cleanup failure instead of collecting
+		// under an error that belongs to the previous round.
+		expect(restarted).toBe(true);
+		expect(badges.status).toBe('failed');
+		expect(badges.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
+		// Depth bookkeeping returned to zero: a direct start() runs inline, not deferred
+		badges.start();
+		expect(badges.lastError).toBeUndefined();
+		expect(badges.status).toBe('collecting');
 	});
 
 	it('keeps a removed listener from affecting a same-name replacement', () => {
