@@ -211,6 +211,15 @@ export function instrument(
 	const subscriptions = new Map<StatusSource, () => void>();
 
 	const submit = () => {
+		try {
+			submitTable();
+		} catch (cause) {
+			// Instrumentation observes the runtime and must never throw into it or user code.
+			console.error(cause);
+		}
+	};
+
+	const submitTable = () => {
 		const seen = new Set<StatusSource>();
 		const statusOf: StatusOf = (source) => {
 			seen.add(source);
@@ -284,18 +293,27 @@ function serializeError(error: MakooError | undefined): SerializedMakooError | u
 	return { ...serializeErrorNode(error), code: error.code };
 }
 
-function serializeErrorNode(value: unknown): SerializedErrorNode {
+function serializeErrorNode(
+	value: unknown,
+	ancestors: ReadonlySet<unknown> = new Set()
+): SerializedErrorNode {
 	if (value instanceof Error) {
+		// User code can build cyclic error graphs (err.cause = err, self-containing aggregates):
+		// revisiting an ancestor emits a bounded placeholder instead of recursing forever.
+		if (ancestors.has(value))
+			return { message: `[circular] ${value.message}`, name: value.name };
+		const path: ReadonlySet<unknown> = new Set([...ancestors, value]);
 		const node: SerializedErrorNode = { message: value.message, name: value.name };
 		if (isMakooError(value)) {
 			if (value.category !== undefined) node.category = value.category;
 			node.code = value.code;
 			if (value.details !== undefined) node.details = value.details;
-			if (value.errors !== undefined) node.errors = value.errors.map(serializeErrorNode);
+			if (value.errors !== undefined)
+				node.errors = value.errors.map((child) => serializeErrorNode(child, path));
 		} else if (value instanceof AggregateError) {
-			node.errors = value.errors.map(serializeErrorNode);
+			node.errors = value.errors.map((child) => serializeErrorNode(child, path));
 		}
-		if (value.cause !== undefined) node.cause = serializeErrorNode(value.cause);
+		if (value.cause !== undefined) node.cause = serializeErrorNode(value.cause, path);
 		return node;
 	}
 	return { message: String(value) };

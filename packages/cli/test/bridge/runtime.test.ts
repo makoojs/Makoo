@@ -206,6 +206,90 @@ describe('instrument', () => {
 		});
 	});
 
+	it('serializes a self-referencing cause chain with a circular placeholder instead of overflowing', async () => {
+		const { reporter, last } = fakeReporter();
+		const wrapped = instrument(createMakoo, endpoint, reporter);
+		const runtime = wrapped();
+		document.body.innerHTML = '<div id="app"></div>';
+		const cyclic = new Error('cyclic boom');
+		cyclic.cause = cyclic;
+		const adapter: MountAdapter = {
+			mount: () => {
+				throw cyclic;
+			},
+			unmount: () => {}
+		};
+
+		expect(() =>
+			runtime.apply([inject({ name: 'panel', injectAt: '#app', adapter, component: {} })])
+		).not.toThrow();
+
+		const lastError = last()?.[0]?.injections?.[0]?.lastError;
+		expect(lastError).toMatchObject({
+			code: 'MAKOO_MOUNT_FAILED',
+			cause: {
+				message: 'cyclic boom',
+				cause: { message: '[circular] cyclic boom' }
+			}
+		});
+	});
+
+	it('serializes a self-containing AggregateError with a circular placeholder', async () => {
+		const { reporter, last } = fakeReporter();
+		const wrapped = instrument(createMakoo, endpoint, reporter);
+		const runtime = wrapped();
+		document.body.innerHTML = '<div id="app"></div>';
+		const cyclic = new AggregateError([], 'agg boom');
+		cyclic.errors.push(cyclic);
+		const adapter: MountAdapter = {
+			mount: () => {
+				throw cyclic;
+			},
+			unmount: () => {}
+		};
+
+		expect(() =>
+			runtime.apply([inject({ name: 'panel', injectAt: '#app', adapter, component: {} })])
+		).not.toThrow();
+
+		const lastError = last()?.[0]?.injections?.[0]?.lastError;
+		expect(lastError).toMatchObject({
+			code: 'MAKOO_MOUNT_FAILED',
+			cause: {
+				message: 'agg boom',
+				errors: [{ message: '[circular] agg boom' }]
+			}
+		});
+	});
+
+	it('keeps submitting after a cyclic error is stored in lastError', async () => {
+		const { reporter, last, submits } = fakeReporter();
+		const wrapped = instrument(createMakoo, endpoint, reporter);
+		const runtime = wrapped();
+		document.body.innerHTML = '<div id="app"></div>';
+		const cyclic = new Error('cyclic boom');
+		cyclic.cause = cyclic;
+		let fail = true;
+		const adapter: MountAdapter = {
+			mount: () => {
+				if (fail) throw cyclic;
+				return {};
+			},
+			unmount: () => {}
+		};
+		runtime.apply([inject({ name: 'panel', injectAt: '#app', adapter, component: {} })]);
+		await vi.waitFor(() => {
+			expect(last()?.[0]?.injections?.[0]?.status).toBe('failed');
+		});
+		const before = submits.length;
+
+		fail = false;
+		runtime.injection('panel').start();
+
+		expect(submits.length).toBeGreaterThan(before);
+		expect(last()?.[0]?.injections?.[0]?.status).toBe('mounted');
+	});
+
 	it('drops removed injections and disposed runtimes', async () => {
 		const { reporter, last } = fakeReporter();
 		const wrapped = instrument(createMakoo, endpoint, reporter);
