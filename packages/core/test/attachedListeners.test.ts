@@ -74,6 +74,23 @@ describe('attached host listeners', () => {
 		document.body.replaceChildren();
 	});
 
+	it('treats inherited object members as missing listeners', () => {
+		const { panel } = setup([child('play')]);
+
+		expect(panel.attachedListeners.constructor).toBeUndefined();
+		expect(panel.attachedListeners.toString).toBeUndefined();
+		expect(panel.attachedListeners.hasOwnProperty).toBeUndefined();
+	});
+
+	it('keeps a listener named __proto__ enumerable and does not pollute lookups', () => {
+		const { panel } = setup([child('__proto__')]);
+
+		expect(Object.keys(panel.attachedListeners)).toEqual(['__proto__']);
+		expect(panel.attachedListeners.__proto__).toBeDefined();
+		expect(panel.attachedListeners.status).toBeUndefined();
+		expect(panel.attachedListeners.subscribe).toBeUndefined();
+	});
+
 	it('keeps late child diagnostics and old controls isolated from a replacement with the same name', async () => {
 		let rejectHandler!: (error: Error) => void;
 		const callback = vi.fn(

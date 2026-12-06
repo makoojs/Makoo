@@ -91,7 +91,9 @@ export const componentKind: InjectionKind<ComponentDeclaration, ComponentInjecti
 					)
 			};
 		});
-		const attachedListeners: Record<string, ListenerView | undefined> = {};
+		// Listener names are user-controlled keys: a null-prototype record keeps undeclared
+		// names (constructor, toString) reading as undefined and '__proto__' a plain entry.
+		const attachedListeners: Record<string, ListenerView | undefined> = Object.create(null);
 		for (const listener of listeners)
 			attachedListeners[listener.declaration.name] = listener.node.view;
 
