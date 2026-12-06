@@ -1,84 +1,94 @@
+---
+description: 配置组件和监听在网页替换挂载目标后的恢复行为。
+---
+
 # 应对节点替换
 
-单页应用切换视图、重新渲染列表时，常常把你挂载组件的元素整个移除，再创建一个新的。本页说明如何让组件和监听跟着新元素恢复。机制见[注入的生命周期](./lifecycle.md#整体重注入与局部恢复)。
+单页应用切换视图或重新渲染列表时，可能移除挂载目标并创建新元素。本页说明如何让组件和监听在目标被替换后恢复。
 
-## 确认是不是节点替换
+## 确认目标已经离开
 
-出现「组件一开始在，过一会儿消失了」时：
+直接读取注入对象的状态和错误：
 
-1. 读取状态：`core.injection('toolbar').statusHandle.lastError?.code`。
-2. 如果是 `MAKOO_MOUNT_TARGET_DETACHED`，说明挂载目标离开了页面，或组件容器被移除、被移出挂载目标。
-3. 如果是 `MAKOO_ATTACHED_LISTENER_FAILED`，展开 `cause`，查看是哪个附属监听的目标失效了。
+```ts
+const toolbar = core.injection('toolbar');
+console.log(toolbar.status, toolbar.lastError?.code);
+```
 
-也可以在开发者工具的 Elements 面板中观察：元素被替换时，整段节点会闪烁高亮。
+`MAKOO_TARGET_DETACHED` 表示挂载目标或组件容器已与页面断开。附属监听目标离开且不能恢复时，所属组件会以 `MAKOO_ATTACHED_LISTENER_FAILED` 结束。
 
 ## 让组件重新挂载
 
-在声明中开启 `reinject`：
+在组件声明中设置 `reinject: true`：
+
+以下片段假设 `core` 已创建，`inject`、`vueAdapter` 和 `Toolbar` 已导入。
 
 ```ts
 inject({
   name: 'toolbar',
   injectAt: '#header .actions',
-  adapter: 'vue',
+  adapter: vueAdapter,
   component: Toolbar,
   reinject: true
-})
+});
 ```
 
-挂载目标失效后，Core 先完整清理旧的组件和容器，状态变为 `waiting`，再按 `injectAt` 查找新的挂载目标并重新挂载。
+挂载目标或组件容器离开后，Core 清理旧一轮并查找新目标。目标暂时不存在时，注入状态为 `waiting`；超过 `timeout` 后以 `MAKOO_TARGET_WAIT_TIMEOUT` 失败。
 
-重新挂载会创建新的组件实例，组件内部的状态（例如 Vue 的 `ref`、React 的 `useState`）会回到初始值。需要跨重挂载保留的数据，请放在组件外部，例如模块级的 `ref`、Pinia store，或作为 `props` 属性传入的 `reactive()` 对象。
+重新挂载会创建新的组件实例，组件内部状态会回到初始值。需要保留的数据应放在组件外，再通过 props 或共享数据传入。
 
-## 让监听重新绑定
+如果清理成功后立即找到替代目标，同一次调用中可能直接进入新的 `mounted` 状态。订阅者不会一定看到短暂的 `waiting`。
 
-附属监听沿用所属组件的 `reinject`，声明中不能自己设置（会以 `MAKOO_DECLARATION_INVALID` 拒绝）。组件开启 `reinject` 后，某个附属监听的目标被替换时，只有这个监听会重新查找并绑定，组件本身和其他监听保持不变：
+## 让附属监听重新绑定
+
+附属监听沿用所属组件的 `reinject` 设置，不能单独设置该字段。组件启用恢复后，附属监听目标被替换时，Core 会重新查找并绑定监听。以下片段假设 `inject`、`listen`、`reactAdapter`、`PlayerPanel` 和 `onPlay` 已导入。
 
 ```ts
 inject({
   name: 'player-panel',
   injectAt: 'body',
-  adapter: 'react',
+  adapter: reactAdapter,
   component: PlayerPanel,
   reinject: true,
   listeners: [
-    listen({ name: 'video-play', listenAt: 'video', type: 'play', callback: onPlay })
+    listen({
+      name: 'video-play',
+      listenAt: 'video',
+      type: 'play',
+      callback: onPlay
+    })
   ]
-})
+});
 ```
 
-恢复期间该监听的状态是 `waiting`，组件可以据此提示「等待播放器」。
+若附属监听恢复失败，所属组件会以 `MAKOO_ATTACHED_LISTENER_FAILED` 结束。
 
-独立监听用自己的 `reinject`：
+## 让独立监听重新绑定
+
+独立监听单独设置 `reinject: true`：
+
+以下片段假设 `listen` 已导入，`onKey` 已定义。
 
 ```ts
-listen({ name: 'shortcut', listenAt: '#editor', type: 'keydown', callback: onKey, reinject: true })
+listen({
+  name: 'shortcut',
+  listenAt: '#editor',
+  type: 'keydown',
+  callback: onKey,
+  reinject: true
+});
 ```
 
-## 新元素迟迟不出现时
+独立监听状态和错误只影响这个监听。默认不启用恢复时，目标离开会以 `MAKOO_TARGET_DETACHED` 失败。
 
-每次重新查找都有独立的等待预算（`timeout`，默认 15 秒）。超时后注入以 `MAKOO_TARGET_WAIT_TIMEOUT` 失败，不会继续等待。附属监听恢复超时时，整个组件以 `MAKOO_ATTACHED_LISTENER_FAILED` 结束，不会再整体重注入。
+## Each 子注入如何处理离开
 
-用户切换到一个没有目标元素的页面，过一段时间再回来，就会遇到这种情况。Makoo 不跟踪网址变化，可以按需选择：
+Each 注入没有 `reinject` 或等待超时。子注入干净地离开页面后会转为 `idle` 并从 `children` 退休；之后出现的新匹配元素会得到新的子注入。
 
-- 调大 `timeout`，覆盖通常的停留时间。
-- 在你能感知页面切换的地方（例如监听网站自己的导航按钮），对处于 `failed` 的注入调用 `start()`：
+如果元素离开页面后、Core 观察到断开前就重新插入，现有子注入会继续运行，不会创建第二个。详见[注入的生命周期](./lifecycle.md)。
 
-```ts
-const status = core.injection('toolbar').statusHandle;
-if (status.getSnapshot() === 'failed') core.injection('toolbar').command.start();
-```
+## 下一步
 
-## 不会触发重新挂载的变化
-
-以下变化不算失效，组件保持原样：
-
-- 挂载目标的文字、属性或 class 改变，即使它已不再匹配 `injectAt`。
-- 挂载目标在同一批 DOM 变化中被移走又插回页面，组件容器仍在它内部。
-
-如果网站只是复用同一个元素展示另一条数据（例如虚拟列表），Makoo 无法察觉，请在组件内根据数据自行刷新。
-
-## 参考
-
-- [`reinject` 字段](../api/declarations.md#makoocomponentinput)
-- [状态值](../api/status.md#状态值)
+- [读取注入状态](./status.md)：观察恢复期间的 `status` 和 `lastError`。
+- [控制注入](./control.md)：手动停止或重新启动失败的注入。
+- [常见问题](./troubleshooting.md)：排查目标未找到和残留锁。

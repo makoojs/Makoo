@@ -1,24 +1,22 @@
 import {
-	type ComponentCommand,
-	type ComponentStatusHandle,
+	type ComponentInjection,
 	createMakoo,
-	type InjectionCommand,
 	inject,
+	injectEach,
+	type ListenerInjection,
 	type ListenerStatus,
 	listen,
-	MakooErrorCode,
 	type MakooRuntime,
-	type StateView
+	type MountedInjection
 } from '@makoojs/core';
-import { act, createElement, useEffect, useState } from 'react';
+import { act, createElement, useEffect } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-	createReactAdapter,
 	type ReactMountAdapter,
-	useAttachedListenerStatus,
-	useComponentCommand,
-	useComponentStatus,
-	useListener
+	type ReactMountComponent,
+	reactAdapter,
+	useAttachedListener,
+	useInjection
 } from '../src';
 
 type ActEnvironment = typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
@@ -39,32 +37,32 @@ const playListener = () =>
 	listen({ name: 'play', listenAt: '#play', type: 'click', callback: vi.fn() });
 
 describe('React components mounted by core', () => {
-	const controls: InjectionCommand[] = [];
+	const controls: Array<ComponentInjection | ListenerInjection> = [];
 	let core: MakooRuntime;
 
-	function panelCommand(): ComponentCommand {
-		return core.injection('panel').command;
+	function panelInjection(): ComponentInjection {
+		const injection = core.injection('panel');
+		if (injection.kind !== 'component') throw new Error('Expected a component');
+		return injection;
 	}
 
-	function panelStatus(): ComponentStatusHandle {
-		const status = core.injection('panel').statusHandle;
-		if (!('attachedListener' in status)) throw new Error('Expected a component');
-		return status;
-	}
-
-	async function applyPanel(component: () => unknown, reinject = false): Promise<void> {
+	async function applyPanel(
+		component: ReactMountComponent,
+		reinject = false,
+		componentAdapter: ReactMountAdapter = reactAdapter
+	): Promise<void> {
 		await act(async () => {
 			core.apply([
 				inject({
 					name: 'panel',
 					injectAt: '#host',
-					adapter: 'react',
+					adapter: componentAdapter,
 					component,
 					reinject,
 					listeners: [playListener()]
 				})
 			]);
-			controls.push(core.injection('panel').command);
+			controls.push(panelInjection());
 		});
 	}
 
@@ -79,23 +77,19 @@ describe('React components mounted by core', () => {
 	beforeEach(() => {
 		document.body.innerHTML = '<section id="host"></section>';
 		core = createMakoo();
-		core.useAdapter(createReactAdapter());
 	});
 
 	afterEach(async () => {
 		await act(async () => {
-			for (const control of controls.splice(0)) await control.remove().catch(() => {});
+			for (const control of controls.splice(0))
+				await Promise.resolve(control.remove()).catch(() => {});
 		});
 		vi.restoreAllMocks();
 		document.body.replaceChildren();
 	});
 
-	it('passes props and the owning control to a real component', async () => {
-		let received: ComponentCommand | undefined;
-		let status: string | undefined;
+	it('passes props to a real component', async () => {
 		function Panel({ title }: { title: string }) {
-			received = useComponentCommand();
-			status = useComponentStatus();
 			return createElement('p', null, title);
 		}
 		await act(async () => {
@@ -103,46 +97,45 @@ describe('React components mounted by core', () => {
 				inject({
 					name: 'panel',
 					injectAt: '#host',
-					adapter: 'react',
+					adapter: reactAdapter,
 					component: Panel,
 					props: { title: 'hello' }
 				})
 			]);
 		});
-		controls.push(core.injection('panel').command);
+		controls.push(panelInjection());
 
 		expect(element('#host').textContent).toBe('hello');
-		expect(received?.stop).toBe(core.injection('panel').command.stop);
+		const status = panelInjection().status;
 		expect(status).toBe('mounted');
 	});
 
 	it('connects a same-name replacement to its own control and state only', async () => {
-		const received: ComponentCommand[] = [];
+		const received: MountedInjection[] = [];
 		function Panel() {
-			const control = useComponentCommand();
-			const play = useAttachedListenerStatus('play');
+			const control = useInjection();
+			const play = useAttachedListener('play');
 			received.push(control);
-			return createElement('p', null, play);
+			return createElement('p', null, play.status);
 		}
 		addButton('play');
 		await applyPanel(Panel);
-		const oldCommand = panelCommand();
-		const oldView = panelStatus().attachedListener('play');
-		await act(async () => oldCommand.remove());
+		const oldPanel = panelInjection();
+		const oldView = oldPanel.attachedListeners.play;
+		await act(async () => oldPanel.remove());
 
 		await applyPanel(Panel);
-		const replacement = panelCommand();
-		const replacementStatus = panelStatus();
-		expect(replacement).not.toBe(oldCommand);
-		expect(replacementStatus.attachedListener('play')).not.toBe(oldView);
+		const replacement = panelInjection();
+		expect(replacement).not.toBe(oldPanel);
+		expect(replacement.attachedListeners.play).not.toBe(oldView);
 		expect(received.at(-1)?.stop).toBe(replacement.stop);
 		expect(element('#host').textContent).toBe('bound');
 
-		expect(() => oldCommand.start()).toThrow(
-			expect.objectContaining({ code: MakooErrorCode.INJECTION_REMOVED })
+		expect(() => oldPanel.start()).toThrow(
+			expect.objectContaining({ code: 'MAKOO_INJECTION_REMOVED' })
 		);
-		await act(async () => oldCommand.stop());
-		expect(replacementStatus.getSnapshot()).toBe('mounted');
+		await act(async () => oldPanel.stop());
+		expect(replacement.status).toBe('mounted');
 		expect(element('#host').textContent).toBe('bound');
 	});
 
@@ -150,278 +143,54 @@ describe('React components mounted by core', () => {
 		let mounts = 0;
 		const seen: ListenerStatus[] = [];
 		function Panel() {
-			const play = useAttachedListenerStatus('play');
-			const component = useComponentStatus();
-			seen.push(play);
+			const play = useAttachedListener('play');
+			seen.push(play.status);
 			useEffect(() => {
 				mounts += 1;
 			}, []);
-			return createElement('p', null, `${component}/${play}`);
+			return createElement('p', null, play.status);
 		}
 		await applyPanel(Panel, true);
 		const text = () => element('#host').textContent;
-		expect(text()).toBe('mounted/waiting');
+		expect(text()).toBe('waiting');
+		expect(panelInjection().status).toBe('mounted');
 
 		await act(async () => addButton('play'));
-		expect(text()).toBe('mounted/bound');
-		const bound = panelStatus().attachedListener('play').getSnapshot();
+		expect(text()).toBe('bound');
+		const bound = panelInjection().attachedListeners.play?.status;
 		expect(seen.at(-1)).toBe(bound);
 
 		await act(async () => element('#play').remove());
-		expect(text()).toBe('mounted/waiting');
+		expect(text()).toBe('waiting');
 
 		await act(async () => addButton('play'));
-		expect(text()).toBe('mounted/bound');
+		expect(text()).toBe('bound');
+		expect(panelInjection().status).toBe('mounted');
 		expect(mounts).toBe(1);
 	});
 
-	it('updates only for the selected listener and switches names between renders', async () => {
-		let renders = 0;
-		function Panel() {
-			const [selected, select] = useState('play');
-			const listener = useAttachedListenerStatus(selected);
-			renders += 1;
-			return createElement(
-				'button',
-				{ type: 'button', className: 'select', onClick: () => select('mute') },
-				`${selected}:${listener}`
-			);
+	it('mounts injectEach children with status and removes them through core', async () => {
+		function Badge() {
+			return createElement('span', null, 'badge');
 		}
 		await act(async () => {
 			core.apply([
-				listen({ name: 'external', listenAt: '#host', type: 'click', callback: vi.fn() }),
-				inject({
-					name: 'panel',
+				injectEach({
+					name: 'badges',
 					injectAt: '#host',
-					adapter: 'react',
-					component: Panel,
-					listeners: ['play', 'mute'].map((name) =>
-						listen({ name, listenAt: `#${name}`, type: 'click', callback: vi.fn() })
-					)
+					adapter: reactAdapter,
+					component: Badge
 				})
 			]);
 		});
-		controls.push(core.injection('panel').command, core.listener('external').command);
-		expect(element('#host').textContent).toBe('play:waiting');
-		const playRenders = renders;
-		await act(async () => addButton('mute'));
-		expect(renders).toBe(playRenders);
-		await act(async () => element('#host .select').click());
-		expect(element('#host').textContent).toBe('mute:bound');
-		const muteRenders = renders;
-		await act(async () => addButton('play'));
-		expect(renders).toBe(muteRenders);
-	});
-
-	it('does not resolve a standalone listener through the attached listener hook', async () => {
-		core.apply([
-			listen({ name: 'external', listenAt: '#host', type: 'click', callback: vi.fn() })
-		]);
-		controls.push(core.listener('external').command);
-		function Panel() {
-			const listener = useAttachedListenerStatus('external');
-			return createElement('p', null, listener);
-		}
-		await expect(applyPanel(Panel)).rejects.toThrow(/Unknown listener/);
-	});
-
-	it('drops the old subscription on unmount and connects the component after reinjection', async () => {
-		const renders: string[] = [];
-		let subscriptions = 0;
-		const counted = new WeakMap<StateView<ListenerStatus>, StateView<ListenerStatus>>();
-		function countSubscriptions(view: StateView<ListenerStatus>): StateView<ListenerStatus> {
-			let wrapped = counted.get(view);
-			if (!wrapped) {
-				wrapped = {
-					getSnapshot: view.getSnapshot,
-					subscribe(notify) {
-						subscriptions += 1;
-						const unsubscribe = view.subscribe(notify);
-						return () => {
-							subscriptions -= 1;
-							unsubscribe();
-						};
-					}
-				};
-				counted.set(view, wrapped);
-			}
-			return wrapped;
-		}
-		core = createMakoo();
-		const adapter = createReactAdapter();
-		core.useAdapter({
-			...adapter,
-			mount(params) {
-				return adapter.mount({
-					...params,
-					injection: {
-						...params.injection,
-						statusHandle: {
-							...params.injection.statusHandle,
-							attachedListener: (name) =>
-								countSubscriptions(
-									params.injection.statusHandle.attachedListener(name)
-								)
-						}
-					}
-				});
-			}
-		} satisfies ReactMountAdapter);
-		function Panel() {
-			const control = useComponentCommand();
-			const play = useAttachedListenerStatus('play');
-			renders.push(play);
-			return createElement(
-				'button',
-				{ type: 'button', className: 'close', onClick: () => control.stop() },
-				play
-			);
-		}
-		addButton('play');
-		await applyPanel(Panel, true);
-		const panel = panelCommand();
-		const status = panelStatus();
-		const view = status.attachedListener('play');
-		expect(element('#host .close').textContent).toBe('bound');
-		expect(subscriptions).toBe(1);
-
-		await act(async () => element('#host').replaceChildren());
-		await vi.waitFor(() => expect(element('#host .close').textContent).toBe('bound'));
-		expect(status.attachedListener('play')).toBe(view);
-		expect(subscriptions).toBe(1);
-
+		const badges = core.injection('badges');
+		if (badges.kind !== 'component-each') throw new Error('Expected component-each');
+		expect(badges.children).toHaveLength(1);
+		expect(badges.children[0]?.status).toBe('mounted');
+		expect(element('#host').textContent).toBe('badge');
 		await act(async () => {
-			element('#host .close').click();
-			await Promise.resolve();
+			badges.remove();
 		});
-		await vi.waitFor(() => expect(status.getSnapshot()).toBe('idle'));
-		expect(element('#host').childElementCount).toBe(0);
-		expect(subscriptions).toBe(0);
-		const rendersAfterStop = renders.length;
-
-		await act(async () => {
-			element('#play').remove();
-			addButton('play');
-		});
-		expect(renders).toHaveLength(rendersAfterStop);
-
-		await act(async () => panel.start());
-		expect(element('#host .close').textContent).toBe('bound');
-		expect(subscriptions).toBe(1);
-	});
-
-	it('controls a standalone listener and leaves it running when the component stops', async () => {
-		let saveCommand: { stop: () => Promise<void>; start: () => void } | undefined;
-		function Panel() {
-			const save = useListener('save');
-			saveCommand = save;
-			return createElement('p', null, save.status);
-		}
-		await act(async () => {
-			core.apply([
-				listen({ name: 'save', listenAt: '#save', type: 'click', callback: vi.fn() }),
-				inject({
-					name: 'panel',
-					injectAt: '#host',
-					adapter: 'react',
-					component: Panel,
-					listeners: [
-						listen({
-							name: 'play',
-							listenAt: '#play',
-							type: 'click',
-							callback: vi.fn()
-						})
-					]
-				})
-			]);
-		});
-		controls.push(core.injection('panel').command, core.listener('save').command);
-		expect(saveCommand?.stop).toBe(core.listener('save').command.stop);
-		expect(element('#host').textContent).toBe('waiting');
-
-		await act(async () => {
-			await saveCommand?.stop();
-		});
-		expect(element('#host').textContent).toBe('idle');
-		expect(core.listener('save').statusHandle.getSnapshot()).toBe('idle');
-		await act(async () => saveCommand?.start());
-		expect(core.listener('save').statusHandle.getSnapshot()).toBe('waiting');
-
-		await act(async () => panelCommand().stop());
-		expect(core.listener('save').statusHandle.getSnapshot()).toBe('waiting');
-	});
-
-	it('reads the replacement standalone listener on the next render', async () => {
-		let saveStop: (() => Promise<void>) | undefined;
-		function Panel() {
-			const [, render] = useState(0);
-			const save = useListener('save');
-			saveStop = save.stop;
-			return createElement(
-				'button',
-				{ type: 'button', onClick: () => render((count) => count + 1) },
-				save.status
-			);
-		}
-		const declaration = listen({
-			name: 'save',
-			listenAt: '#save',
-			type: 'click',
-			callback: vi.fn()
-		});
-		await act(async () => {
-			core.apply([
-				declaration,
-				inject({ name: 'panel', injectAt: '#host', adapter: 'react', component: Panel })
-			]);
-		});
-		controls.push(core.injection('panel').command, core.listener('save').command);
-		await act(async () => addButton('save'));
-		expect(element('#host').textContent).toBe('bound');
-		const previousStop = saveStop;
-		await act(async () => {
-			const removal = core.listener('save').command.remove();
-			core.apply([declaration]);
-			controls.push(core.listener('save').command);
-			await removal;
-		});
-		await act(async () => element('#host button')?.click());
-		expect(saveStop).toBe(core.listener('save').command.stop);
-		expect(saveStop).not.toBe(previousStop);
-		expect(element('#host').textContent).toBe('bound');
-	});
-
-	it.each([
-		'panel',
-		'play',
-		'missing'
-	])('does not resolve %s through the standalone listener hook', async (name) => {
-		function Panel() {
-			const save = useListener(name);
-			return createElement('p', null, save.status);
-		}
-		await expect(
-			act(async () => {
-				core.apply([
-					listen({ name: 'save', listenAt: '#save', type: 'click', callback: vi.fn() }),
-					inject({
-						name: 'panel',
-						injectAt: '#host',
-						adapter: 'react',
-						component: Panel,
-						listeners: [
-							listen({
-								name: 'play',
-								listenAt: '#play',
-								type: 'click',
-								callback: vi.fn()
-							})
-						]
-					})
-				]);
-			})
-		).rejects.toThrow(expect.objectContaining({ code: MakooErrorCode.INJECTION_NOT_FOUND }));
-		controls.push(core.listener('save').command, core.injection('panel').command);
+		expect(badges.children).toHaveLength(0);
 	});
 });

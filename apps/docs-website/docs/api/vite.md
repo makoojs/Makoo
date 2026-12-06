@@ -66,14 +66,14 @@ The page reports status to the terminal through a separate bridge server, not th
 | `port` | `9999` | Fixed bridge port, an integer from 1 to 65535; no fallback to another port |
 | `host` | `'127.0.0.1'` | Bridge listen address; an IPv4/IPv6 literal or `'localhost'` |
 
-An invalid `port` or `host` throws when `makooDev()` is called. The bridge address stays the same across restarts of the dev server.
+An invalid `port` or `host` throws `MAKOO_DEV_PORT_INVALID` / `MAKOO_DEV_HOST_INVALID` when `makooDev()` is called; see [CLI Error Codes](./errors.md#cli-error-codes). The bridge address stays the same across restarts of the dev server.
 
 - When the bridge port is in use, the terminal prints a warning and the bridge isn't started; the Vite server keeps running, and the terminal shows no injections. Pass another port with `makooDev({ port })`.
 - When `host` isn't a loopback address, the bridge is reachable from other machines and is protected only by a token; the terminal prints a warning at startup.
 - Middleware mode (`server.middlewareMode`) isn't supported; the plugin prints a warning and starts neither the bridge nor the terminal.
 - When `makooDev()` is registered more than once, only the first one takes effect, and a warning is printed.
 
-`makooDev()` only reads status handles and instance observation and reports them; it doesn't start, stop, or remove injections, and doesn't handle hot updates.
+`makooDev()` only reads injection status and instance observation and reports them; it doesn't start, stop, or remove injections, and doesn't handle hot updates.
 
 `makoo()` handles the userscript build and installation entry; `makooDev()` handles injection inspection during development. Add them separately.
 

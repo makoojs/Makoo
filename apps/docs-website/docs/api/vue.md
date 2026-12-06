@@ -2,96 +2,124 @@
 
 The APIs on this page are imported from `@makoojs/vue`.
 
-## `createVueAdapter()`
+## `vueAdapter`
 
-Creates a component adapter named `'vue'`.
+The shared Vue component adapter, passed to the `adapter` field of component declarations.
 
 ```ts
-function createVueAdapter(): VueMountAdapter;
+const vueAdapter: VueMountAdapter;
 ```
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
-import { createVueAdapter } from '@makoojs/vue';
+import { vueAdapter } from '@makoojs/vue';
 import Panel from './Panel.vue';
 
 const core = createMakoo();
-core.useAdapter(createVueAdapter());
 core.apply([
-  inject({ name: 'panel', injectAt: 'body', adapter: 'vue', component: Panel })
+  inject({ name: 'panel', injectAt: 'body', adapter: vueAdapter, component: Panel })
 ]);
 ```
 
-On each mount, the adapter calls `createApp(component, props)` to create a separate Vue app, installs the plugins registered in [`VuePlugin`](#vueplugin), and then mounts it into the component container. On unmount, it calls `app.unmount()`.
+The adapter is a plain object; the same object serves all Core instances and injections. On each mount, it calls `createApp(component, props)` to create a separate Vue app, installs the plugins registered in [`VuePlugin`](#vueplugin), and then mounts it into the component container. On unmount, it calls `app.unmount()`.
 
 The `props` in the declaration are passed as the root component's props, which the component receives with `defineProps()`.
 
-## `useMakooComponent()`
+## Composables
 
-In a Vue component mounted by Makoo, gets the command and status of the owning component.
+The following composables can only be called synchronously inside a Vue app mounted by Makoo; child components get the same owning injection. Without the adapter's injection context they throw `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT`. `useAttachedListener()` and `useListener()` create subscriptions and therefore also require an active effect scope, such as a component's `setup`; without one they throw `MAKOO_VUE_HOOK_OUTSIDE_SCOPE`. `useInjection()` creates no subscription and doesn't require a scope.
+
+Subscriptions created by the composables are released automatically when the calling effect scope ends, including when the component unmounts. Releasing subscriptions doesn't stop any injection or listener.
+
+### `useInjection()` {#useinjection}
+
+Returns the control methods of the injection this component belongs to.
 
 ```ts
-function useMakooComponent(): VueMakooComponent;
+function useInjection(): MountedInjection;
+
+type MountedInjection =
+  | Pick<ComponentInjection, 'kind' | 'name' | 'remove' | 'stop'>
+  | Pick<ChildInjection, 'kind' | 'name' | 'stop'>;
 ```
 
 ```vue
 <script setup lang="ts">
-import { useMakooComponent } from '@makoojs/vue';
+import { useInjection } from '@makoojs/vue';
 
-const makoo = useMakooComponent();
-const search = makoo.attachedListener('search-submit');
+const injection = useInjection();
 </script>
 
 <template>
-  <p>Search box: {{ search }}</p>
-  <button @click="makoo.remove()">Close</button>
+  <button type="button" @click="injection.stop()">Close</button>
 </template>
 ```
 
-### Return Value
+- For a top-level component, the result is `{ kind, name, stop, remove }`. For an Each Child, it is `{ kind, name, stop }` only; narrow by `kind`.
+- The result intentionally carries no `status` or `subscribe()`: the component only renders while its injection is mounted, so there is no own-status transition worth subscribing to. To read the owning injection's status, do it outside the component: for a top-level component through `core.injection(name)`; for an Each Child — which isn't registered under a top-level name — find its object in the parent group's `children` by name, or hold a reference obtained earlier.
+- The methods act on the owning injection only. After `stop()` or `remove()` the component is unmounted, so further control must happen outside it.
+
+### `useAttachedListener()` {#useattachedlistener}
+
+Returns an attached listener's name and reactive status.
 
 ```ts
-type VueMakooComponent = ComponentCommand & {
-  readonly lastError: MakooError | undefined;
-  readonly status: Readonly<Ref<ComponentStatus>>;
-  attachedListener(name: string): Readonly<Ref<ListenerStatus>>;
-  listener(name: string): ListenerCommand & {
-    readonly lastError: MakooError | undefined;
-    readonly status: Readonly<Ref<ListenerStatus>>;
-  };
+function useAttachedListener(name: string): VueAttachedListener;
+
+type VueAttachedListener = {
+  readonly name: string;
+  readonly status: Readonly<Ref<ListenerStatus>>;
 };
 ```
 
-| Member | Description |
-| --- | --- |
-| `name`, `start()`, `stop()`, `remove()` | The owning component's [command handle](./status.md#command-handle), flattened from `core.injection(name).command` |
-| `status` | A read-only ref of the component status |
-| `lastError` | Reads the status handle's `lastError`; not reactive |
-| `attachedListener(name)` | A read-only ref of an attached listener's status; throws `MAKOO_LISTENER_NOT_FOUND` if the name doesn't exist |
-| `listener(name)` | Flat command methods and status ref for a standalone listener in the same instance (wraps `core.listener(name)`) |
+```vue
+<script setup lang="ts">
+import { useAttachedListener } from '@makoojs/vue';
 
-Refs such as `status` live on a plain object, and templates only auto-unwrap top-level variables. Assign them to top-level constants first (like `search` in the example above) instead of writing `makoo.status` directly in the template.
+const { status: searchStatus } = useAttachedListener('search-submit');
+</script>
 
-`setup` and `onMounted` run during Vue's mount, when the component status is still `waiting` and attached listeners are still `idle`. Only after mounting returns does Core start the attached listeners and set the status to `mounted`, and the refs update accordingly. Don't branch on status read synchronously in `setup`.
+<template>
+  <p>Search box: {{ searchStatus }}</p>
+</template>
+```
 
-### Subscription and Release
+- Throws `MAKOO_VUE_LISTENER_NOT_FOUND` when the component declared no listener with that name, or when called inside an Each Child (Children have no attached listeners).
+- The `status` ref is read-only and tracks the listener until the scope is disposed. `lastError` is not part of this view; read it outside the component or through the injection object.
 
-- Calling `useMakooComponent()` creates subscriptions for the component status and all attached listeners.
-- `listener(name)` subscribes to that standalone listener on first call; repeated calls with the same name reuse the same ref. After that standalone listener is removed and `apply()`d again, call `listener(name)` once more: the ref switches to the new listener, while `start` / `stop` / `remove` on the old return value still point to the old listener.
-- Subscriptions are released automatically when the component unmounts or its effect scope ends. Releasing subscriptions doesn't stop standalone listeners.
-- `lastError` doesn't trigger updates. When the component fails, its status becomes `failed`, so reading `status` in the template as well is enough to re-render. When a standalone listener's callback fails, its status stays `bound` and only `lastError` is written, so the UI won't update because of it.
+### `useListener()` {#uselistener}
 
-### Where to Call It
+Looks up a standalone listener in the same Core instance and returns it with reactive status and error refs.
 
-`useMakooComponent()` must be called synchronously inside a Vue app mounted by Makoo, in a component's `setup` or an effect scope. Child components can call it too, and get the same owning component.
+```ts
+function useListener(name: string): VueListener;
 
-In a component mounted by [`injectEach()`](./declarations.md#injecteach), it returns the command and status of that Child Injection only: the command is a `ChildCommand` (`{ name, stop }`, no `start`/`remove`), and `stop()` unmounts this one component while the other matches stay mounted. A Child has no attached listeners, so `attachedListener(name)` always throws `MAKOO_LISTENER_NOT_FOUND`.
+type VueListener = Pick<ListenerInjection, 'kind' | 'name' | 'remove' | 'start' | 'stop'> & {
+  readonly status: Readonly<Ref<ListenerStatus>>;
+  readonly lastError: Readonly<Ref<MakooError | undefined>>;
+};
+```
 
-| Situation | Error code |
-| --- | --- |
-| Makoo's injection context isn't available: not in an app mounted by Makoo, or not called synchronously in `setup` (for example, in an event handler or `setTimeout`) | `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` |
-| The injection context is available but there is no effect scope, for example when called in a plugin through `app.runWithContext()` | `MAKOO_VUE_HOOK_OUTSIDE_SCOPE` |
-| `listener(name)` can't find a standalone listener | `MAKOO_INJECTION_NOT_FOUND` |
+```vue
+<script setup lang="ts">
+import { useListener } from '@makoojs/vue';
+
+const { status: escapeStatus, start, stop } = useListener('escape');
+</script>
+
+<template>
+  <button type="button" @click="escapeStatus === 'idle' ? start() : stop()">
+    Shortcut: {{ escapeStatus }}
+  </button>
+</template>
+```
+
+- Throws `MAKOO_INJECTION_NOT_FOUND` when no standalone listener has that name (it doesn't exist, belongs to a component or an Each Injection, or is only an attached listener).
+- The lookup happens once, when the composable is first called. If the listener is later removed and re-applied under the same name, the returned object still points at the removed registration: its `start()` throws `MAKOO_INJECTION_REMOVED`, and the refs keep following the old registration.
+- The command methods act on the listener itself; stopping it from inside a component doesn't affect the component.
+- Unmounting the component only releases the subscription; the listener keeps running.
+
+Refs returned by composables live on plain objects, and templates only auto-unwrap top-level variables. Destructure them into top-level constants first (like `escapeStatus` above); a nested expression such as `escape.status` in a template reads the ref object rather than its value.
 
 ## `VuePlugin`
 
@@ -122,24 +150,26 @@ VuePlugin.use(createPinia());
 
 On each mount, the current registrations are read and installed into the new app; already mounted apps don't get plugins registered later, and `clear()` only affects later mounts too, so register plugins before `core.apply()` as a rule. `VuePlugin` is a module-level global registry that applies to all Core instances. When the same Pinia instance is shared by multiple apps, those components read and write the same store.
 
-## `VueErrorCode`
+## Error Codes
 
-| Constant | Value |
+`vueErrors` is the Vue adapter's error table; `VueErrorCode` is the union of its codes and `VueError<C>` narrows an error by code. See [Errors](./errors.md#error-tables-and-typed-errors).
+
+| Code | Thrown or reported when |
 | --- | --- |
-| `VUE_HOOK_OUTSIDE_COMPONENT` | `'MAKOO_VUE_HOOK_OUTSIDE_COMPONENT'` |
-| `VUE_HOOK_OUTSIDE_SCOPE` | `'MAKOO_VUE_HOOK_OUTSIDE_SCOPE'` |
-| `VUE_PARTIAL_MOUNT_UNCONFIRMED` | `'MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED'` |
+| `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` | A composable was called without the Makoo Vue adapter's injection context |
+| `MAKOO_VUE_HOOK_OUTSIDE_SCOPE` | The injection context is available but there is no active effect scope, for example when called in a plugin through `app.runWithContext()` |
+| `MAKOO_VUE_LISTENER_NOT_FOUND` | `useAttachedListener()` can't find the named attached listener |
+| `MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED` | Vue mounting failed midway and cleanup can't be confirmed |
 
-When failure happens after `app.mount()` has started (for example, a child component's `setup` throws), Vue can't unmount the half-built component tree. The adapter releases the subscriptions it created and attaches `VUE_PARTIAL_MOUNT_UNCONFIRMED`. Core treats this failure as a cleanup failure: the injection is closed, later `start()` calls throw `MAKOO_INJECTION_CLOSED`, and only reloading the page helps. When an error is thrown during plugin installation (before `app.mount()`), the original error is reported directly as a mount failure, and the injection can be started again.
+When failure happens after `app.mount()` has started (for example, a child component's `setup` throws), Vue can't unmount the half-built component tree. The adapter releases the subscriptions it created, then throws `MAKOO_MOUNT_CLEANUP_FAILED` with `MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED` in its `errors`. From there everything follows the [adapter contract](./adapters.md#mount-failure): the injection's `lastError` becomes an aggregate `MAKOO_INJECTION_CLEANUP_FAILED` containing both the `MAKOO_MOUNT_FAILED` and the unconfirmed-cleanup error, and the element receives a residue lock. When an error is thrown during plugin installation instead (before `app.mount()`), the original error is reported directly as a mount failure, and the injection can be started again.
 
 ## Types
 
-`VueMakooComponent` is the return type of `useMakooComponent()`; for its shape, see [Return Value](#return-value).
-
 ```ts
-
 type VueMountComponent = Component;
 type VueMountProps = Record<string, unknown>;
 type VueMountHandle = App<Element>;
 type VueMountAdapter = MountAdapter<VueMountComponent, VueMountProps, VueMountHandle>;
 ```
+
+`VueAttachedListener` and `VueListener` are the return types of the composables; for their shapes, see above.

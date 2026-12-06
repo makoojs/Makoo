@@ -1,3 +1,7 @@
+---
+description: 构建 userscript 并在目标网页预览和检查产物。
+---
+
 # 构建与预览
 
 本页从已经能运行的 Makoo 项目出发，生成可安装的 userscript，并在真实目标网页检查构建结果。

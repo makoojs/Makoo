@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MountAdapter, ObservationNotice } from '../src';
-import { createMakoo, inject, listen, MakooError, MakooErrorCode } from '../src';
+import { createMakoo, inject, listen, MakooError } from '../src';
 
 describe('instance observation', () => {
 	beforeEach(() => {
@@ -16,28 +16,32 @@ describe('instance observation', () => {
 		mount: MountAdapter['mount'] = () => 'handle',
 		unmount: MountAdapter['unmount'] = () => {}
 	): MountAdapter {
-		return { name: 'plain', mount, unmount };
+		return { mount, unmount };
 	}
 
-	it('notifies injection-removed only after a successful remove unregisters the name', async () => {
+	it('notifies injection-removed only after a successful remove unregisters the name', () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		document.body.append(host);
 		const core = createMakoo();
-		core.useAdapter(adapter());
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter();
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const notices: ObservationNotice[] = [];
 		core.observe((notice) => {
-			expect(() => core.injection('panel').command).toThrow(
-				expect.objectContaining({ code: MakooErrorCode.INJECTION_NOT_FOUND })
+			expect(() => core.injection('panel')).toThrow(
+				expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
 			);
 			notices.push(notice);
 		});
-		await core.injection('panel').command.remove();
-		expect(notices).toEqual([{ type: 'injection-removed', name: 'panel' }]);
+		const panel = core.injection('panel');
+		if (panel.kind !== 'component') throw new Error('Expected component');
+		panel.remove();
+		expect(notices).toEqual([{ type: 'injection-removed', name: 'panel', injection: panel }]);
 	});
 
-	it('does not notify injection-removed when cleanup failure retains the name', async () => {
+	it('notifies injection-removed even when remove cleanup fails and locks the element', () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		document.body.append(host);
@@ -45,17 +49,23 @@ describe('instance observation', () => {
 		const unmount = vi.fn(() => {
 			throw new Error('unmount failed');
 		});
-		core.useAdapter(adapter(() => 'handle', unmount));
-		core.apply([inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} })]);
+		const plainAdapter = adapter(() => 'handle', unmount);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
 		const notices: ObservationNotice[] = [];
 		core.observe((notice) => {
 			notices.push(notice);
 		});
-		await expect(core.injection('panel').command.remove()).rejects.toMatchObject({
-			code: MakooErrorCode.INJECTION_CLEANUP_FAILED
-		});
-		expect(core.injection('panel').statusHandle.getSnapshot()).toBe('failed');
-		expect(notices).toEqual([]);
+		const panel = core.injection('panel');
+		if (panel.kind !== 'component') throw new Error('Expected component');
+		panel.remove();
+		expect(panel.status).toBe('failed');
+		expect(panel.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
+		expect(() => core.injection('panel')).toThrow(
+			expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
+		);
+		expect(notices).toEqual([{ type: 'injection-removed', name: 'panel', injection: panel }]);
 	});
 
 	it('does not notify after unsubscribe', async () => {
@@ -71,7 +81,7 @@ describe('instance observation', () => {
 			notices.push(notice);
 		});
 		stop();
-		await core.listener('click').command.remove();
+		core.listener('click').remove();
 		expect(notices).toEqual([]);
 	});
 
@@ -95,41 +105,44 @@ describe('instance observation', () => {
 		core.observe(() => {
 			order.push('second');
 		});
-		await core.listener('one').command.remove();
+		core.listener('one').remove();
 		expect(order).toEqual(['first', 'second']);
 		expect(midFanOut).toEqual([]);
-		await core.listener('two').command.remove();
-		expect(midFanOut).toEqual([{ type: 'injection-removed', name: 'two' }]);
+		const two = core.listener('two');
+		two.remove();
+		expect(midFanOut).toEqual([{ type: 'injection-removed', name: 'two', injection: two }]);
 	});
 
-	it('on dispose emits injection-removed for each success then one instance-disposed', async () => {
+	it('on dispose emits injection-removed for each success then one instance-disposed', () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		const play = document.createElement('button');
 		play.id = 'play';
 		document.body.append(host, play);
 		const core = createMakoo();
-		core.useAdapter(adapter());
+		const plainAdapter = adapter();
 		core.apply([
-			inject({ name: 'panel', injectAt: '#host', adapter: 'plain', component: {} }),
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} }),
 			listen({ name: 'click', listenAt: '#play', type: 'click', callback: vi.fn() })
 		]);
+		const panel = core.injection('panel');
+		const click = core.listener('click');
 		const notices: ObservationNotice[] = [];
 		core.observe((notice) => {
 			notices.push(notice);
 		});
-		await core.dispose();
+		core.dispose();
 		expect(notices).toEqual([
-			{ type: 'injection-removed', name: 'panel' },
-			{ type: 'injection-removed', name: 'click' },
+			{ type: 'injection-removed', name: 'panel', injection: panel },
+			{ type: 'injection-removed', name: 'click', injection: click },
 			{ type: 'instance-disposed' }
 		]);
 		expect(() => core.observe(() => {})).toThrow(
-			expect.objectContaining({ code: MakooErrorCode.INSTANCE_DISPOSED })
+			expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' })
 		);
 	});
 
-	it('emits instance-disposed once across nested and repeated dispose', async () => {
+	it('emits instance-disposed once across nested and repeated dispose', () => {
 		const play = document.createElement('button');
 		play.id = 'play';
 		document.body.append(play);
@@ -140,14 +153,12 @@ describe('instance observation', () => {
 		const disposed: ObservationNotice[] = [];
 		core.observe((notice) => {
 			if (notice.type === 'injection-removed') {
-				void core.dispose();
+				core.dispose();
 			}
 			if (notice.type === 'instance-disposed') disposed.push(notice);
 		});
-		const first = core.dispose();
-		const second = core.dispose();
-		await expect(first).resolves.toBeUndefined();
-		await expect(second).resolves.toBeUndefined();
+		core.dispose();
+		core.dispose();
 		expect(disposed).toEqual([{ type: 'instance-disposed' }]);
 	});
 
@@ -159,23 +170,23 @@ describe('instance observation', () => {
 		core.apply([
 			listen({ name: 'click', listenAt: '#play', type: 'click', callback: vi.fn() })
 		]);
-		const status = core.listener('click').statusHandle;
-		status.subscribe(() => {
+		const click = core.listener('click');
+		click.subscribe(() => {
 			throw new Error('subscriber boom');
 		});
 		const diagnostics: ObservationNotice[] = [];
 		core.observe((notice) => {
 			if (notice.type === 'diagnostic') diagnostics.push(notice);
 		});
-		await core.listener('click').command.stop();
-		expect(status.getSnapshot()).toBe('idle');
-		expect(status.lastError).toBeUndefined();
+		click.stop();
+		expect(click.status).toBe('idle');
+		expect(click.lastError).toBeUndefined();
 		expect(diagnostics).toHaveLength(1);
 		expect(diagnostics[0]).toMatchObject({
 			type: 'diagnostic',
 			name: 'click',
 			error: expect.objectContaining({
-				code: MakooErrorCode.STATE_SUBSCRIBER_FAILED,
+				code: 'MAKOO_STATE_SUBSCRIBER_FAILED',
 				cause: expect.objectContaining({ message: 'subscriber boom' })
 			})
 		});
@@ -208,19 +219,19 @@ describe('instance observation', () => {
 		core.observe((notice) => {
 			if (notice.type === 'injection-removed') seen.push('second');
 		});
-		await core.listener('click').command.remove();
+		core.listener('click').remove();
 		expect(seen).toEqual(['first', 'diagnostic', 'second']);
 		expect(diagnostics).toHaveLength(1);
 		expect(diagnostics[0]).toMatchObject({
 			type: 'diagnostic',
 			error: expect.objectContaining({
-				code: MakooErrorCode.INSTANCE_OBSERVER_FAILED,
+				code: 'MAKOO_INSTANCE_OBSERVER_FAILED',
 				cause: expect.objectContaining({ message: 'observer boom' })
 			})
 		});
 		expect(console.error).toHaveBeenCalledWith(
 			expect.objectContaining({
-				code: MakooErrorCode.INSTANCE_OBSERVER_FAILED,
+				code: 'MAKOO_INSTANCE_OBSERVER_FAILED',
 				cause: expect.objectContaining({ message: 'observer boom' })
 			})
 		);

@@ -1,15 +1,14 @@
+---
+description: 在网页元素上声明独立监听或随组件运行的附属监听。
+---
+
 # 监听页面事件
 
-本页说明如何监听宿主网页元素上的事件，例如网站自己的搜索框、按钮或视频。Makoo 负责等待元素出现、绑定事件，并在停止时解绑。组件内部元素的事件请直接用框架的写法，不需要 Makoo。
+宿主监听绑定在网页元素上，例如网站自己的按钮、输入框或视频。组件内部元素的事件应使用 Vue 或 React 的事件处理方式。
 
-先判断用哪一种监听（区别见[核心概念](./concepts.md#独立监听与附属监听)）：
+## 声明独立监听
 
-- 监听本身就是一个功能，与组件无关：**独立监听**。
-- 监听是某个组件功能的一部分：**附属监听**。
-
-## 独立监听
-
-把 `listen()` 声明直接放进 `apply()`。独立监听不需要适配器：
+把 `listen()` 声明直接放进 `core.apply()`。独立监听属于 Core 实例，不需要组件适配器：
 
 ```ts
 import { createMakoo, listen } from '@makoojs/core';
@@ -20,170 +19,120 @@ core.apply([
     name: 'page-click',
     listenAt: 'body',
     type: 'click',
-    callback: (event) => console.log('Clicked:', event.target)
+    callback(event) {
+      console.log('Clicked:', event.target);
+    }
   })
 ]);
 ```
 
-- `listenAt`：监听目标的 CSS 选择器，使用第一个匹配的元素。
-- `type`：事件类型。
-- `callback`：事件处理函数，接收原生事件对象。
+`listenAt` 是监听目标的 CSS 选择器，`type` 是 DOM 事件类型。需要在捕获阶段处理事件时设置 `capture: true`。
 
-需要在捕获阶段处理事件（例如抢在网站自己的处理函数之前）时，设置 `capture: true`。
+`listenAt` 绑定第一个匹配元素。目标尚未出现时监听状态为 `waiting`，默认等待 15 秒，可用 `timeout` 调整，单位为毫秒。
 
-## 读取监听目标
-
-用普通函数写回调时，`this` 就是监听目标；箭头函数中请使用 `event.currentTarget`：
+普通函数回调的 `this` 是监听目标；箭头函数可通过 `event.currentTarget` 读取：
 
 ```ts
 listen({
   name: 'video-play',
   listenAt: 'video',
   type: 'play',
-  callback(this: Element) {
-    console.log('开始播放', (this as HTMLVideoElement).currentSrc);
+  callback(event) {
+    const video = event.currentTarget;
+    if (video instanceof HTMLVideoElement) console.log(video.currentSrc);
   }
-})
+});
 ```
 
-## 暂停与恢复
+## 暂停或移除独立监听
 
-用命令入口停止和重新启动独立监听，声明保持不变：
+从 Core 实例外取得独立监听对象，调用 `stop()` 或 `start()`。控制方法返回 `void`，状态和错误可以直接读取：
 
 ```ts
-const clicks = core.listener('page-click').command;
-await clicks.stop(); // 解绑事件，状态 idle
-clicks.start();      // 重新查找目标并绑定
+const clicks = core.listener('page-click');
+
+clicks.stop();
+console.log(clicks.status, clicks.lastError);
+clicks.start();
 ```
 
-下面的例子用 Escape 键开关上面的点击监听：
-
-```ts
-listen({
-  name: 'toggle-clicks',
-  listenAt: 'body',
-  type: 'keydown',
-  callback: (event) => {
-    if (!(event instanceof KeyboardEvent) || event.key !== 'Escape') return;
-    const status = core.listener('page-click').statusHandle.getSnapshot();
-    if (status === 'idle') core.listener('page-click').command.start();
-    else void core.listener('page-click').command.stop();
-  }
-})
-```
-
-不再需要时调用 `remove()`，它会解绑并注销，名称可以再次使用。
+需要注销监听时调用 `remove()`。被移除后名称可以用于新的监听对象。
 
 ## 随组件一起监听
 
-把 `listen()` 声明放进组件的 `listeners`，它就成为附属监听：组件挂载后开始查找目标，组件停止时一起解绑。
+把 `listen()` 放在组件声明的 `listeners` 中，就会创建附属监听。它在组件挂载后开始查找目标，在组件停止时解绑：
 
-下面的面板显示网站搜索框里正在输入的内容。事件处理函数通过一个共享的 Vue `ref` 把数据交给组件：
-
-::: code-group
-```ts [src/query.ts]
-import { ref } from 'vue';
-
-export const query = ref('');
-```
-```ts [src/main.ts]
+```ts
 import { createMakoo, inject, listen } from '@makoojs/core';
-import { createVueAdapter } from '@makoojs/vue';
+import { vueAdapter } from '@makoojs/vue';
 import SearchPreview from './SearchPreview.vue';
-import { query } from './query';
 
 const core = createMakoo();
-core.useAdapter(createVueAdapter());
 core.apply([
   inject({
     name: 'search-preview',
     injectAt: 'body',
-    adapter: 'vue',
+    adapter: vueAdapter,
     component: SearchPreview,
     listeners: [
       listen({
         name: 'search-input',
         listenAt: 'input[name="q"]',
         type: 'input',
-        callback(this: Element) {
-          query.value = (this as HTMLInputElement).value;
+        callback(event) {
+          const input = event.currentTarget;
+          if (input instanceof HTMLInputElement) console.log(input.value);
         }
       })
     ]
   })
 ]);
 ```
-```vue [src/SearchPreview.vue]
-<script setup lang="ts">
-import { useMakooComponent } from '@makoojs/vue';
-import { query } from './query';
 
-const search = useMakooComponent().attachedListener('search-input');
-</script>
+附属监听属于组件，不能单独启动、停止或移除。需要停止它时，停止所属组件。附属监听沿用组件的 `reinject` 设置。
 
-<template>
-  <aside style="position: fixed; right: 16px; bottom: 16px">
-    <p v-if="search !== 'bound'">正在等待搜索框…</p>
-    <p v-else>正在搜索：{{ query }}</p>
-  </aside>
-</template>
-```
-:::
+附属监听的名称在所属组件内必须唯一；重复时 `apply()` 会抛出 `MAKOO_INJECTION_NAME_CONFLICT`。
 
-React 组件使用 `useAttachedListenerStatus('search-input')` 读取同样的状态，见 [React API](../api/react.md#useattachedlistenerstatus)。
+## 在组件内读取监听状态
 
-附属监听的几条规则：
-
-- 名称只需在所属组件内唯一。
-- 不能单独启动或停止，只能读取状态；要停止它，就停止整个组件。
-- 不能设置 `reinject`，它沿用组件的设置。
-- 它失败时（等待超时、目标失效且不允许恢复），整个组件以 `MAKOO_ATTACHED_LISTENER_FAILED` 结束。
-
-## 在组件中控制独立监听
-
-组件可以按名称取得同一实例中的独立监听，读取状态并调用它的命令。组件卸载时只释放订阅，不会停止这个监听。
+`useAttachedListener(name)` 读取当前组件的附属监听状态。Vue 返回只读 `Ref`，React 返回响应式普通值：
 
 ::: code-group
 ```vue [Vue]
 <script setup lang="ts">
-import { useMakooComponent } from '@makoojs/vue';
+import { useAttachedListener } from '@makoojs/vue';
 
-const clicks = useMakooComponent().listener('page-click');
-const status = clicks.status;
+const { status: searchStatus } = useAttachedListener('search-input');
 </script>
 
 <template>
-  <button @click="status === 'idle' ? clicks.start() : clicks.stop()">
-    点击日志：{{ status }}
-  </button>
+  <p>搜索框监听：{{ searchStatus }}</p>
 </template>
 ```
 ```tsx [React]
-import { useListener } from '@makoojs/react';
+import { useAttachedListener } from '@makoojs/react';
 
-export default function ClickToggle() {
-  const clicks = useListener('page-click');
-
-  return (
-    <button onClick={() => (clicks.status === 'idle' ? clicks.start() : clicks.stop())}>
-      点击日志：{clicks.status}
-    </button>
-  );
+export default function SearchPreview() {
+  const { status: searchStatus } = useAttachedListener('search-input');
+  return <p>搜索框监听：{searchStatus}</p>;
 }
 ```
 :::
 
-名称不存在或不是独立监听时，抛出 `MAKOO_INJECTION_NOT_FOUND`。
+在 Each 子注入中调用或传入未声明的名称，会抛出 `MAKOO_VUE_LISTENER_NOT_FOUND` 或 `MAKOO_REACT_LISTENER_NOT_FOUND`。
 
-## 目标会被替换时
+组件也可以用 `useListener(name)` 读取和控制独立监听。组件卸载时，hook 的订阅会释放，但独立监听会继续运行。
 
-网站重新渲染时可能把监听目标换成一个新元素。默认情况下监听随之失败；独立监听设置 `reinject: true`、附属监听让所属组件设置 `reinject: true`，即可自动重新绑定，见[应对节点替换](./reinject.md)。
+## 目标被替换时
+
+默认情况下，独立监听的目标离开页面会使监听失败。设置 `reinject: true` 可让它重新查找目标；附属监听使用所属组件的 `reinject`。详见[应对节点替换](./reinject.md)。
 
 ## 回调出错时
 
-事件处理函数抛错或返回被拒绝的 Promise 时，Makoo 打印 `MAKOO_LISTENER_CALLBACK_FAILED`，监听保持绑定，下一次事件照常调用。独立监听还会把错误写入 `lastError`，但状态不变，订阅者和组件界面不会收到通知。
+事件回调抛错或返回被拒绝的 Promise 时，Makoo 会在控制台报告错误，并通过实例诊断通知报告。监听保持绑定，回调错误不会改变状态或写入 `lastError`。
 
-## 参考
+## 下一步
 
-- [`listen()` 的全部字段](../api/declarations.md#listen)
-- [命令与状态](../api/status.md)
+- [读取注入状态](./status.md)：读取监听状态、错误和控制方法。
+- [控制注入](./control.md)：控制组件和 Each 注入。
+- [应对节点替换](./reinject.md)：处理目标离开页面后的恢复。

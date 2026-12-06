@@ -1,0 +1,286 @@
+import { coreErrors } from '../error/coreErrors';
+import type { MakooError } from '../error/MakooError';
+import type { Appearance } from './match';
+import type { DOMObserver } from './observer';
+import { createStateTree, type StateTree } from './stateNode';
+
+/** Fields every injection object shares; a kind's `expose` adds the rest. */
+export type BaseInjection = {
+	readonly kind: string;
+	readonly name: string;
+	readonly status: InjectionStatus;
+	readonly lastError: MakooError | undefined;
+	start(): void;
+	stop(): void;
+	remove(): void;
+	subscribe(fn: () => void): () => void;
+};
+
+/** Injection-lifetime capabilities handed to `create`: valid from registration until `remove`. */
+export type InjectionContext = {
+	stateNode: StateTree['stateNode'];
+};
+
+/** The instance-level machinery the injection delegates to (built per Core Instance). */
+export type InjectionHost = {
+	// Operations and flush bookkeeping (provided by `createOperationContext`)
+	/** Queues a function for flush time — it runs inside its own operation (deferred starts). */
+	defer(fn: () => void): void;
+	/** Marks an injection as possibly changed; recomputed once at flush via its registered delivery function. */
+	dirty(injection: BaseInjection): void;
+	operation<T>(run: () => T): T;
+	/** Queues a removed injection for registry removal at flush (`injection-removed`). */
+	removed(injection: BaseInjection): void;
+	/** Registers an injection and its deliver function; flush notifies in registration order. */
+	track(injection: BaseInjection, deliver: () => void): void;
+
+	// Instance services
+	/** Throws `MAKOO_INSTANCE_DISPOSED` when the instance is closed; guards every launch (start and deferred start). */
+	assertOpen(): void;
+	diagnostic(error: MakooError, name?: string, child?: string): void;
+	getLocks(key: string | readonly string[]): LockView;
+	/** Mounts a component into the target Appearance with the adapter from its declaration. */
+	mount(target: MountTarget, declaration: MountDeclaration): void;
+	readonly observer: DOMObserver;
+};
+
+/**
+ * What a new injection type provides: its name, the active word used while running, a
+ * batch-time `resolve`, and a `create` that returns the kind's fields and per-round setup.
+ * The framework owns commands, status derivation, notifications, locks and scopes.
+ */
+export type InjectionKind<Declaration, Injection extends BaseInjection, Resolved = Declaration> = {
+	// Identity
+	readonly active: 'mounted' | 'bound' | 'collecting';
+	readonly kind: string;
+
+	// Lifecycle
+	resolve(declaration: Declaration): Resolved;
+	create(resolved: Resolved, injectionContext: InjectionContext): KindContribution<Injection>;
+};
+
+export type InjectionStatus = 'bound' | 'collecting' | 'failed' | 'idle' | 'mounted' | 'waiting';
+
+/** What a kind hands the framework for one injection: its public fields and its per-round setup. */
+export type KindContribution<Injection extends BaseInjection> = {
+	expose: Omit<Injection, keyof BaseInjection>;
+	setup(setupContext: SetupContext): void;
+};
+
+export type LockView = {
+	isLocked(element: Element): boolean;
+	lock(element: Element): void;
+};
+
+export type MountDeclaration = {
+	readonly adapter: unknown;
+	readonly component: unknown;
+	readonly props?: unknown;
+};
+
+export type MountTarget = {
+	readonly appearance: Appearance;
+	/**
+	 * The public object of the injection or Child Injection this mount belongs to, handed through
+	 * to the adapter unread.
+	 */
+	readonly injection: object;
+	readonly name: string;
+};
+
+export type OperationContext = Pick<
+	InjectionHost,
+	'defer' | 'dirty' | 'operation' | 'removed' | 'track'
+> & {
+	isRemoved(injection: BaseInjection): boolean;
+};
+
+/** One setup round's capabilities; `match`, `mount` and `onCleanup` act on the current scope. */
+export type SetupContext = {
+	diagnostic(error: MakooError): void;
+	match(
+		mode: 'first',
+		selector: string,
+		declaration: { readonly reinject?: boolean; readonly timeout?: number },
+		appearanceSetup: (element: Element) => void
+	): void;
+	match(mode: 'all', selector: string, appearanceSetup: (element: Element) => void): void;
+	mount(declaration: MountDeclaration): void;
+	onCleanup(fn: () => void): void;
+};
+
+export function createInjection<Injection extends BaseInjection, Resolved>(
+	resolved: Resolved,
+	injectionkind: InjectionKind<unknown, Injection, Resolved>,
+	name: string,
+	host: InjectionHost
+): Injection {
+	let hasDeferredStart = false;
+	let removed = false;
+
+	const tree = createStateTree({
+		active: injectionkind.active,
+		changed: () => host.dirty(injection),
+		host,
+		name
+	});
+	const root = tree.root;
+	const contribution = injectionkind.create(resolved, { stateNode: tree.stateNode });
+
+	const launch = () => root.run(contribution.setup, injection);
+	const flushStart = () => {
+		if (!hasDeferredStart) return;
+		hasDeferredStart = false;
+		// A deferred start is dropped when the injection was removed, is already running, or its
+		// run ended with errors (status stays failed until start() is called again).
+		if (removed || root.isRunning || root.hasErrors) return;
+		host.assertOpen();
+		launch();
+	};
+	const commands = {
+		kind: injectionkind.kind,
+		name,
+		start() {
+			// A disposed instance answers MAKOO_INSTANCE_DISPOSED even for the injections it just removed.
+			host.assertOpen();
+			if (removed)
+				throw coreErrors.createThrowable('MAKOO_INJECTION_REMOVED', { details: { name } });
+			if (root.isTransitioning) {
+				// This injection is mid setup/teardown: only set the flag, the start runs at flush time
+				if (!hasDeferredStart) {
+					hasDeferredStart = true;
+					host.defer(flushStart);
+				}
+				return;
+			}
+			host.operation(() => {
+				host.assertOpen();
+				if (root.isRunning) return;
+				launch();
+			});
+		},
+		stop() {
+			host.operation(() => {
+				// Removed injections are terminal: there is nothing left to stop.
+				if (removed) return;
+				hasDeferredStart = false;
+				if (root.scope?.outcome !== undefined) {
+					// Consume the settled outcome: failed → idle, lastError is kept. Mid-transition
+					// the consume is skipped: the scope reference is the only way to read
+					// isTransitioning, and dropping it now would blind the start() guard.
+					if (!root.isTransitioning) {
+						root.consume();
+						host.dirty(injection);
+					}
+					return;
+				}
+				// Live: end it now. Mid-teardown (isEnded without outcome): stop() is a no-op and
+				// the in-flight end delivers its outcome, including any cleanup failure, through ended.
+				root.scope?.stop();
+			});
+		},
+		remove() {
+			host.operation(() => {
+				if (removed) return;
+				removed = true;
+				hasDeferredStart = false;
+				// Settled: consume it like stop(). Live: end it now. Mid-teardown: stop() is a
+				// no-op and the in-flight end settles the outcome; removal never waits for it.
+				if (root.scope?.outcome !== undefined) {
+					root.consume();
+					host.dirty(injection);
+				} else root.scope?.stop();
+				host.removed(injection);
+			});
+		}
+	};
+	// Copy by descriptor so getters in `expose` (e.g. a live list) stay live
+	const injection = root.flatten(commands, contribution.expose) as unknown as Injection;
+	host.track(injection, tree.deliver);
+	return injection;
+}
+
+/**
+ * The instance operation machinery: every command/mutation/timer enters through
+ * `operation`, and only the outermost one flushes — deferred starts first, then
+ * removals, then merged notifications in registration order.
+ */
+export function createOperationContext(
+	onRemoved: (injection: BaseInjection) => void,
+	onFlushed: () => void
+): OperationContext {
+	// Pending queues drained at the outermost operation: starts, removals, then notifications.
+	const deferredTasks: (() => void)[] = [];
+	const dirtyInjections = new Set<BaseInjection>();
+	let isFlushing = false;
+	let operationDepth = 0;
+	const removedInjections = new Set<BaseInjection>();
+	const tracked = new Map<BaseInjection, () => void>();
+
+	const context = {
+		defer(fn: () => void) {
+			// Pending work runs one by one in flush phase ①, each inside its own operation.
+			deferredTasks.push(fn);
+		},
+		dirty(injection: BaseInjection) {
+			// This injection may have changed: re-derive and notify in phase ③, in registration order.
+			dirtyInjections.add(injection);
+			flush();
+		},
+		operation<T>(run: () => T): T {
+			operationDepth++;
+			try {
+				return run();
+			} finally {
+				operationDepth--;
+				flush();
+			}
+		},
+		removed(injection: BaseInjection) {
+			// This injection was removed: unregister it in flush phase ② and emit injection-removed.
+			removedInjections.add(injection);
+		},
+		track(injection: BaseInjection, deliver: () => void) {
+			// Retain registration order for notification delivery.
+			tracked.set(injection, deliver);
+		},
+		isRemoved(injection: BaseInjection) {
+			return removedInjections.has(injection);
+		}
+	};
+
+	function flush() {
+		if (operationDepth > 0 || isFlushing) return;
+		isFlushing = true;
+		try {
+			// Flush runs at depth 0: subscriber calls are new outermost operations; isFlushing
+			// blocks nested flushes.
+			while (deferredTasks.length || removedInjections.size || dirtyInjections.size) {
+				// Flush phase ①: deferred starts run inside their own operations.
+				while (deferredTasks.length) context.operation(deferredTasks.shift() as () => void);
+				// Flush phase ②: notify the instance of removals; they stay tracked until notified below.
+				const unregistered: BaseInjection[] = [];
+				for (const injection of removedInjections) {
+					removedInjections.delete(injection);
+					unregistered.push(injection);
+					onRemoved(injection);
+				}
+				// Flush phase ③: notify in registration order, including injections removed this round.
+				for (const [injection, deliver] of tracked) {
+					if (dirtyInjections.delete(injection)) deliver();
+				}
+				for (const injection of unregistered) tracked.delete(injection);
+				// Marks added mid-delivery survive to the next loop round while their injection is
+				// still tracked; only marks of untracked injections are dropped.
+				for (const injection of dirtyInjections) {
+					if (!tracked.has(injection)) dirtyInjections.delete(injection);
+				}
+			}
+			onFlushed();
+		} finally {
+			isFlushing = false;
+		}
+	}
+
+	return context;
+}

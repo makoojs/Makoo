@@ -1,142 +1,131 @@
-# Commands and Status
+# Injection Objects, Commands, and Status
 
-Every top-level injection (component, Each Injection, or standalone listener) has two handles: the command handle starts, stops, and removes it, and the status handle reads and subscribes to its status. Outside components, a component or Each Injection is looked up with [`core.injection(name)`](./instance.md#injection) and a standalone listener with [`core.listener(name)`](./instance.md#listener); each returns an object whose `command` and `statusHandle` are these two handles; inside components, the same handles are available through the [Vue](./vue.md) or [React](./react.md) APIs.
+Every injection object is flat: control methods (`start`, `stop`, `remove`), status fields (`status`, `lastError`), and `subscribe()` all live on the same object. Outside components, a component or Each Injection is looked up with [`core.injection(name)`](./instance.md#injection) and a standalone listener with [`core.listener(name)`](./instance.md#listener). Inside components, control methods and listener status are available through the [Vue](./vue.md) or [React](./react.md) APIs.
 
-Each Child Injection in an Each Injection's `children` also has its own command handle and status handle. Attached listeners have no command handle of their own; their status can only be read through the owning component's status handle.
+Injection objects are frozen. Their getters always report current values, so reading a property twice may give different results after the page or the injection changes.
 
-## Command Handle
+## Injection Object Shapes
 
 ```ts
-interface ComponentCommand {
+type ComponentInjection = {
+  readonly kind: 'component';
   readonly name: string;
+  readonly status: ComponentStatus;
+  readonly lastError: MakooError | undefined;
+  readonly attachedListeners: Readonly<Record<string, ListenerView | undefined>>;
   start(): void;
-  stop(): Promise<void>;
-  remove(): Promise<void>;
-}
+  stop(): void;
+  remove(): void;
+  subscribe(fn: () => void): () => void;
+};
 
-interface ListenerCommand {
+type ComponentEachInjection = {
+  readonly kind: 'component-each';
   readonly name: string;
+  readonly status: ComponentEachStatus;
+  readonly lastError: MakooError | undefined;
+  readonly children: readonly ChildInjection[];
   start(): void;
-  stop(): Promise<void>;
-  remove(): Promise<void>;
-}
+  stop(): void;
+  remove(): void;
+  subscribe(fn: () => void): () => void;
+};
 
-type InjectionCommand = ComponentCommand | ListenerCommand;
+type ChildInjection = {
+  readonly kind: 'component-child';
+  readonly name: string;
+  readonly status: ChildStatus;
+  readonly lastError: MakooError | undefined;
+  stop(): void;
+  subscribe(fn: () => void): () => void;
+};
+
+type ListenerInjection = {
+  readonly kind: 'listener';
+  readonly name: string;
+  readonly status: ListenerStatus;
+  readonly lastError: MakooError | undefined;
+  start(): void;
+  stop(): void;
+  remove(): void;
+  subscribe(fn: () => void): () => void;
+};
+
+type Injection = ComponentInjection | ComponentEachInjection | ListenerInjection;
 ```
+
+The object is bound to the particular registration it was obtained for. After that injection is removed and a new one is applied under the same name, the old object still refers to the old injection; look it up again to control the new one.
+
+## Control Methods
+
+`start()`, `stop()`, and `remove()` return `void`. They never throw run results at you: outcomes are written to `status` and `lastError`, and failures are also printed to the console.
+
+This section describes the commands of a top-level injection. A Child Injection has only `stop()`, with simpler semantics; see [Each Children](#each-children).
 
 ### `start()`
 
-Requests that this injection run.
+Requests that this injection run. When a new round actually begins, the previous `lastError` is cleared.
 
-- Calling it again while already running does not run it twice.
-- While the previous round is being cleaned up, the start request is recorded and begins after cleanup succeeds; if cleanup fails, the request is discarded.
-- When a new round of execution actually begins, the previous `lastError` is cleared. Full reinjection and local recovery don't clear it.
-- When the previous round failed but cleanup succeeded, you can call `start()` again.
+- Calling it on a running injection has no effect. "Running" covers every live round, including a component still `waiting` for its target and an Each Injection `collecting` with zero matches.
+- Calling it while the round is mid setup or cleanup defers the request: the start runs when the current operation settles. The deferred start is discarded if the injection is already running by then, if the round ends with an execution or cleanup failure, if the injection is removed meanwhile, or if `stop()` is called before it runs.
+- After an execution failure, `start()` begins a new round. After a cleanup failure, `start()` is still allowed, but elements carrying a residue lock are skipped; see [Injection Lifecycle](../docs/lifecycle.md#why-cleanup-failure-locks-an-element).
 
 | Situation | Error code |
 | --- | --- |
 | The injection has been removed | `MAKOO_INJECTION_REMOVED` |
-| The injection's cleanup failed earlier and it has been closed | `MAKOO_INJECTION_CLOSED` |
 | The owning Core instance has been disposed | `MAKOO_INSTANCE_DISPOSED` |
 
 ### `stop()`
 
-Stops the current execution and cleans up resources, keeping the registration. You can call `start()` again afterwards.
+Ends the current round and cleans up its resources, keeping the registration. You can call `start()` again afterwards.
 
-- The stop intent takes effect immediately: pending searches and recovery work are cancelled, and stale callbacks no longer mount or bind.
-- A component stops its attached listeners, unmounts the framework component, and removes the component container, in that order.
-- After cleanup finishes, the Promise resolves and the status becomes `idle`. Calling it on a `failed` injection whose execution failed (and whose cleanup succeeded) also changes it to `idle`, keeping `lastError`.
-- If cleanup fails, the Promise rejects with a `MakooAggregateError` (`MAKOO_INJECTION_CLEANUP_FAILED`), the status becomes `failed`, and the injection is closed.
-- Repeated calls wait for the same cleanup.
+- The stop intent takes effect immediately: pending target searches are cancelled.
+- A component round stops its attached listeners first, then unmounts the framework component and removes the component container, in that order. An Each Injection stops collecting, then ends every Child still running.
+- Calling it on a round that already ended consumes the outcome: a `failed` status becomes `idle`, while `lastError` is kept. Calling it on an `idle` injection does nothing.
+- If cleanup is already in progress, `stop()` does not change that cleanup's result.
+- Calling it on a removed injection does not throw; since removal already ended the round, there is normally nothing left to stop.
+- Cleanup failures are not thrown. They are written to `lastError` as `MAKOO_INJECTION_CLEANUP_FAILED`, the status becomes `failed`, and the affected elements receive a residue lock.
 
 ### `remove()`
 
-Stops and unregisters this injection. On success, the name is released and a same-named injection can be `apply()`d again with a new declaration.
+Ends the round and unregisters the injection, freeing the name for a later `apply()`.
 
-- After removal, this command handle and status handle belong to the old injection forever: `start()` throws `MAKOO_INJECTION_REMOVED`, and the status stays `idle`.
-- After unregistering, the Core instance emits an `injection-removed` notice.
-- If cleanup fails, the Promise rejects and the name stays occupied until the page reloads.
+- The injection is marked as removed immediately, and unregistered from the instance when the current outermost call ends. Teardown of a live round runs synchronously inside the call, so cleanup has already executed when `remove()` returns; cleanup failures are recorded, not thrown.
+- `remove()` is idempotent: repeated calls do nothing.
+- Like `stop()`, `remove()` consumes a settled outcome: a previously `failed` injection reads as `idle` afterwards, keeping its `lastError`.
+- The name is free as soon as `remove()` is called, so a same-named replacement can be applied inside the same outermost call.
+- After unregistration, the Core instance emits an `injection-removed` notice.
+- After removal, this object belongs to the old injection forever: `start()` throws `MAKOO_INJECTION_REMOVED`, and `stop()` does nothing.
+- A removed injection keeps its residue locks on the instance. Applying a new injection under the same name inherits them.
 
-### Each Injections and Child Injections
-
-An Each Injection uses the same `ComponentCommand`, applied to the whole group:
-
-- `start()` mounts every current match and keeps collecting new ones; the status becomes `collecting`. It throws the same errors as above.
-- `stop()` stops collecting, then stops the live Children one by one; the Promise resolves when all of them are cleaned up, and `children` becomes empty. If any Child fails to clean up, the Promise rejects with one `MakooAggregateError` (`MAKOO_INJECTION_CLEANUP_FAILED`) for the group, and the Each Injection is closed.
-- `remove()` does the same, then unregisters the Each Injection.
-- After a stop, the next `start()` mounts again on every match, including elements whose Child was stopped or failed in the previous run.
-
-A Child Injection's command handle is a `ChildCommand` (`{ name, stop() }`) that acts on that Child only:
-
-- `stop()` unmounts it and takes it out of `children`; its element isn't mounted again in this run of the Each Injection. It is idempotent for an already-ended Child.
-- There is no `start()` or `remove()`: a Child runs once, the Each Injection mounts new Children by itself, and the Child is not registered under a top-level name, so there is nothing to restart or unregister.
-- If the Child fails to clean up, `stop()` rejects with `MAKOO_INJECTION_CLEANUP_FAILED`; the Each Injection keeps running.
-
-## Status Handle
-
-```ts
-interface ComponentStatusHandle extends StateView<ComponentStatus> {
-  readonly lastError: MakooError | undefined;
-  readonly attachedListenerNames: readonly string[];
-  attachedListener(name: string): StateView<ListenerStatus>;
-}
-
-interface ComponentEachStatusHandle extends StateView<ComponentEachStatus> {
-  readonly lastError: MakooError | undefined;
-}
-
-interface ChildStatusHandle extends StateView<ComponentStatus> {
-  readonly lastError: MakooError | undefined;
-}
-
-interface ListenerStatusHandle extends StateView<ListenerStatus> {
-  readonly lastError: MakooError | undefined;
-}
-
-type InjectionStatusHandle =
-  | ComponentStatusHandle
-  | ComponentEachStatusHandle
-  | ListenerStatusHandle;
-```
-
-A Child Injection's status handle is a `ChildStatusHandle`: the same `ComponentStatus` view and `lastError`, without the attached-listener members.
+## Reading Status
 
 | Member | Description |
 | --- | --- |
-| `getSnapshot()` | Read the current status string |
-| `subscribe(notify)` | Call `notify()` when the status changes; returns an unsubscribe function |
-| `lastError` | The most recent diagnostic error; reading it doesn't create a subscription |
-| `attachedListenerNames` | Names of the attached listeners in the component declaration, in declaration order |
-| `attachedListener(name)` | Get the status view of an attached listener; throws `MAKOO_LISTENER_NOT_FOUND` if the name doesn't exist |
+| `status` | The current status string; see [Status Values](#status-values) |
+| `lastError` | The error of the most recent failed round, kept until the next round actually starts |
+| `subscribe(fn)` | Subscribes to status changes; returns an unsubscribe function |
 
 ```ts
-const status = core.injection('toolbar').statusHandle;
-const unsubscribe = status.subscribe(() => {
-  console.log('toolbar:', status.getSnapshot(), status.lastError);
+const panel = core.injection('panel');
+const unsubscribe = panel.subscribe(() => {
+  console.log(panel.status, panel.lastError);
 });
 ```
 
-The status handle stays the same for the lifetime of the injection; full reinjection and local recovery don't replace it.
+`subscribe()` follows these rules:
 
-### `lastError`
-
-`lastError` records the most recent of these three sources:
-
-- Execution failures, such as wait timeouts, mount failures, and target invalidation with recovery not allowed.
-- Cleanup failures, whose value is a `MakooAggregateError`.
-- Errors from a standalone listener's event handler (`MAKOO_LISTENER_CALLBACK_FAILED`).
-
-An Each Injection's `lastError` only records failures of the group itself: a collection failure such as an invalid `injectAt` selector (`MAKOO_MOUNT_FAILED`), or a cleanup failure. A Child's failure is recorded on that Child's status handle.
-
-A change to `lastError` by itself doesn't notify subscribers. Execution failures and cleanup failures are written before the status changes to `failed`, so they can be read in the subscription callback; callback errors are only written and don't change the status.
-
-The two kinds of `failed` can't be told apart by the status string alone: when `lastError.code` is `MAKOO_INJECTION_CLEANUP_FAILED`, the injection has been closed; other error codes indicate an execution failure, and you can call `start()` again.
-
-Errors thrown by status subscribers are only printed to the console and are not written to `lastError`. For error categories, see [Error Categories and Handling](../docs/errors.md).
+- The callback receives no arguments; read the current values from the injection object inside it.
+- `subscribe()` does not invoke the callback with the current values; a subscriber is first notified at the next change.
+- Subscribers are notified only when `(status, lastError)` changes since the last delivery.
+- Notifications are sent synchronously before the outermost call (for example `start()`, `stop()`, or `apply()`) returns, after that call's changes have completed. Multiple changes in the same call are coalesced into one notification, so subscribers may skip transient values.
+- When an injection is removed, subscribers receive a final notification before that call returns only if `(status, lastError)` changed. There are no further notifications afterwards.
+- An Each Injection's `subscribe()` reports only its own `status` and `lastError`; changes to `children` do not trigger a notification. Subscribe to individual Child Injections for their outcomes.
+- When a subscriber throws, Core prints `MAKOO_STATE_SUBSCRIBER_FAILED`, emits a `diagnostic` notice, and notifies the other subscribers as usual.
 
 ## Status Values
 
-### `ComponentStatus`
+### `ComponentStatus` {#componentstatus}
 
 ```ts
 type ComponentStatus = 'idle' | 'waiting' | 'mounted' | 'failed';
@@ -144,16 +133,14 @@ type ComponentStatus = 'idle' | 'waiting' | 'mounted' | 'failed';
 
 | Status | Meaning |
 | --- | --- |
-| `idle` | Not running: not started yet, stopped, or removed |
-| `waiting` | Finding the mount target or mounting; also the status during full reinjection |
-| `mounted` | The adapter has mounted the component, and attached listeners have started finding their targets |
-| `failed` | Execution failure or cleanup failure; see `lastError` for the cause |
+| `idle` | Not running: not started yet or stopped |
+| `waiting` | Looking for the mount target or mounting into it; also the status while `reinject` searches again |
+| `mounted` | The mount setup completed: the adapter's mount call returned, the attached listeners were started, and the mount is still live |
+| `failed` | The last round ended in an execution or cleanup failure; see `lastError` |
 
-`mounted` doesn't mean all attached listeners are bound. On the initial mount, attached listeners may still be `waiting`; read their status separately.
+A removed injection reads `idle` if its round ended cleanly, but `failed` if its cleanup failed; removal doesn't hide a failure. `mounted` does not mean the framework finished its first render, nor that attached listeners are bound; an attached listener can still be `waiting` while the component is `mounted`.
 
-A Child Injection uses `ComponentStatus` too: it is `waiting` while mounting, `mounted` afterwards, `idle` after it is stopped, and `failed` when mounting fails or its element leaves the page (`MAKOO_MOUNT_TARGET_DETACHED`).
-
-### `ComponentEachStatus`
+### `ComponentEachStatus` {#componenteachstatus}
 
 ```ts
 type ComponentEachStatus = 'idle' | 'collecting' | 'failed';
@@ -161,13 +148,27 @@ type ComponentEachStatus = 'idle' | 'collecting' | 'failed';
 
 | Status | Meaning |
 | --- | --- |
-| `idle` | Not running: not started yet, stopped, or removed |
-| `collecting` | Running: Children are mounted on current matches and new matches are mounted as they appear; stays here even when nothing matches |
-| `failed` | Collection failure or cleanup failure of the group; see `lastError` |
+| `idle` | Not running: not started yet or stopped |
+| `collecting` | Running: Children are mounted on current matches and new matches are collected as they appear; stays here even when nothing matches |
+| `failed` | A group-level failure; see `lastError` |
 
-Children stopping or failing doesn't change the Each Injection's status. Read each Child's status from `children`.
+Children stopping or failing does not change the Each Injection's status. The one exception: when the Each Injection itself is stopped or removed, Child cleanup errors aggregate into it, ending it as `failed` with `MAKOO_INJECTION_CLEANUP_FAILED`.
 
-### `ListenerStatus`
+### `ChildStatus` {#childstatus}
+
+```ts
+type ChildStatus = 'idle' | 'mounted' | 'failed';
+```
+
+| Status | Meaning |
+| --- | --- |
+| `idle` | Ended without failure: stopped, or its appearance left cleanly — the element disconnected, or the host page removed the component container or moved it out of the mount target |
+| `mounted` | Mounted on its element |
+| `failed` | Mounting or cleanup failed |
+
+A Child listed in `children` is always `mounted`; `idle` and `failed` are observed by holding the Child object after it retires, or in a `subscribe()` callback. A Child has no `waiting` phase visible outside the adapter: it enters `children` only after its mount completed.
+
+### `ListenerStatus` {#listenerstatus}
 
 ```ts
 type ListenerStatus = 'idle' | 'waiting' | 'bound' | 'failed';
@@ -175,29 +176,59 @@ type ListenerStatus = 'idle' | 'waiting' | 'bound' | 'failed';
 
 | Status | Meaning |
 | --- | --- |
-| `idle` | Not running: not started yet, stopped, or removed |
-| `waiting` | Finding the listener target; also the status during local recovery |
-| `bound` | The event is bound to the listener target |
-| `failed` | Wait timeout, bind failure, target invalidation with recovery not allowed, or cleanup failure |
+| `idle` | Not running: not started yet or stopped |
+| `waiting` | Looking for the listener target; also the status while `reinject` searches again |
+| `bound` | The event listener is attached to the target |
+| `failed` | Wait timeout, bind failure, target left without recovery, or cleanup failure |
 
-Host events firing don't change the listener status. Handle business events such as clicks and playback in the event handler.
+Host events firing do not change the listener status, and errors thrown by the event handler are reported as diagnostics without touching `status` or `lastError`.
 
-## `StateView`
+## Attached Listeners
 
-A status view provides snapshot reading and subscription:
+A component exposes its attached listeners through `attachedListeners`, a frozen record keyed by listener name:
 
 ```ts
-interface StateView<T> {
-  getSnapshot(): Readonly<T>;
-  subscribe(notify: () => void): () => void;
+type ListenerView = {
+  readonly status: ListenerStatus;
+  readonly lastError: MakooError | undefined;
+  subscribe(fn: () => void): () => void;
+};
+```
+
+```ts
+const panel = core.injection('panel');
+if (panel.kind === 'component') {
+  const submit = panel.attachedListeners['search-submit'];
+  if (submit) console.log(submit.status);
 }
 ```
 
-- While the status doesn't change, `getSnapshot()` returns the same value; after a change, the snapshot is replaced and subscribers are notified synchronously.
-- `notify` receives no arguments; call `getSnapshot()` in the callback to read the new value.
-- When a subscriber throws, Core prints `MAKOO_STATE_SUBSCRIBER_FAILED` and emits a `diagnostic` notice, and other subscribers are notified as usual.
+- The record is fixed at registration time. Reading a name that was not declared gives `undefined` rather than throwing.
+- A `ListenerView` is read-only except for `subscribe()`: an attached listener has no commands of its own. It starts after each mount of the component and stops when that mount ends, so with `reinject` it starts again on every new target; while the component is still `waiting` for its first target, its attached listeners haven't started searching either.
+- An attached listener failure propagates upward: the component's round ends as `failed` with `MAKOO_ATTACHED_LISTENER_FAILED`, or with `MAKOO_INJECTION_CLEANUP_FAILED` when only the listener's cleanup failed.
 
-This shape can be passed directly to React's `useSyncExternalStore`. In components mounted by Makoo, prefer the wrappers provided by [Vue](./vue.md) or [React](./react.md), which release subscriptions automatically.
+## Each Children
+
+An Each Injection exposes its live Child Injections through `children`, in document order of their elements. Each read returns a new array; the entries are the same objects across reads.
+
+```ts
+const badges = core.injection('badges');
+if (badges.kind === 'component-each') {
+  for (const child of badges.children) {
+    console.log(child.name, child.status);
+  }
+  badges.children[0]?.stop();
+}
+```
+
+- Child names use the format `groupName#sequence`, for example `badges#0`; the sequence starts at 0, increases, and is never reused. The name is a display name, not a lookup key for `injection()`.
+- A Child has only `stop()` and `subscribe()`. It runs once: there is no `start()` because the group mounts Children by itself, and no `remove()` because it is not registered under a top-level name.
+- A Child that ends retires from `children`: it leaves cleanly (`idle`), fails (`failed`), or is stopped. The object stays readable if you hold a reference, and its subscribers receive a final notification.
+- Retirement rules differ by cause; see [Injection Lifecycle](../docs/lifecycle.md#each-injections-and-child-injections). In short:
+  - After a clean leave, the element can match again immediately, producing a new Child.
+  - After an execution failure, the element is not retried while it stays on the page during the same group run; it becomes eligible again when it leaves the page or when the group restarts.
+  - After a cleanup failure, the element additionally receives a residue lock: it stays skipped even across group restarts and same-name re-applications, until the page reloads.
+  - After `stop()`, the element is skipped for the rest of the group run even if it leaves and returns; it can match again once the group restarts.
 
 ## Instance Observation
 
@@ -205,17 +236,23 @@ The callback of [`core.observe()`](./instance.md#observe) receives observation n
 
 ```ts
 type ObservationNotice =
-  | { type: 'injection-removed'; name: string }
-  | { type: 'instance-disposed' }
-  | { type: 'diagnostic'; name?: string; error: MakooError };
+  | {
+      type: 'injection-removed';
+      name: string;
+      injection: ComponentInjection | ComponentEachInjection | ListenerInjection;
+    }
+  | { type: 'instance-disposed'; error?: MakooError }
+  | { type: 'diagnostic'; name?: string; child?: string; error: MakooError };
 
 type ObservationHandler = (notice: ObservationNotice) => void;
 ```
 
 | Notice | When it is emitted |
 | --- | --- |
-| `injection-removed` | A top-level injection was removed successfully and unregistered |
-| `instance-disposed` | `dispose()` has processed all injections; emitted only once per instance |
-| `diagnostic` | A diagnostic that doesn't change status occurred: a status subscriber error (with `name`) or an observation callback error (without `name`) |
+| `injection-removed` | A top-level injection left the instance registry; `injection` is the injection object that left |
+| `instance-disposed` | `dispose()` has processed all injections; emitted once per instance. `error` is the aggregate `MAKOO_INSTANCE_CLEANUP_FAILED` when one or more removals produced cleanup failures during this disposal |
+| `diagnostic` | A failure reported outside the caller's control flow: a throwing status subscriber or event handler, a Child Injection that failed on its own, or a throwing observer callback (one that throws while handling a `diagnostic` notice is only printed, to avoid recursion) |
 
-Status changes of individual injections don't appear in instance observation; subscribe to their status handles.
+For a `diagnostic` notice, `name` is the owning top-level injection (omitted when no injection owns the failure, such as an observer callback error), and `child` names the Child Injection when the failure belongs to one.
+
+Status changes of individual injections don't appear in instance observation; use their `subscribe()`.

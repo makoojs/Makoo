@@ -15,7 +15,7 @@ Also use this skill when the user is working inside a Makoo project and needs to
 First confirm that the current project is a Makoo project, then read the nearest relevant files:
 
 - `vite.config.ts`: check `makoo(...)`, its `entry`, and `monkey.userscript.match`.
-- Configured application module: check `createMakoo()`, `useAdapter()`, `apply()`, and any custom HMR accept/dispose.
+- Configured application module: check `createMakoo()`, adapter imports, `apply()`, and any custom HMR accept/dispose.
 - Files related to the target feature: follow the project's existing file layout.
 - Neighboring component files: check whether the project uses Vue, React, TypeScript, or JavaScript, and how styles are organized.
 
@@ -50,17 +50,20 @@ For Vue modules:
 - Prefer `<script setup>`.
 - Keep component styles close to the component unless the module has shared styles.
 
-Use `createMakoo()`, `useAdapter()`, `inject()`, `injectEach()`, and `listen()` for runtime composition. Keep React/Vue UI implementation in framework component files.
+Use `createMakoo()`, `inject()`, `injectEach()`, and `listen()` for runtime composition. Import the adapter object for each framework and pass it in the component declaration. Keep React/Vue UI implementation in framework component files.
 
 ## When To Use `injectEach`
 
 Use `injectEach()` when the same component belongs on every element matching a selector, such as a badge on every list row or comment, including rows that load later:
 
 ```ts
+import { injectEach } from '@makoojs/core';
+import { vueAdapter } from '@makoojs/vue';
+
 injectEach({
 	name: 'row-badges',
 	injectAt: '.feed-item .meta',
-	adapter: 'vue',
+	adapter: vueAdapter,
 	component: RowBadge
 });
 ```
@@ -68,7 +71,7 @@ injectEach({
 - Do not loop `inject()` over `querySelectorAll` results, and do not add a `MutationObserver` to catch new rows; the Each Injection collects new matches by itself while it runs.
 - It has no `timeout`, `reinject`, or `listeners`. Zero matches keeps it `collecting`; a removed element ends that Child, and a reinserted match gets a new Child. Use standalone listeners for host events.
 - All Children share the same `props` object; there are no per-element props.
-- Inside each mounted component, `useMakooComponent()` / React hooks control only that Child. Outside, narrow `core.injection(name)` by `kind === 'component-each'` and use `children`.
+- Inside a Child, `useInjection()` returns only `{ kind: 'component-child', name, stop }` and controls only that Child. `useAttachedListener()` is unavailable inside a Child. Outside, narrow `core.injection(name)` by `kind === 'component-each'` and use `children`.
 
 ## How To Declare Listeners
 
@@ -89,10 +92,12 @@ core.apply([
 Use `listeners` when a listener belongs to a component:
 
 ```ts
+import { vueAdapter } from '@makoojs/vue';
+
 inject({
 	name: 'panel',
 	injectAt: 'body',
-	adapter: 'vue',
+	adapter: vueAdapter,
 	component: Panel,
 	listeners: [
 		listen({ name: 'outside-click', listenAt: 'body', type: 'click', callback: onClick })
@@ -102,32 +107,42 @@ inject({
 
 `capture` defaults to `false`. Set it to `true` to run during the DOM capture phase. Attached listeners inherit the component's `reinject` and must not set their own. Keep callbacks in browser-compatible modules.
 
-Inside a mounted component, read attached or same-instance standalone listener status through the framework helpers (`attachedListener` / `listener`, or the React `useListener` equivalent). Control the component with `start` / `stop` / `remove` from `useMakooComponent()` or `useComponentCommand()`, or with `core.injection(name)` / `core.listener(name)` outside the component. Inside an Each Child the command is a `ChildCommand` (`{ name, stop }`): no `start`, `remove`, or attached-listener members.
+Outside components, use `core.injection(name)` for Components and Each Injections (narrow by `kind` before using `attachedListeners` or `children`) and `core.listener(name)` for Standalone Listeners. Inside Vue and React components, use `useInjection()` to stop the owning injection and, for a top-level Component, remove it; `useAttachedListener(name)` reads an attached listener's status, and `useListener(name)` provides standalone listener controls and reactive state. In an Each Child, `useInjection()` returns only `{ kind: 'component-child', name, stop }`, and `useAttachedListener()` is unavailable.
 
 ## How To Choose The React / Vue Adapter
 
-Register the adapters required by the component declarations, then name them in each `inject()`:
+Import the adapter object required by each component and pass it directly in the declaration:
 
 ```ts
+import { createMakoo, inject } from '@makoojs/core';
+import { reactAdapter } from '@makoojs/react';
+import { vueAdapter } from '@makoojs/vue';
+import ReactPanel from './ReactPanel';
+import ProfileCard from './ProfileCard.vue';
+
 const core = createMakoo();
-core.useAdapter(createVueAdapter());
-core.useAdapter(createReactAdapter());
 
 core.apply([
 	inject({
 		name: 'profile-card',
 		injectAt: '.profile',
-		adapter: 'vue',
+		adapter: vueAdapter,
 		component: ProfileCard
+	}),
+	inject({
+		name: 'react-panel',
+		injectAt: 'body',
+		adapter: reactAdapter,
+		component: ReactPanel
 	})
 ]);
 ```
 
 Selection rules:
 
-- Vue components require `createVueAdapter()` and `adapter: 'vue'`.
-- React components require `createReactAdapter()` and `adapter: 'react'`.
-- One project can contain both. Configure both framework dependencies, Vite plugins, and adapters; configure userscript external resources only when dependencies are externalized.
+- For Vue components, import `vueAdapter` from `@makoojs/vue` and set `adapter: vueAdapter`.
+- For React components, import `reactAdapter` from `@makoojs/react` and set `adapter: reactAdapter`.
+- Mixed Vue and React projects import both adapter objects and configure both framework dependencies and Vite plugins. Configure userscript external resources only when dependencies are externalized.
 
 Keep React/Vue differences in component files, adapter packages, or application code, outside `packages/core`.
 
@@ -163,7 +178,7 @@ Keep `reinject` off when:
 - A global floating UI injected into `body` controls its own visibility.
 - Reinjection could cause duplicated requests, duplicated work, or meaningful performance cost.
 
-For components, `reinject` recovers the whole component execution when the mount target or component container becomes invalid. When only an attached listener's target is replaced and the component has `reinject: true`, only that listener recovers; the framework component and other listeners stay. Standalone listeners set their own `reinject`.
+For components, `reinject` recovers the whole component mount when the mount target or component container becomes invalid. When only an attached listener's target is replaced and the component has `reinject: true`, only that listener recovers; the framework component and other listeners stay. Standalone listeners set their own `reinject`.
 
 ## When To Adjust `timeout`
 
@@ -179,15 +194,15 @@ Guidance:
 
 ## Control, Status, And HMR
 
-Outside components, use `core.injection(name)` for components and Each Injections (narrow by `kind` before using `attachedListener` or `children`) and `core.listener(name)` for standalone listeners. Inside Vue use `useMakooComponent()`; inside React use `useComponentCommand`, `useComponentStatus`, `useListener`, and related hooks.
+Outside components, use `core.injection(name)` for Components and Each Injections (narrow by `kind` before using `attachedListeners` or `children`) and `core.listener(name)` for Standalone Listeners. Inside Vue and React, use `useInjection()`, `useAttachedListener(name)`, and `useListener(name)`.
 
-Makoo does not manage HMR (ADR 0004). Prefer the default entry flow so Vite full-reloads on entry changes and framework plugins update components in place. Do not add routine `import.meta.hot.dispose` cleanup.
+Makoo does not manage HMR. Prefer the default entry flow so Vite full-reloads on entry changes and framework plugins update components in place. Do not add routine `import.meta.hot.dispose` cleanup.
 
 Only dispose manually when you opt into a custom accept boundary that recreates the Core Instance:
 
 ```ts
 const core = createMakoo();
-// ...useAdapter, apply
+// ...apply
 
 if (import.meta.hot) {
 	import.meta.hot.accept();
@@ -200,7 +215,7 @@ if (import.meta.hot) {
 Before finishing injection work, check:
 
 - `vite.config.ts` points `entry` to the intended application module.
-- Runtime creation, adapters, and `apply()` composition are explicit in application code.
+- Runtime creation, adapter imports, and `apply()` composition are explicit in application code.
 - New module files follow the project's existing layout and use stable names.
 - `injectAt` is a target DOM selector, not a URL or business condition.
 - `monkey.userscript.match` covers every page where the script should load.
@@ -209,4 +224,4 @@ Before finishing injection work, check:
 - Standalone listeners use `listen()` in `apply()` and preserve an explicit `capture: false` when that matters.
 - Callbacks remain browser-bundleable.
 - No routine HMR dispose unless a custom accept boundary recreates the instance.
-- If the project mixes React and Vue, both adapters, Vite plugins, and dependencies are configured. External globals are required only for dependencies the userscript externalizes.
+- If the project mixes React and Vue, import both adapter objects and configure both framework dependencies and Vite plugins. External globals are required only for dependencies the userscript externalizes.

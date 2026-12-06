@@ -1,16 +1,11 @@
 import type {
-	ChildCommand,
 	ChildInjection,
-	ComponentCommand,
 	ComponentInjection,
-	ComponentStatus,
-	ListenerCommand,
 	ListenerInjection,
 	ListenerStatus,
-	ListenerStatusHandle,
-	StateView
+	MakooError,
+	MountedInjection
 } from '@makoojs/core';
-import { MakooError, MakooErrorCode } from '@makoojs/core';
 import {
 	computed,
 	getCurrentScope,
@@ -21,193 +16,124 @@ import {
 	type Ref,
 	shallowRef
 } from 'vue';
-import { VueErrorCode } from './error';
+import { vueErrors } from './error';
 
+/** Context supplied by the Vue adapter to composables. */
 export type VueComponentContext = {
 	readonly injection: ComponentInjection | ChildInjection;
 	readonly listener: (name: string) => ListenerInjection;
-	/** Releases of subscriptions still held by this app; drained if mount fails. */
 	readonly subscriptions: Set<() => void>;
 };
 
 export const componentContextKey: InjectionKey<VueComponentContext> = Symbol('makoo-component');
 
-/**
- * The current component's command, plus reactive status refs.
- * Inside a Child Injection the command is a {@link ChildCommand}: `stop` only, no `start`/`remove`.
- */
-export type VueMakooComponent = (ComponentCommand | ChildCommand) & {
-	/** The error that ended the last execution; not reactive. */
-	readonly lastError: MakooError | undefined;
-	/** The component status. */
-	readonly status: Readonly<Ref<ComponentStatus>>;
-	/**
-	 * Returns the status of an attached listener.
-	 *
-	 * @throws {@link MakooError} `LISTENER_NOT_FOUND` when the component has no listener with that name.
-	 */
-	attachedListener(name: string): Readonly<Ref<ListenerStatus>>;
-	/**
-	 * Looks up a standalone listener in the same Core Instance and tracks its status until the
-	 * calling scope is disposed. Repeated calls for the same listener share one status ref.
-	 *
-	 * Flat command methods and a reactive `status` wrap the same bag as `core.listener(name)`.
-	 *
-	 * @throws {@link MakooError} `INJECTION_NOT_FOUND` when no standalone listener has that name.
-	 */
-	listener(name: string): VueStandaloneListener;
-};
-
-type VueStandaloneListener = ListenerCommand & {
-	/** The latest execution failure, cleanup failure, or event handler error; not reactive. */
-	readonly lastError: MakooError | undefined;
-	/** The listener status. */
+/** Reactive status view of an attached listener. */
+export type VueAttachedListener = {
+	readonly name: string;
 	readonly status: Readonly<Ref<ListenerStatus>>;
 };
 
-type StandaloneSubscription = {
-	statusHandle: ListenerStatusHandle;
-	snapshotRef: Ref<ListenerStatus>;
-	statusRef: Readonly<Ref<ListenerStatus>>;
-	release: () => void;
+/** Reactive status and error refs, with the standalone listener's commands. */
+export type VueListener = Pick<ListenerInjection, 'kind' | 'name' | 'remove' | 'start' | 'stop'> & {
+	readonly status: Readonly<Ref<ListenerStatus>>;
+	readonly lastError: Readonly<Ref<MakooError | undefined>>;
 };
 
 /**
- * Returns the controls and status of the Makoo component this Vue component belongs to.
- * Subscriptions end when the calling scope is disposed.
+ * Returns the current injection's commands, narrowing to `stop` only for an Each Child.
  *
- * @throws {@link MakooError} `VUE_HOOK_OUTSIDE_COMPONENT` when there is no injection context from
- * an app mounted by the Vue adapter, such as in an event handler or timer, or
- * `VUE_HOOK_OUTSIDE_SCOPE` when that context exists but there is no active effect scope.
+ * @throws `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` without a Makoo Vue adapter context.
  */
-export function useMakooComponent(): VueMakooComponent {
-	const context = hasInjectionContext() ? inject(componentContextKey, null) : null;
-	if (!context) {
-		throw new MakooError(
-			'useMakooComponent() must be called inside a component mounted by the Makoo Vue adapter',
-			{ code: VueErrorCode.VUE_HOOK_OUTSIDE_COMPONENT }
-		);
+export function useInjection(): MountedInjection {
+	const { injection } = getHookContext();
+	if (injection.kind === 'component-child') {
+		return { kind: injection.kind, name: injection.name, stop: injection.stop };
 	}
-	if (!getCurrentScope()) {
-		throw new MakooError(
-			'useMakooComponent() must be called inside a component setup or effect scope',
-			{ code: VueErrorCode.VUE_HOOK_OUTSIDE_SCOPE }
-		);
-	}
-	const { command, statusHandle } = context.injection;
-	const componentStatus = subscribeState(statusHandle, context.subscriptions);
-	const attached: [string, Readonly<Ref<ListenerStatus>>][] =
-		'attachedListener' in statusHandle
-			? statusHandle.attachedListenerNames.map((name) => [
-					name,
-					subscribeState(statusHandle.attachedListener(name), context.subscriptions)
-				])
-			: [];
-	const listeners = new Map(attached);
-	const standaloneListeners = new Map<string, StandaloneSubscription>();
-	onScopeDispose(() => {
-		for (const entry of [...standaloneListeners.values()]) entry.release();
-	});
-	const controls: ComponentCommand | ChildCommand =
-		'remove' in command
-			? {
-					name: command.name,
-					start: command.start,
-					stop: command.stop,
-					remove: command.remove
-				}
-			: { name: command.name, stop: command.stop };
 	return {
-		...controls,
-		status: componentStatus,
-		get lastError() {
-			return statusHandle.lastError;
-		},
-		attachedListener(name) {
-			const listener = listeners.get(name);
-			if (!listener)
-				throw new MakooError(`Unknown listener "${name}" in "${command.name}"`, {
-					code: MakooErrorCode.LISTENER_NOT_FOUND
-				});
-			return listener;
-		},
-		listener(name) {
-			const found = context.listener(name);
-			return {
-				name: found.command.name,
-				start: found.command.start,
-				stop: found.command.stop,
-				remove: found.command.remove,
-				status: subscribeStandalone(
-					name,
-					found.statusHandle,
-					standaloneListeners,
-					context.subscriptions
-				),
-				get lastError() {
-					return found.statusHandle.lastError;
-				}
-			};
-		}
+		kind: injection.kind,
+		name: injection.name,
+		stop: injection.stop,
+		remove: injection.remove
 	};
 }
 
-function subscribeStandalone(
-	name: string,
-	statusHandle: ListenerStatusHandle,
-	standaloneListeners: Map<string, StandaloneSubscription>,
-	subscriptions: Set<() => void>
-): Readonly<Ref<ListenerStatus>> {
-	const current = standaloneListeners.get(name);
-	if (current && current.statusHandle === statusHandle) return current.statusRef;
-
-	let snapshotRef: Ref<ListenerStatus>;
-	let statusRef: Readonly<Ref<ListenerStatus>>;
-	if (current) {
-		current.release();
-		snapshotRef = current.snapshotRef;
-		statusRef = current.statusRef;
-		snapshotRef.value = statusHandle.getSnapshot();
-	} else {
-		snapshotRef = shallowRef(statusHandle.getSnapshot());
-		statusRef = computed(() => snapshotRef.value);
+/**
+ * Returns an attached listener's name and reactive status.
+ *
+ * @throws `MAKOO_VUE_LISTENER_NOT_FOUND` when the name is missing or called inside a Child.
+ * @throws `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` without a Makoo Vue adapter context.
+ * @throws `MAKOO_VUE_HOOK_OUTSIDE_SCOPE` without an active effect scope.
+ */
+export function useAttachedListener(name: string): VueAttachedListener {
+	const context = getHookContext();
+	if (!getCurrentScope()) throw vueErrors.createThrowable('MAKOO_VUE_HOOK_OUTSIDE_SCOPE');
+	const injection = context.injection;
+	const listener = injection.kind === 'component' ? injection.attachedListeners[name] : undefined;
+	if (!listener) {
+		throw vueErrors.createThrowable('MAKOO_VUE_LISTENER_NOT_FOUND', {
+			details: {
+				name,
+				injection: injection.name
+			}
+		});
 	}
-
-	let released = false;
-	const unsubscribe = statusHandle.subscribe(() => {
-		if (!released) snapshotRef.value = statusHandle.getSnapshot();
+	const statusSnapshot = shallowRef(listener.status);
+	subscribeInScope(listener, context, () => {
+		statusSnapshot.value = listener.status;
 	});
-	const release = () => {
-		if (released) return;
-		released = true;
-		// delete from subscriptions and standaloneListeners
-		subscriptions.delete(release);
-		unsubscribe();
-		const active = standaloneListeners.get(name);
-		if (active && active.release === release) standaloneListeners.delete(name);
-	};
-	subscriptions.add(release);
-	standaloneListeners.set(name, { statusHandle, snapshotRef, statusRef, release });
-	return statusRef;
+	return { name, status: computed(() => statusSnapshot.value) };
 }
 
-/** Tracks a StateView in a readonly ref; the subscription ends with the current scope. */
-function subscribeState<T>(
-	view: StateView<T>,
-	subscriptions: Set<() => void>
-): Readonly<Ref<Readonly<T>>> {
-	const snapshotRef = shallowRef(view.getSnapshot());
+/**
+ * Returns a standalone listener with reactive status and last-error refs and core commands.
+ *
+ * @throws `MAKOO_INJECTION_NOT_FOUND` when no standalone listener has that name.
+ * @throws `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` without a Makoo Vue adapter context.
+ * @throws `MAKOO_VUE_HOOK_OUTSIDE_SCOPE` without an active effect scope.
+ */
+export function useListener(name: string): VueListener {
+	const context = getHookContext();
+	if (!getCurrentScope()) throw vueErrors.createThrowable('MAKOO_VUE_HOOK_OUTSIDE_SCOPE');
+	const listener = context.listener(name);
+	const statusSnapshot = shallowRef(listener.status);
+	const errorSnapshot = shallowRef(listener.lastError);
+	subscribeInScope(listener, context, () => {
+		statusSnapshot.value = listener.status;
+		errorSnapshot.value = listener.lastError;
+	});
+	return {
+		kind: listener.kind,
+		name: listener.name,
+		status: computed(() => statusSnapshot.value),
+		lastError: computed(() => errorSnapshot.value),
+		start: listener.start,
+		stop: listener.stop,
+		remove: listener.remove
+	};
+}
+
+function subscribeInScope(
+	source: { subscribe(listener: () => void): () => void },
+	context: VueComponentContext,
+	sync: () => void
+): void {
 	let released = false;
-	const unsubscribe = view.subscribe(() => {
-		if (!released) snapshotRef.value = view.getSnapshot();
+	const unsubscribe = source.subscribe(() => {
+		if (released) return;
+		sync();
 	});
 	const release = () => {
 		if (released) return;
 		released = true;
-		subscriptions.delete(release);
+		context.subscriptions.delete(release);
 		unsubscribe();
 	};
-	subscriptions.add(release);
+	context.subscriptions.add(release);
 	onScopeDispose(release);
-	return computed(() => snapshotRef.value);
+}
+
+function getHookContext(): VueComponentContext {
+	const context = hasInjectionContext() ? inject(componentContextKey, null) : null;
+	if (!context) throw vueErrors.createThrowable('MAKOO_VUE_HOOK_OUTSIDE_COMPONENT');
+	return context;
 }

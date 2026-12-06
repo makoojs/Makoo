@@ -1,3 +1,7 @@
+---
+description: 配置 Vite 插件、脚本元信息和运行时选项。
+---
+
 # 项目配置
 
 本页说明 `vite.config.ts` 中开发服务和 userscript 的配置。组件和监听写在浏览器入口中，见[挂载组件](./injection.md)。下面是一份 Vue 项目配置，React 项目使用对应的 `react()` 插件：

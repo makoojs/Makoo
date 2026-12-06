@@ -22,13 +22,13 @@
 
 ---
 
-Makoo is a userscript development framework for Tampermonkey, Violentmonkey, and ScriptCat. You write components in Vue or React and declare where they mount on the page and which page events they listen to; Makoo takes care of waiting for elements to appear, mounting components, recovering after nodes are replaced, and cleaning up when a feature stops. The dev server, userscript metadata, and builds are provided by [Vite](https://vite.dev/) and [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey).
+Makoo is a userscript development framework for Tampermonkey, Violentmonkey, and ScriptCat. You write components in Vue or React and declare where they mount on the page and which page events they listen to; Makoo takes care of waiting for elements to appear, mounting components, recovering after nodes are replaced when `reinject` is enabled, and cleaning up when a feature stops. The dev server, userscript metadata, and builds are provided by [Vite](https://vite.dev/) and [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey).
 
 ## Features
 
 - **Component-driven development**: Build the interfaces injected into web pages with Vue or React.
 - **Declarative injection**: Declare mount positions and attached listeners; a component and the page events it depends on start and stop together.
-- **Handles dynamic pages**: Waits for asynchronously loaded nodes, and remounts automatically after the site replaces a node.
+- **Handles dynamic pages**: Waits for asynchronously loaded nodes, and, with `reinject` enabled, remounts automatically after the site replaces a node.
 - **Complete cleanup**: Unmounts components and unbinds events on stop or removal, and reports cleanup failures explicitly.
 - **Complete toolchain**: Scaffolding, hot updates, injection status in the terminal, and a single command to build the `.user.js`.
 
@@ -62,16 +62,15 @@ For an existing Vite project, see [Add Makoo to an Existing Project](https://mak
 
 ### Declare a Component
 
-In the entry file, create a Core instance, register a framework adapter, then declare the component to mount:
+In the entry file, create a Core instance, then declare the component to mount:
 
 ```ts
 // src/main.ts
 import { createMakoo, inject } from '@makoojs/core';
-import { createVueAdapter } from '@makoojs/vue';
+import { vueAdapter } from '@makoojs/vue';
 import Panel from './Panel.vue';
 
 const core = createMakoo();
-core.useAdapter(createVueAdapter());
 
 core.apply([
   inject({
@@ -79,28 +78,26 @@ core.apply([
     name: 'panel',
     // CSS selector of the mount target; waits if the element appears later
     injectAt: 'body',
-    adapter: 'vue',
+    adapter: vueAdapter,
     component: Panel
   })
 ]);
 ```
 
-### Control the Injection from the Component
+### Stop the Injection from the Component
 
-A component can read its own status and stop itself:
+A mounted component can stop the injection that owns it:
 
 ```vue
 <script setup lang="ts">
-import { useMakooComponent } from '@makoojs/vue';
+import { useInjection } from '@makoojs/vue';
 
-const makoo = useMakooComponent();
-const status = makoo.status;
+const injection = useInjection();
 </script>
 
 <template>
   <aside>
-    <p>Status: {{ status }}</p>
-    <button @click="makoo.stop()">Close</button>
+    <button @click="injection.stop()">Close</button>
   </aside>
 </template>
 ```

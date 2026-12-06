@@ -1,3 +1,7 @@
+---
+description: Start the local development script and view injection status and diagnostics in the terminal.
+---
+
 # Local Development
 
 Two places are at work during development: the Vite development server runs in the terminal, and the script manager in the browser loads the development script on matching pages. This page shows how to connect the two and view injection status in the terminal.
@@ -57,20 +61,18 @@ STATUS        NAME      KIND
   ● bound       └ site-button  attached listener
 ● collecting  cards     component each
   ● mounted     └ child #1     child
-  ● failed      └ child #2     child
-    MAKOO_MOUNT_FAILED: Failed to mount "cards#2"
 ● failed      shortcut  standalone listener
   MAKOO_TARGET_WAIT_TIMEOUT: Timed out waiting for listener "shortcut"
 
-5 injections · 2 mounted · 1 collecting · 2 failed
+4 injections · 2 mounted · 1 collecting · 1 failed
 ```
 
 - Each top-level injection gets one row, and attached listeners are indented below their owning component.
-- An `injectEach()` injection shows its group status, followed by one indented row per child injection in document order, labeled `child #1`, `child #2`, and so on.
+- An `injectEach()` injection shows its group status, followed by one indented row per Child Injection in document order, labeled `child #1`, `child #2`, and so on.
 - The first line shows the sequence number and connection identifiers of the instance being viewed.
-- When a top-level injection or a child is `failed`, the next line shows the error code and message of `lastError`, truncated if too long.
-- The last line counts top-level injections and child injections together; attached listeners aren't counted.
-- Errors from status subscribers and `observe()` callbacks appear in the `Diagnostics` section, which keeps at most 5 entries. Event handler errors are not shown here; check the browser console.
+- When a top-level injection is `failed`, the next line shows the error code and message of `lastError`, truncated if too long. A failed Child Injection is retired from `children`, so it is no longer shown as a child row.
+- The last line counts top-level injections and Child Injections together; attached listeners aren't counted.
+- Errors from status subscribers, `observe()` callbacks, and event handlers appear in the `Diagnostics` section, which keeps at most 5 entries.
 - When there are several Core instances, press `n` to switch to the next one.
 
 When the page reloads, the old connection disconnects and the new page reconnects; the terminal automatically shows the new page's status.
@@ -100,3 +102,8 @@ The home page shows the number of new development logs; press `l` to view the ou
 ## Non-Interactive Environments
 
 When output is redirected or running in CI, the interactive pages are not shown. With `makooDev()` added, the home page is printed once at startup, and after that only changes in the number of connections and development logs are printed as plain text; the injection table is not output.
+
+## Next Steps
+
+- [Read Injection Status](./status.md): subscribe to injection status and errors in browser code.
+- [Troubleshooting](./troubleshooting.md): diagnose connections, status, and diagnostics.

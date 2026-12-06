@@ -30,17 +30,16 @@ pnpm add @makoojs/core
 
 ```ts
 import { createMakoo, inject, listen } from '@makoojs/core';
-import { createVueAdapter } from '@makoojs/vue';
+import { vueAdapter } from '@makoojs/vue';
 import Panel from './Panel.vue';
 
 const core = createMakoo();
-core.useAdapter(createVueAdapter());
 
 core.apply([
   inject({
     name: 'panel',
     injectAt: '#sidebar',
-    adapter: 'vue',
+    adapter: vueAdapter,
     component: Panel,
     // 网站替换掉 #sidebar 后重新挂载
     reinject: true,
@@ -72,33 +71,41 @@ core.apply([
 
 ```ts
 import { injectEach } from '@makoojs/core';
+import { vueAdapter } from '@makoojs/vue';
+import Badge from './Badge.vue';
 
 core.apply([
-  injectEach({ name: 'badges', injectAt: '.comment .author', adapter: 'vue', component: Badge })
+  injectEach({
+    name: 'badges',
+    injectAt: '.comment .author',
+    adapter: vueAdapter,
+    component: Badge
+  })
 ]);
 ```
 
 ### 控制注入与读取状态
 
-每个注入都可以按名称取得命令入口和状态入口：组件和 Each 注入用 `core.injection(name)`，独立监听用 `core.listener(name)`。Each 注入还会在 `children` 中列出每个元素上的子注入。
+通过名称获取注入对象：组件注入和 Each 注入使用 `core.injection(name)`，独立监听使用 `core.listener(name)`。可以通过 `kind` 区分组件 (`component`) 和 Each 注入 (`component-each`)。Each 注入会通过 `children` 按文档顺序列出子注入。
 
 ```ts
 const panel = core.injection('panel');
 const escape = core.listener('escape');
-const status = panel.statusHandle;
 
-status.subscribe(() => {
-  console.log(status.getSnapshot(), status.lastError);
+panel.subscribe(() => {
+  console.log(panel.status, panel.lastError);
 });
 
-await panel.command.stop();
-panel.command.start();
-await escape.command.stop();
+panel.stop();
+panel.start();
+escape.stop();
 ```
+
+顶层注入的 `start()`、`stop()` 和 `remove()` 都不返回结果。`start()` 和 `stop()` 的结果通过 `status` 和 `lastError` 读取；`remove()` 之后，该名称不再注册在实例上。
 
 ## 文档
 
 - [Core 实例](https://makoojs.github.io/Makoo/zh/api/instance)：`createMakoo()` 与实例上的方法。
 - [声明](https://makoojs.github.io/Makoo/zh/api/declarations)：`inject()`、`injectEach()` 与 `listen()` 的全部字段。
-- [命令与状态](https://makoojs.github.io/Makoo/zh/api/status)：启动、停止、移除，以及状态值的含义。
+- [控制与状态](https://makoojs.github.io/Makoo/zh/api/status)：启动、停止、移除，以及状态值的含义。
 - [错误与错误码](https://makoojs.github.io/Makoo/zh/api/errors)：错误的种类和处理方式。

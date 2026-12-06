@@ -1,4 +1,4 @@
-import { MakooAggregateError, MakooErrorCode, type MountAdapter } from '@makoojs/core';
+import { coreErrors, type MountAdapter } from '@makoojs/core';
 import { type ComponentType, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MakooComponentContext } from './hooks';
@@ -11,49 +11,46 @@ export type ReactMountProps = Record<string, unknown>;
 /** The React root created for one component mount. */
 export type ReactMountRoot = Root;
 
-/** The React component adapter, registered under the name `react`. */
+/** The React component adapter. */
 export type ReactMountAdapter = MountAdapter<ReactMountComponent, ReactMountProps, ReactMountRoot>;
 
 /**
- * Creates the React component adapter. Each mount renders the component into its own root, where
- * the Makoo hooks such as `useComponentStatus()` are available.
+ * The shared React component adapter. Each mount renders the component into its own root, where
+ * the Makoo hooks `useInjection()`, `useAttachedListener()`, and `useListener()` are available.
  *
  * @example
  * ```ts
- * makoo.useAdapter(createReactAdapter());
+ * makoo.apply([inject({ name: 'app', injectAt: '#app', adapter: reactAdapter, component: App })]);
  * ```
  */
-export function createReactAdapter(): ReactMountAdapter {
-	return {
-		name: 'react',
-		mount({ component, props, injection, container, listener }) {
-			let root: Root | undefined;
+export const reactAdapter: ReactMountAdapter = {
+	mount({ component, props, injection, container, listener }) {
+		let root: Root | undefined;
+		try {
+			root = createRoot(container);
+			root.render(
+				createElement(
+					MakooComponentContext.Provider,
+					{ value: { injection, listener } },
+					createElement(component, props)
+				)
+			);
+			return root;
+		} catch (cause) {
+			if (!root) throw cause;
 			try {
-				root = createRoot(container);
-				root.render(
-					createElement(
-						MakooComponentContext.Provider,
-						{ value: { injection, listener } },
-						createElement(component, props)
-					)
-				);
-				return root;
-			} catch (cause) {
-				if (!root) throw cause;
-				try {
-					root.unmount();
-				} catch (unmountCause) {
-					throw new MakooAggregateError(
-						[unmountCause],
-						'Failed to clean up after the React mount failed',
-						{ code: MakooErrorCode.MOUNT_CLEANUP_FAILED, cause }
-					);
-				}
-				throw cause;
+				root.unmount();
+			} catch (unmountCause) {
+				throw coreErrors.createRecorded('MAKOO_MOUNT_CLEANUP_FAILED', {
+					details: { name: injection.name },
+					cause,
+					errors: [unmountCause]
+				});
 			}
-		},
-		unmount(root) {
-			root.unmount();
+			throw cause;
 		}
-	};
-}
+	},
+	unmount(root) {
+		root.unmount();
+	}
+};

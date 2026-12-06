@@ -26,38 +26,37 @@ pnpm add @makoojs/vue @makoojs/core vue
 
 ## 用法
 
-### 注册适配器
+### 选择适配器
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
-import { createVueAdapter } from '@makoojs/vue';
+import { vueAdapter } from '@makoojs/vue';
 import Panel from './Panel.vue';
 
 const core = createMakoo();
-core.useAdapter(createVueAdapter());
 
 core.apply([
-  inject({ name: 'panel', injectAt: 'body', adapter: 'vue', component: Panel })
+  inject({ name: 'panel', injectAt: 'body', adapter: vueAdapter, component: Panel })
 ]);
 ```
 
-### 在组件中读取状态与控制注入
+### 在组件中停止注入
 
 ```vue
 <script setup lang="ts">
-import { useMakooComponent } from '@makoojs/vue';
+import { useInjection } from '@makoojs/vue';
 
-const makoo = useMakooComponent();
-const status = makoo.status;
+const injection = useInjection();
 </script>
 
 <template>
   <aside>
-    <p>状态：{{ status }}</p>
-    <button @click="makoo.stop()">关闭</button>
+    <button @click="injection.stop()">关闭</button>
   </aside>
 </template>
 ```
+
+`useAttachedListener(name)` 返回附属监听的 Vue 响应式状态 ref；`useListener(name)` 返回独立监听的控制方法，以及响应式 `status` 和 `lastError` refs。
 
 ### 安装 Vue 插件
 
@@ -74,5 +73,5 @@ VuePlugin.use(createPinia());
 
 ## 文档
 
-- [Vue API](https://makoojs.github.io/Makoo/zh/api/vue)：`createVueAdapter()`、`useMakooComponent()` 与 `VuePlugin`。
+- [Vue API](https://makoojs.github.io/Makoo/zh/api/vue)：`vueAdapter`、`useInjection()`、`useAttachedListener()`、`useListener()` 与 `VuePlugin`。
 - [挂载组件](https://makoojs.github.io/Makoo/zh/docs/injection)：选择挂载位置、传递 props 与常见写法。

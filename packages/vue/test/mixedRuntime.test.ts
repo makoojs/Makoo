@@ -1,16 +1,19 @@
 import {
-	type ComponentStatusHandle,
+	type ComponentInjection,
 	createMakoo,
 	inject,
-	type ListenerStatusHandle,
 	listen,
-	MakooErrorCode
+	type MakooError
 } from '@makoojs/core';
-import { createReactAdapter, useAttachedListenerStatus, useComponentStatus } from '@makoojs/react';
+import { reactAdapter, useAttachedListener, useInjection } from '@makoojs/react';
 import { act, createElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick } from 'vue';
-import { createVueAdapter, useMakooComponent } from '../src';
+import {
+	useAttachedListener as useVueAttachedListener,
+	useInjection as useVueInjection,
+	vueAdapter
+} from '../src';
 
 type ActEnvironment = typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
 
@@ -20,29 +23,37 @@ function element(selector: string): HTMLElement {
 	return target;
 }
 
-function componentStatus(
-	core: ReturnType<typeof createMakoo>,
-	name: string
-): ComponentStatusHandle {
-	return core.injection(name).statusHandle;
+function componentOf(core: ReturnType<typeof createMakoo>, name: string): ComponentInjection {
+	const injection = core.injection(name);
+	if (injection.kind !== 'component') throw new Error('Expected a component');
+	return injection;
 }
 
-function listenerStatus(core: ReturnType<typeof createMakoo>, name: string): ListenerStatusHandle {
-	return core.listener(name).statusHandle;
+function listenerStatus(
+	core: ReturnType<typeof createMakoo>,
+	name: string
+): { getSnapshot(): string; readonly lastError: MakooError | undefined } {
+	const listener = core.listener(name);
+	return {
+		getSnapshot: () => listener.status,
+		get lastError() {
+			return listener.lastError;
+		}
+	};
 }
 
 const VuePanel = defineComponent({
 	setup() {
-		const panel = useMakooComponent();
-		const play = panel.attachedListener('play');
-		return () => h('p', { class: 'vue-panel' }, `${panel.status.value}:${play.value}`);
+		const panel = useVueInjection();
+		const play = useVueAttachedListener('play');
+		return () => h('p', { class: 'vue-panel' }, `${panel.name}:${play.status.value}`);
 	}
 });
 
 function ReactPanel() {
-	const status = useComponentStatus();
-	const play = useAttachedListenerStatus('play');
-	return createElement('p', { className: 'react-panel' }, `${status}:${play}`);
+	const panel = useInjection();
+	const play = useAttachedListener('play');
+	return createElement('p', { className: 'react-panel' }, `${panel.name}:${play.status}`);
 }
 
 describe('mixed Vue, React, and listener runtime', () => {
@@ -64,14 +75,12 @@ describe('mixed Vue, React, and listener runtime', () => {
 
 	it('rejects a mixed batch before starting when a top-level name or attached name conflicts', () => {
 		const core = createMakoo();
-		core.useAdapter(createVueAdapter());
-		core.useAdapter(createReactAdapter());
 		expect(() =>
 			core.apply([
 				inject({
 					name: 'shared',
 					injectAt: '#vue-host',
-					adapter: 'vue',
+					adapter: vueAdapter,
 					component: VuePanel
 				}),
 				listen({
@@ -81,7 +90,7 @@ describe('mixed Vue, React, and listener runtime', () => {
 					callback: vi.fn()
 				})
 			])
-		).toThrow(expect.objectContaining({ code: MakooErrorCode.INJECTION_NAME_CONFLICT }));
+		).toThrow(expect.objectContaining({ code: 'MAKOO_INJECTION_NAME_CONFLICT' }));
 		expect(element('#vue-host').childElementCount).toBe(0);
 
 		expect(() =>
@@ -89,7 +98,7 @@ describe('mixed Vue, React, and listener runtime', () => {
 				inject({
 					name: 'vue-panel',
 					injectAt: '#vue-host',
-					adapter: 'vue',
+					adapter: vueAdapter,
 					component: VuePanel,
 					listeners: [
 						listen({
@@ -107,21 +116,19 @@ describe('mixed Vue, React, and listener runtime', () => {
 					]
 				})
 			])
-		).toThrow(expect.objectContaining({ code: MakooErrorCode.INJECTION_NAME_CONFLICT }));
+		).toThrow(expect.objectContaining({ code: 'MAKOO_INJECTION_NAME_CONFLICT' }));
 		expect(element('#vue-host').childElementCount).toBe(0);
 	});
 
 	it('runs Vue, React, and a standalone listener on one core, then disposes them together', async () => {
 		const standalone = vi.fn();
 		const core = createMakoo();
-		core.useAdapter(createVueAdapter());
-		core.useAdapter(createReactAdapter());
 		await act(async () => {
 			core.apply([
 				inject({
 					name: 'vue-panel',
 					injectAt: '#vue-host',
-					adapter: 'vue',
+					adapter: vueAdapter,
 					component: VuePanel,
 					reinject: true,
 					listeners: [
@@ -136,7 +143,7 @@ describe('mixed Vue, React, and listener runtime', () => {
 				inject({
 					name: 'react-panel',
 					injectAt: '#react-host',
-					adapter: 'react',
+					adapter: reactAdapter,
 					component: ReactPanel,
 					reinject: true,
 					listeners: [
@@ -158,14 +165,14 @@ describe('mixed Vue, React, and listener runtime', () => {
 		});
 		await nextTick();
 
-		expect(element('#vue-host').textContent).toBe('mounted:bound');
-		expect(element('#react-host').textContent).toBe('mounted:bound');
-		expect(componentStatus(core, 'vue-panel').attachedListener('play')).toBe(
-			componentStatus(core, 'vue-panel').attachedListener('play')
+		expect(element('#vue-host').textContent).toBe('vue-panel:bound');
+		expect(element('#react-host').textContent).toBe('react-panel:bound');
+		expect(componentOf(core, 'vue-panel').attachedListeners.play).toBe(
+			componentOf(core, 'vue-panel').attachedListeners.play
 		);
-		expect(componentStatus(core, 'vue-panel').attachedListenerNames).toEqual(['play']);
-		expect(componentStatus(core, 'react-panel').attachedListener('play')).not.toBe(
-			componentStatus(core, 'vue-panel').attachedListener('play')
+		expect(Object.keys(componentOf(core, 'vue-panel').attachedListeners)).toEqual(['play']);
+		expect(componentOf(core, 'react-panel').attachedListeners.play).not.toBe(
+			componentOf(core, 'vue-panel').attachedListeners.play
 		);
 		element('#standalone').click();
 		expect(standalone).toHaveBeenCalledOnce();
@@ -174,16 +181,14 @@ describe('mixed Vue, React, and listener runtime', () => {
 
 		element('#vue-play').remove();
 		await vi.waitFor(() =>
-			expect(componentStatus(core, 'vue-panel').attachedListener('play').getSnapshot()).toBe(
-				'waiting'
-			)
+			expect(componentOf(core, 'vue-panel').attachedListeners.play?.status).toBe('waiting')
 		);
-		expect(componentStatus(core, 'vue-panel').getSnapshot()).toBe('mounted');
-		expect(element('#react-host').textContent).toBe('mounted:bound');
+		expect(componentOf(core, 'vue-panel').status).toBe('mounted');
+		expect(element('#react-host').textContent).toBe('react-panel:bound');
 		const vuePlay = document.createElement('button');
 		vuePlay.id = 'vue-play';
 		document.body.append(vuePlay);
-		await vi.waitFor(() => expect(element('#vue-host').textContent).toBe('mounted:bound'));
+		await vi.waitFor(() => expect(element('#vue-host').textContent).toBe('vue-panel:bound'));
 
 		const reactHost = element('#react-host');
 		const nextReactHost = document.createElement('section');
@@ -194,34 +199,36 @@ describe('mixed Vue, React, and listener runtime', () => {
 		});
 		await act(async () => {
 			await vi.waitFor(
-				() => expect(componentStatus(core, 'react-panel').getSnapshot()).toBe('mounted'),
-				{ interval: 1 }
+				() => expect(componentOf(core, 'react-panel').status).toBe('mounted'),
+				{
+					interval: 1
+				}
 			);
 		});
 		await act(async () => {});
-		expect(nextReactHost.textContent).toBe('mounted:bound');
-		expect(componentStatus(core, 'vue-panel').getSnapshot()).toBe('mounted');
+		expect(nextReactHost.textContent).toBe('react-panel:bound');
+		expect(componentOf(core, 'vue-panel').status).toBe('mounted');
 
 		await act(async () => {
-			await core.injection('vue-panel').command.stop();
+			componentOf(core, 'vue-panel').stop();
 		});
 		await nextTick();
 		expect(element('#vue-host').childElementCount).toBe(0);
-		expect(element('#react-host').textContent).toBe('mounted:bound');
+		expect(element('#react-host').textContent).toBe('react-panel:bound');
 		element('#standalone').click();
 		expect(standalone).toHaveBeenCalledTimes(2);
 
-		await act(async () => {
-			await core.dispose();
+		await act(() => {
+			core.dispose();
 		});
 		expect(document.body.querySelector('#vue-host p, #react-host p')).toBeNull();
 		element('#standalone').click();
 		expect(standalone).toHaveBeenCalledTimes(2);
-		expect(() => core.listener('standalone').command).toThrow(
-			expect.objectContaining({ code: MakooErrorCode.INJECTION_NOT_FOUND })
+		expect(() => core.listener('standalone')).toThrow(
+			expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' })
 		);
-		expect(() => core.injection('react-panel').statusHandle).toThrow(
-			expect.objectContaining({ code: MakooErrorCode.INJECTION_NOT_FOUND })
+		expect(() => core.injection('react-panel')).toThrow(
+			expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' })
 		);
 	});
 });

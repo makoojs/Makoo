@@ -88,11 +88,11 @@ describe('generateReactTemplate', () => {
 			expect(readFileSync(appPath, 'utf-8')).toContain('../../../assets/react.svg');
 			const mainSource = readFileSync(mainPath, 'utf-8');
 			expect(mainSource).toContain('const core = createMakoo();');
-			expect(mainSource).toContain('core.useAdapter(createReactAdapter());');
+			expect(mainSource).toContain("import { reactAdapter } from '@makoojs/react';");
 			expect(mainSource).toContain('core.apply([');
 			expect(mainSource).toContain("name: 'hello-world'");
 			expect(mainSource).toContain("injectAt: 'body'");
-			expect(mainSource).toContain("adapter: 'react'");
+			expect(mainSource).toContain('adapter: reactAdapter');
 			expect(mainSource).toContain('component: App');
 			expect(mainSource).not.toContain('.start(');
 			expect(mainSource).not.toContain('id:');
@@ -129,11 +129,11 @@ describe('generateReactTemplate', () => {
 				preview: 'makoo preview'
 			});
 			expect(mainSource).toContain('const core = createMakoo();');
-			expect(mainSource).toContain('core.useAdapter(createReactAdapter());');
+			expect(mainSource).toContain("import { reactAdapter } from '@makoojs/react';");
 			expect(mainSource).toContain('core.apply([');
 			expect(mainSource).toContain("name: 'hello-world'");
 			expect(mainSource).toContain("injectAt: 'body'");
-			expect(mainSource).toContain("adapter: 'react'");
+			expect(mainSource).toContain('adapter: reactAdapter');
 			expect(mainSource).toContain('component: App');
 			expect(mainSource).not.toContain('.start(');
 			expect(mainSource).not.toContain('id:');

@@ -22,6 +22,6 @@ A userscript development framework for Tampermonkey, Violentmonkey, and ScriptCa
 
 ## Conventions
 
-- Read `CONTEXT.md` before changing `packages/core`, and use its terminology.
+- Read `docs/architecture.md` before changing `packages/core`, and use its terminology.
 - Read `skills/makoo-framework-development/SKILL.md` before changing the framework itself.
 - Do not create, edit, or delete changesets unless explicitly asked.

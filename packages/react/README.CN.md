@@ -26,42 +26,39 @@ pnpm add @makoojs/react @makoojs/core react react-dom
 
 ## 用法
 
-### 注册适配器
+### 选择适配器
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
-import { createReactAdapter } from '@makoojs/react';
+import { reactAdapter } from '@makoojs/react';
 import Panel from './Panel';
 
 const core = createMakoo();
-core.useAdapter(createReactAdapter());
 
 core.apply([
-  inject({ name: 'panel', injectAt: 'body', adapter: 'react', component: Panel })
+  inject({ name: 'panel', injectAt: 'body', adapter: reactAdapter, component: Panel })
 ]);
 ```
 
-### 在组件中读取状态与控制注入
+### 在组件中停止注入
 
 ```tsx
-import { useComponentCommand, useComponentStatus } from '@makoojs/react';
+import { useInjection } from '@makoojs/react';
 
 export default function Panel() {
-  const { stop } = useComponentCommand();
-  const status = useComponentStatus();
+  const injection = useInjection();
 
   return (
     <aside>
-      <p>状态：{status}</p>
-      <button onClick={() => stop()}>关闭</button>
+      <button onClick={() => injection.stop()}>关闭</button>
     </aside>
   );
 }
 ```
 
-`useComponentStatus()` 会订阅状态变化，组件卸载时自动释放。
+`useAttachedListener(name)` 会订阅附属监听的状态，`useListener(name)` 会订阅独立监听的 `status` 和 `lastError`。React 会在组件卸载时释放这两种订阅。
 
 ## 文档
 
-- [React API](https://makoojs.github.io/Makoo/zh/api/react)：`createReactAdapter()` 与全部 hooks。
+- [React API](https://makoojs.github.io/Makoo/zh/api/react)：`reactAdapter`、`useInjection()`、`useAttachedListener()` 与 `useListener()`。
 - [挂载组件](https://makoojs.github.io/Makoo/zh/docs/injection)：选择挂载位置、传递 props 与常见写法。

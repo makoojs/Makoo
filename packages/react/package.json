@@ -36,7 +36,7 @@
     "react-dom": "^19.2.6"
   },
   "peerDependencies": {
-    "@makoojs/core": "*",
+    "@makoojs/core": "^0.6.0",
     "react": ">=19",
     "react-dom": ">=19"
   }

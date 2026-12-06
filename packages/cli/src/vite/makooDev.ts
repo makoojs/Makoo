@@ -5,6 +5,7 @@ import type { InlineConfig, Plugin, ViteDevServer } from 'vite';
 import type { DevEndpoint } from '../bridge/protocol';
 import { type BridgeAddress, type DevBridge, startDevBridge } from '../bridge/server';
 import { RuntimeStore } from '../bridge/store';
+import { cliErrors } from '../errors';
 import type { DevTerminal, RuntimeSource } from '../tui/DevTerminal';
 
 const VIRTUAL_CORE_ID = '\0virtual:makoo-dev';
@@ -42,14 +43,14 @@ function resolveBridgeAddress(options: MakooDevOptions): BridgeAddress {
 	const port = options.port ?? 9999;
 	const host = options.host ?? '127.0.0.1';
 	if (!Number.isInteger(port) || port < 1 || port > 65535) {
-		throw new Error(
-			`makooDev: invalid port ${String(options.port)}; expected an integer between 1 and 65535.`
-		);
+		throw cliErrors.createThrowable('MAKOO_DEV_PORT_INVALID', {
+			details: { port: options.port }
+		});
 	}
 	if (host !== 'localhost' && isIP(host) === 0) {
-		throw new Error(
-			`makooDev: invalid host ${JSON.stringify(options.host)}; expected an IPv4/IPv6 literal or 'localhost'.`
-		);
+		throw cliErrors.createThrowable('MAKOO_DEV_HOST_INVALID', {
+			details: { host: options.host }
+		});
 	}
 	return { host, port };
 }
@@ -119,7 +120,7 @@ export function createMakooDev(deps: MakooDevDeps): Plugin {
 			}
 			return;
 		}
-		// warining this IP is connect the external machine
+		// Non-loopback address: other machines can reach the bridge, guarded by the token alone.
 		if (!isLoopbackHost(address.host)) {
 			server.config.logger.warn(
 				`[makoo] the makooDev bridge is listening on ${address.host}:${address.port}, reachable beyond this machine; access is protected by token only.`
@@ -157,7 +158,7 @@ export function createMakooDev(deps: MakooDevDeps): Plugin {
 		},
 		configResolved(config) {
 			const first = config.plugins.findIndex((p) => p.name === PLUGIN_NAME);
-			// Check if there are any extra makoodev plugins running.
+			// Only the first registered makooDev() stays active.
 			if (config.plugins.indexOf(plugin) !== first) {
 				disabled = true;
 				config.logger.warn(
@@ -226,13 +227,6 @@ export function createMakooDev(deps: MakooDevDeps): Plugin {
 			}
 
 			// Taking over means replacing the two CLI-facing methods.
-			if (
-				typeof server.printUrls !== 'function' ||
-				typeof server.bindCLIShortcuts !== 'function'
-			) {
-				httpServer.once('listening', () => void launchBridge(server));
-				return;
-			}
 			const originalPrintUrls = server.printUrls;
 			const originalBindCLIShortcuts = server.bindCLIShortcuts;
 
