@@ -11,10 +11,6 @@ const resolvedTag: ModuleTag = {
 };
 const unsupportedTag: ModuleTag = { status: 'unsupported', framework: 'solid' };
 
-function parseSource(code: string) {
-	return parseSync(file, code);
-}
-
 function exportedNames(program: ReturnType<typeof parseSync>['program']): string[] {
 	return program.body.flatMap((node) => {
 		if (node.type === 'ExportDefaultDeclaration') return ['default'];
@@ -37,6 +33,16 @@ function exportedNames(program: ReturnType<typeof parseSync>['program']): string
 			exported.type === 'Identifier' ? exported.name : exported.value
 		);
 	});
+}
+
+function importSources(code: string): string[] {
+	return parseSource(code).program.body.flatMap((node) =>
+		node.type === 'ImportDeclaration' ? [node.source.value] : []
+	);
+}
+
+function parseSource(code: string) {
+	return parseSync(file, code);
 }
 
 describe('tagEdits', () => {
@@ -82,7 +88,11 @@ describe('writeTag', () => {
 		const code = 'export const Panel = () => null;';
 		const edits = tagEdits(parseSource(code).program);
 
-		expect(writeTag(code, edits, file, resolvedTag).code).toContain('__makoo_adapter');
-		expect(writeTag(code, edits, file, unsupportedTag).code).not.toContain('__makoo_adapter');
+		expect(importSources(writeTag(code, edits, file, resolvedTag).code)).toContain(
+			'@makoojs/react'
+		);
+		expect(importSources(writeTag(code, edits, file, unsupportedTag).code)).not.toContain(
+			'@makoojs/react'
+		);
 	});
 });
