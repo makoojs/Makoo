@@ -51,7 +51,15 @@ async function buildProject(includeReactAdapter: boolean): Promise<BuiltProject>
 			import Def from './Def.tsx';
 			import { Same } from './Re.tsx';
 			import { TreeUsed } from './TreeModule.tsx';
-			export { Panel, Badge, Mixed, Reactive, Plain, Def, Same, TreeUsed, defKeys };
+			import { decl } from './Decl.tsx';
+			import { Early, earlyStatus } from './Early.tsx';
+			import { inner, live, swap } from './Live.tsx';
+			import NamedDefault, { self } from './NamedDefault.tsx';
+			import ParenDefault from './ParenDefault.tsx';
+			export {
+				Panel, Badge, Mixed, Reactive, Plain, Def, Same, TreeUsed, defKeys,
+				decl, Early, earlyStatus, inner, live, swap, NamedDefault, self, ParenDefault
+			};
 		`,
 		'src/Panel.vue': `
 			<script setup lang="ts">
@@ -93,6 +101,41 @@ async function buildProject(includeReactAdapter: boolean): Promise<BuiltProject>
 			export const Same = Panel;
 		`,
 		'src/TreeModule.tsx': treeModuleSource,
+		'src/Early.tsx': `
+			export function Early() {
+				return <span />;
+			}
+			export const earlyStatus = Early[Symbol.for('makoo.adapter')]?.status;
+		`,
+		'src/Decl.tsx': `
+			export function DeclPanel() {
+				return <span />;
+			}
+			export const decl = { component: DeclPanel };
+		`,
+		'src/Live.tsx': `
+			export let live = { v: 1 };
+			let { inner } = { inner: { v: 1 } };
+			export { inner };
+			export function swap() {
+				live = { v: 2 };
+				inner = { v: 2 };
+			}
+			function Preview() {
+				return <span />;
+			}
+		`,
+		'src/ParenDefault.tsx': `
+			export default (function () {
+				return <span />;
+			});
+		`,
+		'src/NamedDefault.tsx': `
+			export default function NamedDefault() {
+				return <span />;
+			}
+			export const self = NamedDefault;
+		`,
 		'src/stubs/vueAdapter.ts': `
 			export const vueAdapter = { marker: 'vue-adapter-stub' };
 			globalThis.__makooVueAdapter = vueAdapter;
@@ -271,5 +314,60 @@ describe('adapter tag build integration', () => {
 			file: 'src/TreeModule.tsx'
 		});
 		expect(treeUsed?.adapter).toBe(reactAdapter);
+	});
+
+	it('tags a component before same-module code reads its tag', () => {
+		const result = requireBuild(built);
+
+		expect(result.exports.earlyStatus).toBe('resolved');
+		expect(getAdapterTag(result.exports, 'Early')).toMatchObject({
+			status: 'resolved',
+			framework: 'react',
+			file: 'src/Early.tsx'
+		});
+	});
+
+	it('keeps the component tag when its declaration is the only import', () => {
+		const result = requireBuild(built);
+		const declaration = result.exports.decl as {
+			component: { [adapterTagKey]?: AdapterTag };
+		};
+
+		expect(declaration.component[adapterTagKey]).toMatchObject({
+			status: 'resolved',
+			framework: 'react',
+			file: 'src/Decl.tsx'
+		});
+	});
+
+	it('preserves live bindings for exported mutable and destructured values', () => {
+		const result = requireBuild(built);
+
+		expect((result.exports.live as { v: number }).v).toBe(1);
+		expect((result.exports.inner as { v: number }).v).toBe(1);
+		(result.exports.swap as () => void)();
+		expect((result.exports.live as { v: number }).v).toBe(2);
+		expect((result.exports.inner as { v: number }).v).toBe(2);
+	});
+
+	it('tags a parenthesized anonymous default function', () => {
+		const result = requireBuild(built);
+
+		expect(getAdapterTag(result.exports, 'ParenDefault')).toMatchObject({
+			status: 'resolved',
+			framework: 'react',
+			file: 'src/ParenDefault.tsx'
+		});
+	});
+
+	it('keeps a named default function local binding and tags its export', () => {
+		const result = requireBuild(built);
+
+		expect(result.exports.self).toBe(result.exports.NamedDefault);
+		expect(getAdapterTag(result.exports, 'NamedDefault')).toMatchObject({
+			status: 'resolved',
+			framework: 'react',
+			file: 'src/NamedDefault.tsx'
+		});
 	});
 });

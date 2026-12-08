@@ -2,7 +2,7 @@ import path from 'node:path';
 import type { Environment, Plugin } from 'vite';
 import { classify } from './frameworks';
 import { devDepsOptimizer, resolveImport, staticImports, stripQuery } from './imports';
-import { ownExports, tagRuntimeId, writeTag } from './rewrite';
+import { tagEdits, tagRuntimeId, writeTag } from './rewrite';
 
 const resolvedTagRuntimeId = `\0${tagRuntimeId}`;
 
@@ -34,8 +34,8 @@ export function adapterTag(): Plugin {
 			if (file === undefined) return;
 
 			const program = this.parse(code);
-			const own = ownExports(code, program);
-			if (own.exports.length === 0) return;
+			const edits = tagEdits(program);
+			if (edits.length === 0) return;
 
 			const loaded = await Promise.all(
 				staticImports(program).map((specifier) => resolveImport(this, specifier, id))
@@ -44,7 +44,7 @@ export function adapterTag(): Plugin {
 				loaded.filter((specifier) => specifier !== undefined),
 				async (adapterPackage) => (await this.resolve(adapterPackage, id)) !== null
 			);
-			if (tag) return writeTag(code, own, file, tag);
+			if (tag) return writeTag(code, edits, file, tag);
 		}
 	};
 }
