@@ -95,6 +95,9 @@ importers:
       log-update:
         specifier: ^7.2.0
         version: 7.2.0
+      magic-string:
+        specifier: ^0.30.21
+        version: 0.30.21
       vite-plugin-monkey:
         specifier: ^8.1.0
         version: 8.1.0(postcss@8.5.26)(vite@8.2.2(@types/node@25.9.1)(esbuild@0.27.7)(jiti@2.7.0))

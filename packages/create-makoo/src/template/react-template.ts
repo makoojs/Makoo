@@ -115,7 +115,6 @@ export default defineConfig({
 
 function mainTemplate(data: InitData): string {
 	return `import { createMakoo, inject } from '@makoojs/core';
-import { reactAdapter } from '@makoojs/react';
 import App from './injections/hello-world/App.${data.variant === 'ts' ? 'tsx' : 'jsx'}';
 
 const core = createMakoo();
@@ -123,7 +122,6 @@ core.apply([
   inject({
     name: 'hello-world',
     injectAt: 'body',
-    adapter: reactAdapter,
     component: App,
   }),
 ]);

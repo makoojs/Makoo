@@ -11,8 +11,8 @@ export interface ComponentEachInput<TComponent = unknown, TProps = unknown> {
 	name: string;
 	/** CSS selector; every current match receives a Child Injection (document order). */
 	injectAt: string;
-	/** The component adapter that mounts `component`; `component` and `props` are checked against it. */
-	adapter: MountAdapter<TComponent, TProps>;
+	/** The component adapter that mounts `component`. Defaults to the adapter `makoo()` detected for `component` at build time; set it to override detection. */
+	adapter?: MountAdapter<TComponent, TProps>;
 	component: NoInfer<TComponent>;
 	props?: NoInfer<TProps>;
 }
@@ -22,7 +22,7 @@ export interface ComponentEachInput<TComponent = unknown, TProps = unknown> {
  *
  * @example
  * ```ts
- * makoo.apply([injectEach({ name: 'badges', injectAt: '.badge', adapter: vueAdapter, component: Badge })]);
+ * makoo.apply([injectEach({ name: 'badges', injectAt: '.badge', component: Badge })]);
  * ```
  */
 export function injectEach<TComponent = unknown, TProps = unknown>(

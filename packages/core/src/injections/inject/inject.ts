@@ -1,3 +1,4 @@
+import { resolveAdapter } from '../../adapter/adapterTag';
 import { coreErrors } from '../../error/coreErrors';
 import type { MakooError } from '../../error/MakooError';
 import type { InjectionKind } from '../../runtime/injection';
@@ -75,7 +76,7 @@ export const componentKind: InjectionKind<ComponentDeclaration, ComponentInjecti
 		declaration.listeners?.forEach((listener, index) => {
 			checkSelector(`listeners[${index}].listenAt`, listener.listenAt);
 		});
-		return declaration;
+		return { ...declaration, adapter: resolveAdapter(declaration) };
 	},
 	create(declaration, injectionContext) {
 		const listeners = (declaration.listeners ?? []).map((listener) => {

@@ -1,0 +1,63 @@
+import path from 'node:path';
+import type { Environment, Plugin } from 'vite';
+import { classify } from './frameworks';
+import { devDepsOptimizer, resolveImport, staticImports, stripQuery } from './imports';
+import { ownExports, tagRuntimeId, writeTag } from './rewrite';
+
+const resolvedTagRuntimeId = `\0${tagRuntimeId}`;
+
+// Plain assignment, not defineProperty: solid-refresh proxies only forward `set` to the live component.
+const tagRuntime = `
+const key = Symbol.for('makoo.adapter');
+export function tagComponent(value, tag) {
+	if (typeof value === 'function' || (typeof value === 'object' && value !== null)) {
+		try {
+			if (value[key] === undefined) value[key] = tag;
+		} catch {}
+	}
+	return value;
+}
+`;
+
+/**
+ * Tags the components each project module exports with the adapter that mounts them, judged by the
+ * framework runtimes its compiled code imports. Core reads the tag when a declaration omits `adapter`.
+ */
+export function adapterTag(): Plugin {
+	return {
+		name: 'makoo:adapter-tag',
+		enforce: 'post',
+		resolveId: (id) => (id === tagRuntimeId ? resolvedTagRuntimeId : undefined),
+		load: (id) => (id === resolvedTagRuntimeId ? tagRuntime : undefined),
+		async transform(code, id) {
+			const file = projectFile(this.environment, id);
+			if (file === undefined) return;
+
+			const program = this.parse(code);
+			const own = ownExports(code, program);
+			if (own.exports.length === 0) return;
+
+			const loaded = await Promise.all(
+				staticImports(program).map((specifier) => resolveImport(this, specifier, id))
+			);
+			const tag = await classify(
+				loaded.filter((specifier) => specifier !== undefined),
+				async (adapterPackage) => (await this.resolve(adapterPackage, id)) !== null
+			);
+			if (tag) return writeTag(code, own, file, tag);
+		}
+	};
+}
+
+/** Root-relative path of a project source module; undefined for virtual modules and dependencies. */
+function projectFile(environment: Environment, id: string): string | undefined {
+	if (id.startsWith('\0')) return undefined;
+	const file = stripQuery(id);
+	const relative = path.relative(environment.config.root, file);
+	const segments = relative.split(path.sep);
+	if (path.isAbsolute(relative) || segments[0] === '..' || segments.includes('node_modules')) {
+		return undefined;
+	}
+	if (devDepsOptimizer(environment)?.isOptimizedDepFile(file)) return undefined;
+	return segments.join('/');
+}

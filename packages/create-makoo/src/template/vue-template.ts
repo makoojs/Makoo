@@ -102,7 +102,6 @@ export default defineConfig({
 
 function mainTemplate(): string {
 	return `import { createMakoo, inject } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import App from './injections/hello-world/App.vue';
 
 const core = createMakoo();
@@ -110,7 +109,6 @@ core.apply([
   inject({
     name: 'hello-world',
     injectAt: 'body',
-    adapter: vueAdapter,
     component: App,
   }),
 ]);

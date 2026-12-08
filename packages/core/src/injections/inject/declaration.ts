@@ -12,8 +12,8 @@ export interface ComponentInput<TComponent = unknown, TProps = unknown> {
 	name: string;
 	/** CSS selector of the mount target; the first match receives the component container. */
 	injectAt: string;
-	/** The component adapter that mounts `component`; `component` and `props` are checked against it. */
-	adapter: MountAdapter<TComponent, TProps>;
+	/** The component adapter that mounts `component`. Defaults to the adapter `makoo()` detected for `component` at build time; set it to override detection. */
+	adapter?: MountAdapter<TComponent, TProps>;
 	component: NoInfer<TComponent>;
 	props?: NoInfer<TProps>;
 	/** DOM search budget in milliseconds. Defaults to 15000. */
@@ -29,7 +29,7 @@ export interface ComponentInput<TComponent = unknown, TProps = unknown> {
  *
  * @example
  * ```ts
- * makoo.apply([inject({ name: 'panel', injectAt: '#sidebar', adapter: vueAdapter, component: Panel })]);
+ * makoo.apply([inject({ name: 'panel', injectAt: '#sidebar', component: Panel })]);
  * ```
  */
 export function inject<TComponent = unknown, TProps = unknown>(

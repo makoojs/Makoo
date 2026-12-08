@@ -95,7 +95,7 @@ export function createMakoo(): MakooRuntime {
 		getLocks: createResidueLocks(),
 		mount: (target, declaration) =>
 			mount(target, {
-				// Only component kinds mount; their declarations carry a MountAdapter.
+				// Component-kind resolve() guarantees a MountAdapter.
 				adapter: declaration.adapter as MountAdapter,
 				component: declaration.component,
 				listener: (name) => getListenerInjection(name),
