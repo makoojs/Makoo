@@ -89,6 +89,11 @@ export type CliConfig = {
 export type MakooConfig = CliConfig & {
 	/** Project root. Defaults to the current working directory. */
 	root?: string;
+	/**
+	 * Tags components with their framework adapter at build time, so `inject()` may omit `adapter`.
+	 * Defaults to true.
+	 */
+	autoAdapter?: boolean;
 };
 
 export type MonkeyUserscriptOption = NonNullable<MonkeyOption['userscript']>;

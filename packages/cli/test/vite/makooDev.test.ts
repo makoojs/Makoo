@@ -114,6 +114,18 @@ describe('makooDev', () => {
 		expect(plugins.some((plugin) => plugin.name === 'makoo:dev')).toBe(false);
 	});
 
+	it('leaves out the adapter tag plugin when autoAdapter is false', () => {
+		const plugins = makoo({
+			entry: './src/main.ts',
+			app: { name: 'plugin-test', version: '0.0.1' },
+			monkey: {},
+			autoAdapter: false
+		});
+
+		expect(plugins.some((plugin) => plugin.name === 'makoo:adapter-tag')).toBe(false);
+		expect(plugins.some((plugin) => plugin.name === 'monkey:config')).toBe(true);
+	});
+
 	it('resolves the public Core entry through Vite before returning its virtual module', async () => {
 		const plugin = makooDev();
 		const resolveId = getHookHandler(plugin.resolveId);
