@@ -42,7 +42,7 @@ function importSources(code: string): string[] {
 }
 
 function parseSource(code: string) {
-	return parseSync(file, code);
+	return parseSync(file, code, { preserveParens: false });
 }
 
 describe('tagEdits', () => {

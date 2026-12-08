@@ -3,19 +3,14 @@ import type { ModuleTag } from './frameworks';
 import type { Program } from './imports';
 
 export const tagRuntimeId = 'virtual:makoo/adapter-tag';
-const tagClose = ', __makoo_tag_value)';
-const tagOpen = '/*#__PURE__*/ __makoo_tag(';
+const tagClose = '), __makoo_tag_value)';
+const tagOpen = '/*#__PURE__*/ __makoo_tag((';
 
 export type SourceEdit = {
 	readonly start: number;
 	readonly end: number;
 	readonly text: string;
 };
-
-type DefaultDeclaration = Extract<
-	Program['body'][number],
-	{ type: 'ExportDefaultDeclaration' }
->['declaration'];
 
 /** Module AST → edits that wrap each exported own definition in a pure tag call. */
 export function tagEdits(program: Program): readonly SourceEdit[] {
@@ -42,8 +37,7 @@ export function tagEdits(program: Program): readonly SourceEdit[] {
 
 		if (node.type !== 'ExportDefaultDeclaration') continue;
 		const defaultDeclaration = node.declaration;
-		const expression = unparenthesize(defaultDeclaration);
-		if (expression.type === 'Identifier') continue;
+		if (defaultDeclaration.type === 'Identifier') continue;
 
 		if (
 			(defaultDeclaration.type === 'FunctionDeclaration' ||
@@ -69,7 +63,7 @@ export function tagEdits(program: Program): readonly SourceEdit[] {
 		) {
 			edits.push(...insertAround(defaultDeclaration, tagOpen, `${tagClose};`));
 		} else {
-			edits.push(...insertAround(expression, tagOpen, tagClose));
+			edits.push(...insertAround(defaultDeclaration, tagOpen, tagClose));
 		}
 	}
 	return edits;
@@ -135,7 +129,7 @@ function ownExportNames(program: Program): ReadonlySet<string> {
 				}
 			}
 		} else if (node.type === 'ExportDefaultDeclaration') {
-			const declaration = unparenthesize(node.declaration);
+			const declaration = node.declaration;
 			if (declaration.type === 'Identifier' && !imported.has(declaration.name))
 				exported.add(declaration.name);
 		}
@@ -160,13 +154,6 @@ function tagValue(tag: ModuleTag, file: string): string[] {
 	}
 	lines.push(`const __makoo_tag_value = ${literal};`);
 	return lines;
-}
-
-/** `(expr)` → `expr`, through any number of parentheses. */
-function unparenthesize(declaration: DefaultDeclaration): DefaultDeclaration {
-	return declaration.type === 'ParenthesizedExpression'
-		? unparenthesize(declaration.expression)
-		: declaration;
 }
 
 /** Identifier or string-literal node → its name. */

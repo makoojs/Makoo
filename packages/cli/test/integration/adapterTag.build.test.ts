@@ -57,9 +57,12 @@ async function buildProject(includeReactAdapter: boolean): Promise<BuiltProject>
 			import { inner, live, swap } from './Live.tsx';
 			import NamedDefault, { self } from './NamedDefault.tsx';
 			import ParenDefault from './ParenDefault.tsx';
+			import SeqDefault from './SeqDefault.tsx';
+			import { SeqConst } from './SeqConst.tsx';
 			export {
 				Panel, External, Badge, Mixed, Reactive, Plain, Def, Same, TreeUsed, defKeys,
-				decl, Early, earlyStatus, inner, live, swap, NamedDefault, self, ParenDefault
+				decl, Early, earlyStatus, inner, live, swap, NamedDefault, self, ParenDefault, SeqDefault,
+				SeqConst
 			};
 		`,
 		'src/Panel.vue': `
@@ -135,6 +138,12 @@ async function buildProject(includeReactAdapter: boolean): Promise<BuiltProject>
 			export default (function () {
 				return <span />;
 			});
+		`,
+		'src/SeqDefault.tsx': `
+			export default (0, () => <div />);
+		`,
+		'src/SeqConst.tsx': `
+			export const SeqConst = (0, () => <div />);
 		`,
 		'src/NamedDefault.tsx': `
 			export default function NamedDefault() {
@@ -375,6 +384,23 @@ describe('adapter tag build integration', () => {
 			status: 'resolved',
 			framework: 'react',
 			file: 'src/ParenDefault.tsx'
+		});
+	});
+
+	it('tags comma-expression defaults and initializers with their last value', () => {
+		const result = requireBuild(built);
+
+		expect(typeof result.exports.SeqDefault).toBe('function');
+		expect(getAdapterTag(result.exports, 'SeqDefault')).toMatchObject({
+			status: 'resolved',
+			framework: 'react',
+			file: 'src/SeqDefault.tsx'
+		});
+		expect(typeof result.exports.SeqConst).toBe('function');
+		expect(getAdapterTag(result.exports, 'SeqConst')).toMatchObject({
+			status: 'resolved',
+			framework: 'react',
+			file: 'src/SeqConst.tsx'
 		});
 	});
 
