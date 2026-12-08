@@ -28,16 +28,16 @@ export type AdapterTag =
 	| UnresolvedAdapterTag;
 
 /** The declared `adapter`, or else the one makoo() tagged on `component`. */
-export function resolveAdapter(declaration: {
+export function resolveAdapter<TComponent, TProps>(declaration: {
 	readonly name: string;
-	readonly adapter?: MountAdapter;
+	readonly adapter?: MountAdapter<TComponent, TProps>;
 	readonly component: unknown;
-}): MountAdapter {
+}): MountAdapter<TComponent, TProps> {
 	if (declaration.adapter) return declaration.adapter;
 	const tag = (declaration.component as { [adapterTagKey]?: AdapterTag } | null | undefined)?.[
 		adapterTagKey
 	];
-	if (tag?.status === 'resolved') return tag.adapter;
+	if (tag?.status === 'resolved') return tag.adapter as MountAdapter<TComponent, TProps>;
 	throw coreErrors.createThrowable('MAKOO_ADAPTER_UNRESOLVED', {
 		details: { name: declaration.name, ...(tag ?? { status: 'untagged' }) }
 	});

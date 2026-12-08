@@ -1,4 +1,3 @@
-import { resolveAdapter } from '../../adapter/adapterTag';
 import type { MakooError } from '../../error/MakooError';
 import type { InjectionKind } from '../../runtime/injection';
 import { checkSelector } from '../../runtime/selector';
@@ -52,7 +51,7 @@ export const componentEachKind: InjectionKind<ComponentEachDeclaration, Componen
 	active: 'collecting',
 	resolve(declaration) {
 		checkSelector('injectAt', declaration.injectAt);
-		return { ...declaration, adapter: resolveAdapter(declaration) };
+		return declaration;
 	},
 	create(declaration, injectionContext) {
 		const live = new Map<Element, ChildInjection>();

@@ -73,7 +73,7 @@ export type LockView = {
 };
 
 export type MountDeclaration = {
-	readonly adapter?: unknown;
+	readonly adapter: unknown;
 	readonly component: unknown;
 	readonly props?: unknown;
 };

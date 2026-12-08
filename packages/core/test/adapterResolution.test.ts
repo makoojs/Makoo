@@ -96,11 +96,10 @@ describe('component adapter resolution', () => {
 		['primitive', 'component'],
 		['null', null]
 	])('reports an untagged %s component', (_label, component) => {
-		const core = makeCore();
-		const apply = () => core.apply([inject({ name: 'panel', injectAt: '#host', component })]);
+		const declaration = () => inject({ name: 'panel', injectAt: '#host', component });
 
-		expect(apply).toThrow(MakooError);
-		expect(apply).toThrow(
+		expect(declaration).toThrow(MakooError);
+		expect(declaration).toThrow(
 			expect.objectContaining({
 				code: 'MAKOO_ADAPTER_UNRESOLVED',
 				category: 'configuration',
@@ -159,12 +158,11 @@ describe('component adapter resolution', () => {
 				'Cannot determine the adapter for "panel": "src/Panel.vue" is a vue component but @makoojs/vue is not installed. Install it or set "adapter" explicitly.'
 		}
 	])('preserves %s tag details in the error', ({ tag: componentTag, details, message }) => {
-		const core = makeCore();
 		const component = tag(() => null, componentTag);
-		const apply = () => core.apply([inject({ name: 'panel', injectAt: '#host', component })]);
+		const declaration = () => inject({ name: 'panel', injectAt: '#host', component });
 
-		expect(apply).toThrow(MakooError);
-		expect(apply).toThrow(
+		expect(declaration).toThrow(MakooError);
+		expect(declaration).toThrow(
 			expect.objectContaining({
 				code: 'MAKOO_ADAPTER_UNRESOLVED',
 				category: 'configuration',
@@ -172,30 +170,6 @@ describe('component adapter resolution', () => {
 				message
 			})
 		);
-	});
-
-	it('does not register or mount any declaration when adapter resolution fails in a batch', () => {
-		document.body.innerHTML = '<div id="host"></div>';
-		const mount = vi.fn(() => 'valid');
-		const component = tag(() => null, resolvedTag(makeAdapter(mount)));
-		const core = makeCore();
-
-		expect(() =>
-			core.apply([
-				inject({ name: 'valid', injectAt: '#host', component }),
-				inject({ name: 'invalid', injectAt: '#host', component: {} })
-			])
-		).toThrow(
-			expect.objectContaining({
-				code: 'MAKOO_ADAPTER_UNRESOLVED',
-				category: 'configuration',
-				details: { name: 'invalid', status: 'untagged' }
-			})
-		);
-		expect(() => core.injection('valid')).toThrow(
-			expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
-		);
-		expect(mount).not.toHaveBeenCalled();
 	});
 });
 
@@ -212,11 +186,7 @@ describe('Each Injection adapter resolution', () => {
 	});
 
 	it('throws synchronously when an Each Injection component is untagged', () => {
-		const core = makeCore();
-
-		expect(() =>
-			core.apply([injectEach({ name: 'badges', injectAt: '.badge', component: {} })])
-		).toThrow(
+		expect(() => injectEach({ name: 'badges', injectAt: '.badge', component: {} })).toThrow(
 			expect.objectContaining({
 				code: 'MAKOO_ADAPTER_UNRESOLVED',
 				category: 'configuration',
