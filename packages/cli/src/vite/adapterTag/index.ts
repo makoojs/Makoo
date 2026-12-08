@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { Environment, Plugin } from 'vite';
+import { type Environment, isCSSRequest, type Plugin } from 'vite';
 import { classify } from './frameworks';
 import { devDepsOptimizer, resolveImport, staticImports, stripQuery } from './imports';
 import { tagEdits, tagRuntimeId, writeTag } from './rewrite';
@@ -30,6 +30,7 @@ export function adapterTag(): Plugin {
 		resolveId: (id) => (id === tagRuntimeId ? resolvedTagRuntimeId : undefined),
 		load: (id) => (id === resolvedTagRuntimeId ? tagRuntime : undefined),
 		async transform(code, id) {
+			if (isCSSRequest(id)) return;
 			const file = projectFile(this.environment, id);
 			if (file === undefined) return;
 
