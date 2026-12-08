@@ -6,7 +6,10 @@ const adapters: Partial<Record<Framework, AdapterExport>> = {
 /** Every framework the plugin recognizes; the order is the order an ambiguous tag lists them in. */
 const frameworks = ['react', 'preact', 'vue', 'solid', 'svelte'] as const;
 
-/** Imports that render with a framework; utilities such as `@vue/reactivity` or `solid-js/store` don't count. */
+/**
+ * Imports that render with a framework; utilities such as `@vue/reactivity` or `solid-js/store` don't count.
+ * It receives package imports and project module ids, so rules must not accidentally match an absolute path.
+ */
 const renderImports: Record<Framework, (specifier: string) => boolean> = {
 	react: (specifier) =>
 		['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom'].includes(specifier) ||
@@ -15,7 +18,9 @@ const renderImports: Record<Framework, (specifier: string) => boolean> = {
 		['preact', 'preact/jsx-runtime', 'preact/jsx-dev-runtime', 'preact/compat'].includes(
 			specifier
 		),
-	vue: (specifier) => ['vue', '@vue/runtime-dom', '@vue/runtime-core'].includes(specifier),
+	vue: (specifier) =>
+		['vue', '@vue/runtime-dom', '@vue/runtime-core'].includes(specifier) ||
+		/[?&]vue&type=template(?:&|$)/.test(specifier),
 	solid: (specifier) => ['solid-js/web', 'solid-js/h', 'solid-js/html'].includes(specifier),
 	svelte: (specifier) => specifier.startsWith('svelte/internal')
 };

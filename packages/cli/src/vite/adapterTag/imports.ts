@@ -7,7 +7,7 @@ type ResolveContext = {
 	readonly resolve: Rollup.PluginContext['resolve'];
 };
 
-/** Resolves an import the way Vite will load it; external imports (e.g. a CDN `vue`) keep their specifier. */
+/** Resolves imports as Vite loads them; external imports keep their specifier and project files keep their resolved id. */
 export async function resolveImport(
 	context: ResolveContext,
 	specifier: string,
@@ -22,7 +22,7 @@ export async function resolveImport(
 	const source = optimizer?.isOptimizedDepFile(file)
 		? optimizer.metadata.depInfoList.find((dep) => dep.file === file)?.src
 		: file;
-	return source === undefined ? undefined : loadedImport(specifier, source);
+	return source === undefined ? undefined : (loadedImport(specifier, source) ?? resolved.id);
 }
 
 export function staticImports(program: Program): string[] {

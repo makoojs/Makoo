@@ -78,4 +78,18 @@ describe('resolveImport', () => {
 		const resolved = { id: `${preBundledReact}?v=1a2b3c` };
 		expect(await resolveImport(contextFor(resolved), 'react', '/p/src/A.tsx')).toBe('preact');
 	});
+
+	it('keeps resolved project module ids', async () => {
+		const templateId = '/p/src/Ext.html?vue&type=template&src=true&lang.js';
+		expect(
+			await resolveImport(
+				contextFor({ id: templateId }),
+				'./Ext.html?vue&type=template&src=true&lang.js',
+				'/p/src/A.vue'
+			)
+		).toBe(templateId);
+		expect(
+			await resolveImport(contextFor({ id: '/p/src/shims/vue.ts' }), 'vue', '/p/src/A.ts')
+		).toBe('/p/src/shims/vue.ts');
+	});
 });

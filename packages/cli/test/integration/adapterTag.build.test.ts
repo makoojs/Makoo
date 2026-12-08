@@ -43,6 +43,7 @@ async function buildProject(includeReactAdapter: boolean): Promise<BuiltProject>
 		'package.json': JSON.stringify({ type: 'module' }),
 		'src/main.ts': `
 			import Panel from './Panel.vue';
+			import External from './External.vue';
 			import Badge from './Badge.tsx';
 			import Mixed from './Mixed.tsx';
 			import Reactive from './Reactive.tsx';
@@ -57,7 +58,7 @@ async function buildProject(includeReactAdapter: boolean): Promise<BuiltProject>
 			import NamedDefault, { self } from './NamedDefault.tsx';
 			import ParenDefault from './ParenDefault.tsx';
 			export {
-				Panel, Badge, Mixed, Reactive, Plain, Def, Same, TreeUsed, defKeys,
+				Panel, External, Badge, Mixed, Reactive, Plain, Def, Same, TreeUsed, defKeys,
 				decl, Early, earlyStatus, inner, live, swap, NamedDefault, self, ParenDefault
 			};
 		`,
@@ -67,6 +68,11 @@ async function buildProject(includeReactAdapter: boolean): Promise<BuiltProject>
 			</script>
 			<template><section>{{ label }}</section></template>
 		`,
+		'src/External.vue': `
+			<template src="./External.html"></template>
+			<script setup>const label = 'external';</script>
+		`,
+		'src/External.html': '<section>{{ label }}</section>',
 		'src/Badge.tsx': `
 			export default function Badge() {
 				return <span>badge</span>;
@@ -235,6 +241,18 @@ describe('adapter tag build integration', () => {
 			file: 'src/Panel.vue'
 		});
 		expect(panel?.adapter).toBe(vueAdapter);
+	});
+
+	it('tags a Vue SFC whose only Vue signal is its external template', () => {
+		const result = requireBuild(built);
+		const external = getAdapterTag(result.exports, 'External');
+
+		expect(external).toMatchObject({
+			status: 'resolved',
+			framework: 'vue',
+			file: 'src/External.vue'
+		});
+		expect(external?.adapter).toBe(vueAdapter);
 	});
 
 	it('tags a TSX default export with the React adapter', () => {
