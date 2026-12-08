@@ -49,14 +49,14 @@ export type InjectionHost = {
  * batch-time `resolve`, and a `create` that returns the kind's fields and per-round setup.
  * The framework owns commands, status derivation, notifications, locks and scopes.
  */
-export type InjectionKind<Declaration, Injection extends BaseInjection, Resolved = Declaration> = {
+export type InjectionKind<Declaration, Injection extends BaseInjection> = {
 	// Identity
 	readonly active: 'mounted' | 'bound' | 'collecting';
 	readonly kind: string;
 
 	// Lifecycle
-	resolve(declaration: Declaration): Resolved;
-	create(resolved: Resolved, injectionContext: InjectionContext): KindContribution<Injection>;
+	resolve(declaration: Declaration): Declaration;
+	create(resolved: Declaration, injectionContext: InjectionContext): KindContribution<Injection>;
 };
 
 export type InjectionStatus = 'bound' | 'collecting' | 'failed' | 'idle' | 'mounted' | 'waiting';
@@ -109,9 +109,9 @@ export type SetupContext = {
 	onCleanup(fn: () => void): void;
 };
 
-export function createInjection<Injection extends BaseInjection, Resolved>(
-	resolved: Resolved,
-	injectionkind: InjectionKind<unknown, Injection, Resolved>,
+export function createInjection<Injection extends BaseInjection, Declaration>(
+	resolved: Declaration,
+	injectionkind: InjectionKind<Declaration, Injection>,
 	name: string,
 	host: InjectionHost
 ): Injection {

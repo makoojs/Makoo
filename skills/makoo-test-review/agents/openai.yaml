@@ -1,4 +1,4 @@
 interface:
   display_name: "Makoo Test Review"
-  short_description: "Review Makoo tests through titles, mutation survivors, and smells"
+  short_description: "Audit and fix Makoo tests, optionally run mutation testing, and report a behavior list"
   default_prompt: "Use $makoo-test-review to review the tests changed in this Makoo work."

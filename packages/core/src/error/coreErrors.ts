@@ -1,7 +1,26 @@
+import type { UnresolvedAdapterTag } from '../adapter/adapterTag';
 import { defineMakooErrors, type MakooErrorsFor, type MakooErrorTable } from './defineMakooErrors';
 
 const coreErrorTable = {
 	// configuration：声明错误在批处理开始前抛出；setup 内的误用在调用处同步抛出
+	MAKOO_ADAPTER_UNRESOLVED: {
+		category: 'configuration',
+		message: (
+			d: { name: string } & (UnresolvedAdapterTag | { readonly status: 'untagged' })
+		) => {
+			const prefix = `Cannot determine the adapter for "${d.name}"`;
+			switch (d.status) {
+				case 'untagged':
+					return `${prefix}: its component was not tagged by makoo(). Export it from a .vue/.tsx/.jsx file, or set "adapter" explicitly.`;
+				case 'ambiguous':
+					return `${prefix}: "${d.file}" imports both ${d.frameworks.join(' and ')}. Set "adapter" explicitly.`;
+				case 'unsupported':
+					return `${prefix}: "${d.file}" is a ${d.framework} component and Makoo has no ${d.framework} adapter. Set "adapter" to a ${d.framework} adapter.`;
+				case 'not-installed':
+					return `${prefix}: "${d.file}" is a ${d.framework} component but ${d.package} is not installed. Install it or set "adapter" explicitly.`;
+			}
+		}
+	},
 	MAKOO_CALL_OUTSIDE_MATCH: {
 		category: 'configuration',
 		message: (d: { call: 'bind' | 'mount' }) =>

@@ -1,30 +1,47 @@
 ---
 name: makoo-test-review
-description: Review whether Makoo monorepo tests actually protect behavior, without asking the user to read test code. Use after writing or changing tests in this repository, when presenting AI-generated tests for review, or when the user asks whether tests are meaningful, redundant, stale, hardcoded, or what mutation testing found.
+description: Audit and fix Makoo monorepo tests, then hand the user a behavior list so they never read test code. Use after writing or changing tests in this repository, when presenting AI-generated tests for review, or when the user asks whether tests are meaningful, redundant, stale, or what mutation testing found.
 ---
 
 # Makoo Test Review
 
-The user does not review test code line by line. Produce a short review packet that lets them judge the tests from three signals: test titles, surviving mutants, and a smell scan. Then answer the two questions mutation testing cannot.
+The user does not review test code. You audit the changed tests, fix what is wrong, and hand over a **behavior list**: one plain-language row per behavior the tests guarantee. The user judges only whether each behavior is what they want.
 
-Run this after the change's normal `pnpm test <path>` passes.
+Start after the change's normal `pnpm test <path>` passes. Scope is the changed test files (`git status`, or the diff against the base branch).
 
-## 1. Test titles
+## 1. Ask about mutation testing
 
-List only the titles of the changed test files:
+Before any other step, ask the user with a choice question (in their language), two options:
 
-```bash
-pnpm exec vitest list <changed test files>
-```
+- run mutation testing first, then review;
+- start the review directly.
 
-Show them grouped by file and compare against the behavior the change was meant to deliver. Point out:
+Run Stryker (step 3) only when the user picks the first option.
 
-- intended behavior with no matching title;
-- two titles that state the same behavior (redundancy);
-- titles using vocabulary that no longer exists: check `docs/architecture.md` for current terms;
-- titles whose assertions check something weaker or different from what the title claims.
+## 2. Audit and fix
 
-## 2. Surviving mutants
+Apply every rule below to every changed test file. Fix test-only problems directly. A fix that needs production code goes to "Needs your decision" instead.
+
+| Rule | Fix |
+|---|---|
+| The same behavior is tested twice, or a narrower test is covered by a broader one | Delete the narrower one |
+| An assertion is coupled to the implementation: source offsets, internal edit lists, a mock's call structure, intermediate strings that are not part of the output contract | Assert the observable result (valid output, exported names, rendered DOM, error code) |
+| A test asserts something unrelated to its title | Remove that assertion |
+| A test checks a third-party tool's own output (a compiler, a bundler) | Remove it |
+| A test locks in a known bug or gap as expected behavior | Delete it and report the gap |
+| A test only works because production code bent its design for it | Report it; do not change production code |
+| One test covers many behaviors, or repeats expensive setup such as a build | One `it` per behavior, shared setup in `beforeAll` |
+| A deprecated API is used (check the IDE or the package's `.d.ts`) | Switch to the documented replacement |
+| A new test file shares its basename with another test file | Rename it; report pre-existing duplicates |
+| `toThrow()` with no argument | `toThrow(expect.objectContaining({ code: 'MAKOO_X' }))` |
+| `toBeDefined`, `toBeTruthy`, `not.toBe(` as the final state check | Assert the exact expected value |
+| Hardcoded dependency versions or large literal file contents | Assert the contract (presence, source of truth such as `recommendedMakooVersions`) |
+| `try { … } catch { expect … }` without a guaranteed throw | `expect(() => …).toThrow(…)` |
+| A DOM primitive mocked into a state the real DOM cannot reach (e.g. `isConnected` changing between consecutive reads) | Delete the test and the unreachable branch it covers |
+
+Done when every rule has been applied to every changed file, and the changed tests plus `pnpm lint` pass.
+
+## 3. Mutation testing (only if chosen in step 1)
 
 Mutation testing covers `packages/core` and `packages/cli`. `vitest.mutation.config.ts` includes those packages' tests because Stryker requires its initial run to pass; vue/react/create-makoo stay out until their suites are green. When another package's suite passes, extend both that config's `include` and `mutate` in `stryker.config.json` before using this step there.
 
@@ -32,66 +49,47 @@ Mutate only the changed source files:
 
 ```bash
 pnpm test:mutation --mutate packages/core/src/runtime/injection.ts
-pnpm test:mutation --mutate packages/cli/src/bridge/store.ts
 ```
 
-Incremental mode reuses earlier results. Stryker writes its output under `.tmp/mutation/`: `report.json` (read mutants with `status: "Survived"`), `index.html` for browsing, `incremental.json`, and `sandbox/` for its temporary copy. Put extra analysis for that run in the same folder. A full core+cli run takes several minutes, so prefer `--mutate` on changed files.
+Stryker writes its output under `.tmp/mutation/`: `report.json` (read mutants with `status: "Survived"`), `index.html`, `incremental.json`, and `sandbox/`. Incremental mode reuses earlier results. Run no other test jobs alongside Stryker: a loaded machine produces false timeouts, and Stryker counts `Timeout` as killed. Before trusting a score that rests on timeouts, apply one timed-out mutation by hand and run the suite: if it passes quickly, the mutant survived.
 
-Stryker counts `Timeout` as killed, but a loaded machine produces false timeouts. Do not run other test jobs alongside Stryker. Before trusting a score that rests on timeouts, apply one timed-out mutation by hand and run the suite: if it passes quickly, the mutant actually survived.
-
-For each survivor, report the line, the mutation, and a decision:
+For each survivor, decide:
 
 - **Behavior should change** → add or tighten a test through public behavior so it fails on this mutation.
-- **No observable difference** → equivalent mutant or dead code; report it and leave it, or flag the code for removal.
+- **No observable difference** → equivalent mutant or dead code; report it, or flag the code for removal.
 - **Survives on each of two guards that check the same fact** → the guards mask each other. Keep the one right after the point where outside code runs, and test that one (see `skills/makoo-framework-development/references/core-runtime.md`).
 
-Do not add tests whose only purpose is killing a mutant through implementation details, and do not chase 100%.
+Tests exist to pin behavior through the public surface; leave a survivor alive rather than kill it through implementation details.
 
-## 3. Smell scan
+## 4. Build the behavior list
 
-Search the changed test files for these and fix what applies:
+List the titles with `pnpm exec vitest list <changed test files>`, then write one row per behavior, grouped by test file, in the user's language and in terms of what the product does (no assertion code). While writing it, mark:
 
-| Smell | Fix |
-|---|---|
-| `toThrow()` with no argument | `toThrow(expect.objectContaining({ code: 'MAKOO_X' }))` |
-| `toBeDefined`, `toBeTruthy`, `not.toBe(` as the final state check | assert the exact expected value |
-| hardcoded dependency versions or large literal file contents | assert the contract (presence, source of truth such as `recommendedMakooVersions`) |
-| assertions on a mock's internal call structure | assert the observable result, or rely on a real-render test |
-| `try { … } catch { expect … }` without a guaranteed throw | `expect(() => …).toThrow(…)` |
-| a test duplicated by a broader test elsewhere | delete the narrower one |
-| a DOM primitive mocked into a state the real DOM cannot reach (e.g. `isConnected` changing between consecutive reads) | delete the test and the unreachable branch it covers |
+- behavior the change was meant to deliver that no row covers;
+- titles whose assertions check something weaker or different from what the title claims;
+- vocabulary that no longer exists (check `docs/architecture.md`).
 
-## 4. Two questions mutation testing cannot answer
-
-Answer both in the packet:
-
-1. **Would a behavior-preserving refactor break this test?** Change-detector tests (pinned versions, mock internals, exact strings) kill mutants and look strong in the mutation report, yet only freeze the implementation.
-2. **Does at least one test run the real thing end to end?** Fragment checks can stay green while the feature is broken. For a scaffold, verify that generated `main.ts` imports an adapter object and passes it in its declaration.
+Also answer: would a behavior-preserving refactor break any test, and does at least one test run the real thing end to end (a real build, a real render, a generated scaffold)?
 
 ## Review packet
 
 Present to the user, in their language:
 
 ```markdown
-## Test review: <change>
-
 **Verdict:** <one sentence: trustworthy / gaps found / blocked>
 
-### Titles
-<grouped titles, with missing, duplicate, stale, or mismatched ones marked>
+**What I fixed**
+<grouped by rule; one line each>
 
-### Surviving mutants
-<file:line; mutation; decision (test added / equivalent / dead code)>
-<mutation score for the mutated files>
+**Behavior list**
+| Test file | Behavior it guarantees |
+|---|---|
 
-### Smells fixed
-<what was changed and why>
+**Surviving mutants** (only if mutation testing ran)
+<file:line; mutation; decision>; <mutation score for the mutated files>
 
-### Refactor coupling and end-to-end coverage
-<answers to the two questions>
-
-### Needs your decision
-<only items where expected behavior is unclear>
+**Needs your decision**
+<gaps and bugs found, production-design issues, pre-existing problems, behavior that differs from the spec>
 ```
 
-Escalate to "Needs your decision" when a survivor or a stricter assertion reveals behavior that differs from the test title or spec. Do not pick the expected behavior silently; check `.scratch/` specs and the implementation first, then ask if still ambiguous.
+When a test or survivor reveals behavior that differs from its title or spec, put it under "Needs your decision" after checking `.scratch/` specs and the implementation; the user picks the expected behavior.

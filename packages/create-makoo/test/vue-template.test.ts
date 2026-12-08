@@ -89,11 +89,11 @@ describe('generateVueTemplate', () => {
 			expect(readFileSync(appPath, 'utf-8')).toContain('../../../assets/makoo-icon.png');
 			const mainSource = readFileSync(mainPath, 'utf-8');
 			expect(mainSource).toContain('const core = createMakoo();');
-			expect(mainSource).toContain("import { vueAdapter } from '@makoojs/vue';");
+			expect(mainSource).not.toContain("import { vueAdapter } from '@makoojs/vue';");
 			expect(mainSource).toContain('core.apply([');
 			expect(mainSource).toContain("name: 'hello-world'");
 			expect(mainSource).toContain("injectAt: 'body'");
-			expect(mainSource).toContain('adapter: vueAdapter');
+			expect(mainSource).not.toContain('adapter:');
 			expect(mainSource).toContain('component: App');
 			expect(mainSource).not.toContain('.start(');
 			expect(mainSource).not.toContain('id:');
@@ -129,11 +129,11 @@ describe('generateVueTemplate', () => {
 				preview: 'makoo preview'
 			});
 			expect(mainSource).toContain('const core = createMakoo();');
-			expect(mainSource).toContain("import { vueAdapter } from '@makoojs/vue';");
+			expect(mainSource).not.toContain("import { vueAdapter } from '@makoojs/vue';");
 			expect(mainSource).toContain('core.apply([');
 			expect(mainSource).toContain("name: 'hello-world'");
 			expect(mainSource).toContain("injectAt: 'body'");
-			expect(mainSource).toContain('adapter: vueAdapter');
+			expect(mainSource).not.toContain('adapter:');
 			expect(mainSource).toContain('component: App');
 			expect(mainSource).not.toContain('.start(');
 			expect(mainSource).not.toContain('id:');
