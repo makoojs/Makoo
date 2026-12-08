@@ -76,6 +76,7 @@ describe('tagEdits', () => {
 		["export { Q } from './other'; export * from './all';", 're-exports'],
 		["import { I as Imported } from './other'; export { Imported };", 'imported locals'],
 		['export const { d1, d2 } = obj;', 'destructured declarations'],
+		['const { Panel } = obj; export { Panel };', 'destructured bindings in export lists'],
 		['let x; export { x };', 'uninitialized bindings'],
 		['const local = 1;', 'modules without exports']
 	])('returns no edits for %s', (code) => {

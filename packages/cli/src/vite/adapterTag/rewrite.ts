@@ -12,7 +12,10 @@ export type SourceEdit = {
 	readonly text: string;
 };
 
-/** Module AST → edits that wrap each exported own definition in a pure tag call. */
+/**
+ * Module AST → edits that wrap each exported own definition in a pure tag call. Destructured and
+ * uninitialized bindings have no value at their definition to wrap, so they stay untagged.
+ */
 export function tagEdits(program: Program): readonly SourceEdit[] {
 	const exported = ownExportNames(program);
 	const edits: SourceEdit[] = [];

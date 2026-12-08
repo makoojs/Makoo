@@ -91,6 +91,8 @@ export type MakooConfig = CliConfig & {
 	root?: string;
 	/**
 	 * Tags components with their framework adapter at build time, so `inject()` may omit `adapter`.
+	 * Only exports whose value is written at the definition are tagged (`const X = …`, `function X`,
+	 * `class X`, `export default …`); destructured or later-assigned exports need an explicit `adapter`.
 	 * Defaults to true.
 	 */
 	autoAdapter?: boolean;
