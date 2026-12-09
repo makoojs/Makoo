@@ -117,6 +117,15 @@ importers:
         specifier: ^8.5.0
         version: 8.5.0(@types/node@25.9.1)
 
+  packages/preact:
+    devDependencies:
+      '@makoojs/core':
+        specifier: workspace:*
+        version: link:../core
+      preact:
+        specifier: ^11.3.0
+        version: 11.3.0
+
   packages/react:
     devDependencies:
       '@makoojs/core':
@@ -3031,6 +3040,14 @@ packages:
 
   preact@10.29.2:
     resolution: {integrity: sha512-7tNmwg/7mzzAoB/8kSg6Hl37JraAZw3Z3A0JSY7VXlZwo82Xn0G7wKbNNs2qoF4ZEEsQGTwDAroNdqKs1ofJxQ==}
+
+  preact@11.3.0:
+    resolution: {integrity: sha512-wVrk8JgYg6prRFvdGssPI+ZDFNKc5sAlihtovQ/9ZiLYgqctQMGCzlXuPUeYuAO7WwjTPLhvsrD+xMrHZqdKfg==}
+    peerDependencies:
+      preact-render-to-string: '>=6.7.0'
+    peerDependenciesMeta:
+      preact-render-to-string:
+        optional: true
 
   prettier@2.8.8:
     resolution: {integrity: sha512-tdN8qQGvNjw4CHbY+XXk0JgCXn9QiF21a55rBe5LJAU+kDyC4WQn4+awm2Xfk2lQMk5fKup9XgzTZtGkjBdP9Q==}
@@ -6430,6 +6447,8 @@ snapshots:
   powershell-utils@0.2.0: {}
 
   preact@10.29.2: {}
+
+  preact@11.3.0: {}
 
   prettier@2.8.8: {}
 

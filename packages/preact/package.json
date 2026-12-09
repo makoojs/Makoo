@@ -1,0 +1,41 @@
+{
+  "name": "@makoojs/preact",
+  "version": "0.1.0",
+  "description": "Preact adapter for the Makoo userscript development framework",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makoojs/Makoo.git",
+    "directory": "packages/preact"
+  },
+  "homepage": "https://github.com/makoojs/Makoo#readme",
+  "bugs": {
+    "url": "https://github.com/makoojs/Makoo/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "devDependencies": {
+    "@makoojs/core": "workspace:*",
+    "preact": "^11.3.0"
+  },
+  "peerDependencies": {
+    "@makoojs/core": "^0.6.0",
+    "preact": ">=10"
+  }
+}

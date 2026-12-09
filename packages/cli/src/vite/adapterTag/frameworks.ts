@@ -1,4 +1,5 @@
 const adapters: Partial<Record<Framework, AdapterExport>> = {
+	preact: { package: '@makoojs/preact', name: 'preactAdapter' },
 	vue: { package: '@makoojs/vue', name: 'vueAdapter' },
 	react: { package: '@makoojs/react', name: 'reactAdapter' }
 };

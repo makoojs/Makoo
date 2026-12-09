@@ -66,11 +66,16 @@ describe('classify', () => {
 		});
 	});
 
-	it('names the adapter export for an installed adapter', async () => {
+	it('names adapter exports for installed adapters', async () => {
 		expect(await classify(['react-dom/client'], installed)).toEqual({
 			status: 'resolved',
 			framework: 'react',
 			adapter: { package: '@makoojs/react', name: 'reactAdapter' }
+		});
+		expect(await classify(['preact/jsx-runtime'], installed)).toEqual({
+			status: 'resolved',
+			framework: 'preact',
+			adapter: { package: '@makoojs/preact', name: 'preactAdapter' }
 		});
 	});
 });

@@ -35,6 +35,9 @@
       "@makoojs/react": [
         "./packages/react/src/index.ts"
       ],
+      "@makoojs/preact": [
+        "./packages/preact/src/index.ts"
+      ],
       "@makoojs/cli": [
         "./packages/cli/src/index.ts"
       ]

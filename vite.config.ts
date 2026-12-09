@@ -9,6 +9,7 @@ export default defineConfig({
       '@makoojs/core': resolve(import.meta.dirname, 'packages/core/src/index.ts'),
       '@makoojs/vue': resolve(import.meta.dirname, 'packages/vue/src/index.ts'),
       '@makoojs/react': resolve(import.meta.dirname, 'packages/react/src/index.ts'),
+      '@makoojs/preact': resolve(import.meta.dirname, 'packages/preact/src/index.ts'),
       '@makoojs/cli': resolve(import.meta.dirname, 'packages/cli/src/index.ts'),
     },
   },
