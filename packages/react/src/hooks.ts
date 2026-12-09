@@ -1,9 +1,10 @@
-import type {
-	ChildInjection,
-	ComponentInjection,
-	ListenerInjection,
-	ListenerStatus,
-	MountedInjection
+import {
+	type ChildInjection,
+	type ComponentInjection,
+	coreErrors,
+	type ListenerInjection,
+	type ListenerStatus,
+	type MountedInjection
 } from '@makoojs/core';
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import { reactErrors } from './error';
@@ -51,17 +52,17 @@ export function useInjection(): MountedInjection {
 /**
  * Returns an attached listener's name and reactive status.
  *
- * @throws `MAKOO_REACT_LISTENER_NOT_FOUND` when the name is missing or called inside a Child.
+ * @throws `MAKOO_ATTACHED_LISTENER_NOT_FOUND` when the name is missing or called inside a Child.
  * @throws `MAKOO_REACT_HOOK_OUTSIDE_COMPONENT` without a Makoo React adapter context.
  */
 export function useAttachedListener(name: string): ReactAttachedListener {
 	const { injection } = useComponentContext();
 	const listener = injection.kind === 'component' ? injection.attachedListeners[name] : undefined;
 	if (!listener) {
-		throw reactErrors.createThrowable('MAKOO_REACT_LISTENER_NOT_FOUND', {
+		throw coreErrors.createThrowable('MAKOO_ATTACHED_LISTENER_NOT_FOUND', {
 			details: {
-				name,
-				injection: injection.name
+				name: injection.name,
+				listener: name
 			}
 		});
 	}

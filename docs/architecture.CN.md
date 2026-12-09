@@ -306,7 +306,7 @@ sequenceDiagram
 | 分类 | 触发场景 | 去向 | Core 错误码 |
 |---|---|---|---|
 | `configuration` | 声明批量校验失败，或注入种类在 setup 上下文外误用内部原语 | 同步抛给调用方；若发生在某个 Scope 的 `setup` 内，也会导致该 Scope 失败 | `MAKOO_DECLARATION_INVALID`、`MAKOO_INJECTION_NAME_CONFLICT`、`MAKOO_CALL_OUTSIDE_SETUP`、`MAKOO_CALL_OUTSIDE_MATCH`、`MAKOO_STATE_NODE_ALREADY_BOUND` |
-| `control` | 当前状态下不允许的外部调用 | 同步抛给调用方 | `MAKOO_INJECTION_NOT_FOUND`、`MAKOO_INJECTION_REMOVED`、`MAKOO_INSTANCE_DISPOSED` |
+| `control` | 外部查询或控制调用的名称或状态无效 | 同步抛给调用方 | `MAKOO_ATTACHED_LISTENER_NOT_FOUND`、`MAKOO_INJECTION_NOT_FOUND`、`MAKOO_INJECTION_REMOVED`、`MAKOO_INSTANCE_DISPOSED` |
 | `execution` | 导致一轮运行或一次 Child 挂载失败 | 写入 `lastError`，状态转为 `failed`，打印到控制台；Child 独立失败额外发 `diagnostic`，不影响组 | `MAKOO_TARGET_WAIT_TIMEOUT`、`MAKOO_TARGET_DETACHED`、`MAKOO_MOUNT_FAILED`、`MAKOO_LISTENER_BIND_FAILED`、`MAKOO_ATTACHED_LISTENER_FAILED` |
 | `cleanup` | 拆除步骤抛错，无法确认页面无残留 | 对元素加残留锁；连同失败原因汇总为 `MAKOO_INJECTION_CLEANUP_FAILED` 写入 `lastError`；`dispose` 时进一步汇总为 `MAKOO_INSTANCE_CLEANUP_FAILED` | `MAKOO_UNMOUNT_FAILED`、`MAKOO_CONTAINER_REMOVE_FAILED`、`MAKOO_LISTENER_UNBIND_FAILED`、`MAKOO_MOUNT_CLEANUP_FAILED` 及两个汇总码 |
 | `callback` | 外部回调抛错：事件处理函数（含返回的 Promise 被拒绝）、状态订阅者、实例观察者 | 打印到控制台并发 `diagnostic`；不改变状态，不中断后续订阅者 | `MAKOO_LISTENER_CALLBACK_FAILED`、`MAKOO_STATE_SUBSCRIBER_FAILED`、`MAKOO_INSTANCE_OBSERVER_FAILED` |
@@ -339,6 +339,6 @@ sequenceDiagram
 - **控制台是唯一的错误日志出口**：Core 不内置日志库，也不提供 `onError` 回调。记录类错误直接通过 `console.error` 输出错误对象本身；程序化消费错误统一通过 `lastError` 与 `diagnostic`。
 - **操作边界合并通知**：订阅者始终看到一致的最终状态，不会在拆除中途被重入调用。
 - **Each 下 Child 相互隔离**：单个元素的挂载或清理失败只影响对应 Child，不波及同组其他元素。
-- **显式选择 adapter**：adapter 作为对象直接写在声明里，没有全局注册表，也不做隐式推断，组件与 props 的匹配在编译期检查。
+- **Adapter 解析**：声明可以显式设置 `adapter`；否则 `makoo()` 会在构建时根据组件编译后模块导入的框架运行时为组件添加标签，Core 在 `inject()` / `injectEach()` 中解析该标签，无法解析时同步抛出 `MAKOO_ADAPTER_UNRESOLVED`。不存在全局注册表。
 - **setup 上下文按状态树隔离**：setup 期间隐式追踪当前所在 Scope，但状态存放在每个注入各自的状态树闭包内而非模块全局变量中，跨注入误用会直接抛出 `MAKOO_CALL_OUTSIDE_SETUP`。
 - **不介入 HMR**：热更新由 Vite 与各框架插件自行处理，Core、CLI 与模板不编写自定义热更新销毁逻辑。

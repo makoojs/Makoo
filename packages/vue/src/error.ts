@@ -12,13 +12,6 @@ const vueErrorTable = {
 		message: () => 'Makoo composables must be called inside a component setup or effect scope'
 	},
 
-	// control：当前状态下不允许的调用，抛出
-	MAKOO_VUE_LISTENER_NOT_FOUND: {
-		category: 'control',
-		message: (d: { name: string; injection: string }) =>
-			`Unknown listener "${d.name}" in "${d.injection}"`
-	},
-
 	// cleanup：挂载失败后的清理结果，聚合进 MAKOO_MOUNT_CLEANUP_FAILED
 	MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED: {
 		category: 'cleanup',

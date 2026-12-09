@@ -1,10 +1,11 @@
-import type {
-	ChildInjection,
-	ComponentInjection,
-	ListenerInjection,
-	ListenerStatus,
-	MakooError,
-	MountedInjection
+import {
+	type ChildInjection,
+	type ComponentInjection,
+	coreErrors,
+	type ListenerInjection,
+	type ListenerStatus,
+	type MakooError,
+	type MountedInjection
 } from '@makoojs/core';
 import {
 	computed,
@@ -60,7 +61,7 @@ export function useInjection(): MountedInjection {
 /**
  * Returns an attached listener's name and reactive status.
  *
- * @throws `MAKOO_VUE_LISTENER_NOT_FOUND` when the name is missing or called inside a Child.
+ * @throws `MAKOO_ATTACHED_LISTENER_NOT_FOUND` when the name is missing or called inside a Child.
  * @throws `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` without a Makoo Vue adapter context.
  * @throws `MAKOO_VUE_HOOK_OUTSIDE_SCOPE` without an active effect scope.
  */
@@ -70,10 +71,10 @@ export function useAttachedListener(name: string): VueAttachedListener {
 	const injection = context.injection;
 	const listener = injection.kind === 'component' ? injection.attachedListeners[name] : undefined;
 	if (!listener) {
-		throw vueErrors.createThrowable('MAKOO_VUE_LISTENER_NOT_FOUND', {
+		throw coreErrors.createThrowable('MAKOO_ATTACHED_LISTENER_NOT_FOUND', {
 			details: {
-				name,
-				injection: injection.name
+				name: injection.name,
+				listener: name
 			}
 		});
 	}

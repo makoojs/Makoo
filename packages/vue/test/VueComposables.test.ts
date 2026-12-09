@@ -154,16 +154,16 @@ describe('Vue hook API', () => {
 		controls.push(component, each, core.listener('external'));
 
 		expect(componentError).toMatchObject({
-			code: 'MAKOO_VUE_LISTENER_NOT_FOUND',
-			details: { name: 'missing', injection: 'panel' }
+			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+			details: { name: 'panel', listener: 'missing' }
 		});
 		expect(standaloneNameError).toMatchObject({
-			code: 'MAKOO_VUE_LISTENER_NOT_FOUND',
-			details: { name: 'external', injection: 'panel' }
+			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+			details: { name: 'panel', listener: 'external' }
 		});
 		expect(childError).toMatchObject({
-			code: 'MAKOO_VUE_LISTENER_NOT_FOUND',
-			details: { name: 'missing', injection: 'badges#0' }
+			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+			details: { name: 'badges#0', listener: 'missing' }
 		});
 	});
 

@@ -373,7 +373,10 @@ describe('React hook API', () => {
 			]);
 		});
 		await expect(missingMount).rejects.toThrow(
-			expect.objectContaining({ code: 'MAKOO_REACT_LISTENER_NOT_FOUND' })
+			expect.objectContaining({
+				code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+				details: { name: 'missing-panel', listener: 'missing' }
+			})
 		);
 		controls.push(missingCore.injection('missing-panel'));
 
@@ -393,7 +396,10 @@ describe('React hook API', () => {
 			]);
 		});
 		await expect(childMount).rejects.toThrow(
-			expect.objectContaining({ code: 'MAKOO_REACT_LISTENER_NOT_FOUND' })
+			expect.objectContaining({
+				code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+				details: { name: 'badges#0', listener: 'play' }
+			})
 		);
 		controls.push(childCore.injection('badges'));
 
@@ -421,7 +427,10 @@ describe('React hook API', () => {
 			]);
 		});
 		await expect(standaloneMount).rejects.toThrow(
-			expect.objectContaining({ code: 'MAKOO_REACT_LISTENER_NOT_FOUND' })
+			expect.objectContaining({
+				code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+				details: { name: 'external-panel', listener: 'external' }
+			})
 		);
 		controls.push(
 			standaloneCore.listener('external'),

@@ -46,6 +46,11 @@ const coreErrorTable = {
 	},
 
 	// control：当前状态下不允许的调用，抛出
+	MAKOO_ATTACHED_LISTENER_NOT_FOUND: {
+		category: 'control',
+		message: (d: { name: string; listener: string }) =>
+			`Unknown attached listener "${d.listener}" in "${d.name}"`
+	},
 	MAKOO_INJECTION_NOT_FOUND: {
 		category: 'control',
 		message: (d: { name: string }) => `Unknown injection "${d.name}"`
