@@ -38,6 +38,9 @@
       "@makoojs/preact": [
         "./packages/preact/src/index.ts"
       ],
+      "@makoojs/svelte": [
+        "./packages/svelte/src/index.ts"
+      ],
       "@makoojs/cli": [
         "./packages/cli/src/index.ts"
       ]

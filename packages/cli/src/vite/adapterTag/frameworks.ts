@@ -1,7 +1,8 @@
 const adapters: Partial<Record<Framework, AdapterExport>> = {
 	preact: { package: '@makoojs/preact', name: 'preactAdapter' },
 	vue: { package: '@makoojs/vue', name: 'vueAdapter' },
-	react: { package: '@makoojs/react', name: 'reactAdapter' }
+	react: { package: '@makoojs/react', name: 'reactAdapter' },
+	svelte: { package: '@makoojs/svelte', name: 'svelteAdapter' }
 };
 
 /** Every framework the plugin recognizes; the order is the order an ambiguous tag lists them in. */
@@ -23,7 +24,7 @@ const renderImports: Record<Framework, (specifier: string) => boolean> = {
 		['vue', '@vue/runtime-dom', '@vue/runtime-core'].includes(specifier) ||
 		/[?&]vue&type=template(?:&|$)/.test(specifier),
 	solid: (specifier) => ['solid-js/web', 'solid-js/h', 'solid-js/html'].includes(specifier),
-	svelte: (specifier) => specifier.startsWith('svelte/internal')
+	svelte: (specifier) => specifier === 'svelte/internal/client'
 };
 
 /** What a module's exports are tagged with, before the module's file path is added. */

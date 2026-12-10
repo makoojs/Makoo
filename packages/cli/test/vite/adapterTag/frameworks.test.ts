@@ -21,7 +21,6 @@ describe('classify', () => {
 		['solid-js/web', 'solid'],
 		['solid-js/h', 'solid'],
 		['solid-js/html', 'solid'],
-		['svelte/internal', 'svelte'],
 		['svelte/internal/client', 'svelte']
 	] as const)('recognizes the %s render import', async (specifier, framework) => {
 		expect(await classify([specifier], installed)).toMatchObject({ framework });
@@ -38,6 +37,8 @@ describe('classify', () => {
 		'solid-js',
 		'solid-js/store',
 		'svelte/store',
+		'svelte/internal',
+		'svelte/internal/disclose-version',
 		'react/compiler-runtime',
 		'element-plus'
 	])('ignores the non-render import %s', async (specifier) => {
@@ -76,6 +77,11 @@ describe('classify', () => {
 			status: 'resolved',
 			framework: 'preact',
 			adapter: { package: '@makoojs/preact', name: 'preactAdapter' }
+		});
+		expect(await classify(['svelte/internal/client'], installed)).toEqual({
+			status: 'resolved',
+			framework: 'svelte',
+			adapter: { package: '@makoojs/svelte', name: 'svelteAdapter' }
 		});
 	});
 });
