@@ -14,7 +14,7 @@ A userscript development framework for Tampermonkey, Violentmonkey, and ScriptCa
 
 ## Commands
 
-- `pnpm test`: required for code changes; start with `pnpm test <path>` for the smallest relevant scope.
+- `pnpm test`: required for code changes; start with `pnpm test <path>` for the smallest relevant scope. Run a single package with `pnpm test --project <name>`.
 - `pnpm build`: run when changing public APIs, exports, build output, or package dependencies.
 - `pnpm lint`, `pnpm lint:fix`: Biome check and autofix.
 - `pnpm docs:build`: run for documentation changes.

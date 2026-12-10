@@ -14,7 +14,7 @@ Makoo is a pre-1.0, same-repository, lockstep-maintained project. Judge architec
 3. **Implement** within the conventions below. For lifecycle, cancellation, recovery, or status-transition code in `packages/core` (`runtime/`, `injections/`, `instance/`), read [references/core-runtime.md](references/core-runtime.md) first.
 4. **Test.** Done when every added or changed branch has a test that reaches it through public behavior and fails when that branch is removed.
 5. **Verify**, smallest scope first:
-   - `pnpm test <path>`
+   - `pnpm test <path>` (use `pnpm test --project <name>` for a single package)
    - `pnpm exec tsc --noEmit -p packages/<pkg>/tsconfig.json` when types or signatures change (`--noEmit` keeps `.d.ts` files out of source directories)
    - `pnpm exec biome check <changed files>`
    - `pnpm build` when public APIs, exports, build output, or dependencies change
