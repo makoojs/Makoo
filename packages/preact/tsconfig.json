@@ -4,12 +4,11 @@
     "noEmit": false,
     "declaration": true,
     "emitDeclarationOnly": true,
-    "rootDir": "src",
     "tsBuildInfoFile": "../../node_modules/.tmp/tsconfig.package-preact.tsbuildinfo",
     "paths": {
       "@makoojs/core": ["../core"]
     }
   },
-  "include": ["src/**/*.ts"],
+  "include": ["src/**/*.ts", "test/**/*.ts"],
   "exclude": ["dist", "node_modules"]
 }

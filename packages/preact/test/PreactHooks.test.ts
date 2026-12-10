@@ -175,7 +175,7 @@ describe('Preact hook subscriptions at the adapter boundary', () => {
 			const listenerStatus = useAttachedListener('mute');
 			return h('p', { id: 'mute-status' }, listenerStatus.status);
 		}
-		await mount(() => h('div', null, h(Play), h(Mute)));
+		await mount(() => h('div', null, h(Play, null), h(Mute, null)));
 		expect(container.querySelector('#play-status')?.textContent).toBe('waiting');
 		expect(container.querySelector('#mute-status')?.textContent).toBe('waiting');
 		await act(async () => muteState.publish('bound'));
@@ -654,7 +654,7 @@ describe('Preact hook API', () => {
 		}
 		const container = document.querySelector<HTMLElement>('#host');
 		if (!container) throw new Error('Expected the host container');
-		expect(() => render(h(Panel), container)).toThrow(
+		expect(() => render(h(Panel, null), container)).toThrow(
 			expect.objectContaining({ code: 'MAKOO_PREACT_HOOK_OUTSIDE_COMPONENT' })
 		);
 	});

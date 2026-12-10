@@ -1,19 +1,20 @@
 import { resolve } from 'node:path';
-import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { defineProject } from 'vitest/config';
+import { defineProject, mergeConfig } from 'vitest/config';
+import viteConfig from './vite.config.ts';
 
-export default defineProject({
-	root: import.meta.dirname,
-	plugins: [svelte({ compilerOptions: { runes: true }, configFile: false })],
-	resolve: {
-		conditions: ['browser'],
-		alias: {
-			'@makoojs/core': resolve(import.meta.dirname, '../core/src/index.ts')
+export default mergeConfig(
+	viteConfig,
+	defineProject({
+		resolve: {
+			conditions: ['browser'],
+			alias: {
+				'@makoojs/core': resolve(import.meta.dirname, '../core/src/index.ts')
+			}
+		},
+		test: {
+			name: 'svelte',
+			environment: 'jsdom',
+			include: ['test/**/*.test.ts']
 		}
-	},
-	test: {
-		name: 'svelte',
-		environment: 'jsdom',
-		include: ['test/**/*.test.ts']
-	}
-});
+	})
+);

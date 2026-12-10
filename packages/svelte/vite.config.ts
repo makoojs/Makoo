@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vite';
 import dts from 'vite-plugin-dts';
 
@@ -16,6 +17,7 @@ export default defineConfig({
 		}
 	},
 	plugins: [
+		svelte({ compilerOptions: { runes: true }, configFile: false }),
 		dts({
 			entryRoot: 'src',
 			aliasesExclude: ['@makoojs/core'],
