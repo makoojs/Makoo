@@ -55,6 +55,8 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "test": "vitest run",
+    "test:adapters:dev": "cross-env NODE_ENV=development vitest run --project vue --project react --project preact",
+    "test:adapters:prod": "cross-env NODE_ENV=production vitest run --project vue --project react --project preact",
     "test:coverage": "vitest run --coverage",
     "test:mutation": "stryker run",
     "test:watch": "vitest"
@@ -70,6 +72,7 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-vue": "^6.0.7",
     "@vitest/coverage-v8": "^4.1.7",
+    "cross-env": "^10.1.0",
     "jsdom": "^28.1.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
