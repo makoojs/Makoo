@@ -114,7 +114,8 @@ export function match(
 			else entry.leave();
 		}
 		lockedSkipCount = 0;
-		if (options.mode !== 'first' || !hasLiveAppearance()) {
+		// `first` mounts nothing new until the previous Appearance has sealed and left `entries`
+		if (options.mode !== 'first' || entries.size === 0) {
 			for (const element of document.querySelectorAll(selector)) {
 				if (scope.isEnded) return;
 				if (
@@ -130,7 +131,7 @@ export function match(
 					continue;
 				}
 				spawnAppearance(element);
-				if (options.mode === 'first' && hasLiveAppearance()) break;
+				if (options.mode === 'first') break;
 			}
 		}
 		refreshWaitTimer();
@@ -163,14 +164,16 @@ export function match(
 			ended: (outcome) =>
 				onAppearanceEnded(element, hasLeft ? { ...outcome, reason: 'left' } : outcome)
 		});
-		if (!appearance || appearance.scope.isEnded) return; // setup failed or left/stopped itself; `ended` already settled it
+		if (!appearance) return; // born ended: setup never ran
 		entries.set(element, appearance);
 		context.changed();
 	};
 
 	// Appearance end
 	const onAppearanceEnded = (element: Element, outcome: AppearanceOutcome) => {
-		if (options.mode === 'all' && outcome.reason === 'failed') entries.set(element, 'failed');
+		// A failed element is skipped only while it stays; one that already left can match again on return
+		if (options.mode === 'all' && outcome.reason === 'failed' && element.isConnected)
+			entries.set(element, 'failed');
 		else entries.delete(element);
 		// `stoppedElements` covers a child's own stop(); the whole WeakSet dies with this match instance,
 		// so group teardown adding entries is harmless.

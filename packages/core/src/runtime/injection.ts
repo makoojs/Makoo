@@ -141,7 +141,7 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 	const flushStart = () => {
 		if (!hasDeferredStart) return true;
 		// The previous round is still unmounting: wait for a flush after it settles.
-		if (injection.status === 'stopping') return false;
+		if (root.isStopping) return false;
 		hasDeferredStart = false;
 		// A deferred start is dropped when the injection was removed, is already running, or its
 		// run ended with errors (status stays failed until start() is called again).
@@ -158,7 +158,7 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 			host.assertOpen();
 			if (removed)
 				throw coreErrors.createThrowable('MAKOO_INJECTION_REMOVED', { details: { name } });
-			if (root.isTransitioning || injection.status === 'stopping') {
+			if (root.isTransitioning || root.isStopping) {
 				// This injection is mid setup/teardown or still unmounting: only set the flag, the
 				// start runs at flush time
 				if (!hasDeferredStart) {

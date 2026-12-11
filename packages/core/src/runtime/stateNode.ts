@@ -8,6 +8,8 @@ import { createScope, type Scope, type ScopeOutcome } from './scope';
 export type RootStateNode = {
 	readonly hasErrors: boolean;
 	readonly isRunning: boolean;
+	/** The root scope has started ending but has not sealed yet. */
+	readonly isStopping: boolean;
 	readonly isTransitioning: boolean;
 	readonly scope: Scope | undefined;
 	/** Drops a settled root scope: status becomes idle, lastError is kept. */
@@ -123,6 +125,9 @@ export function createStateTree(options: {
 				},
 				get isRunning() {
 					return scope !== undefined && !scope.isEnded;
+				},
+				get isStopping() {
+					return scope?.isEnded === true && !scope.outcome;
 				},
 				get isTransitioning() {
 					return scope?.isTransitioning ?? false;
