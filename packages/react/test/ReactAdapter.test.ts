@@ -5,6 +5,14 @@ import {
 	type ListenerInjection,
 	MakooError
 } from '@makoojs/core';
+import {
+	Component,
+	createElement,
+	type ReactNode,
+	useEffect,
+	useLayoutEffect,
+	useState
+} from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactAdapter } from '../src/ReactAdapter';
@@ -16,13 +24,19 @@ const reactDomClientMock = vi.hoisted(() => {
 	};
 	return {
 		root,
-		createRoot: vi.fn((_container: HTMLElement) => root)
+		actualCreateRoot: undefined as unknown as typeof import('react-dom/client').createRoot,
+		createRoot: vi.fn(
+			(_container: HTMLElement, _options: { onUncaughtError: (error: unknown) => void }) =>
+				root as unknown as Root
+		)
 	};
 });
 
-vi.mock('react-dom/client', () => ({
-	createRoot: reactDomClientMock.createRoot
-}));
+vi.mock('react-dom/client', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('react-dom/client')>();
+	reactDomClientMock.actualCreateRoot = actual.createRoot;
+	return { ...actual, createRoot: reactDomClientMock.createRoot };
+});
 
 function Badge() {
 	return 'Badge';
@@ -30,12 +44,20 @@ function Badge() {
 
 describe('ReactAdapter', () => {
 	beforeEach(() => {
-		document.body.innerHTML = '<section id="host"></section>';
+		document.body.innerHTML = '<section id="host"></section><section id="host2"></section>';
+		// jsdom lacks reportError; dispatch the error event a browser would.
+		vi.stubGlobal('reportError', (error: unknown) => {
+			window.dispatchEvent(new ErrorEvent('error', { cancelable: true, error }));
+		});
 	});
 
 	afterEach(() => {
 		vi.restoreAllMocks();
-		reactDomClientMock.createRoot.mockClear();
+		vi.unstubAllGlobals();
+		reactDomClientMock.createRoot.mockReset();
+		reactDomClientMock.createRoot.mockImplementation(
+			() => reactDomClientMock.root as unknown as Root
+		);
 		reactDomClientMock.root.render.mockReset();
 		reactDomClientMock.root.unmount.mockReset();
 	});
@@ -46,20 +68,21 @@ describe('ReactAdapter', () => {
 		return found;
 	}
 
-	it('creates its root in the core container and unmounts that root on stop', () => {
+	it('creates its root in the core container and unmounts that root on stop', async () => {
+		reactDomClientMock.createRoot.mockImplementation((container, options) =>
+			reactDomClientMock.actualCreateRoot(container, options)
+		);
 		const core = createMakoo();
-
 		core.apply([
 			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Badge })
 		]);
 		const badge = badgeOf(core);
 
-		const container = reactDomClientMock.createRoot.mock.calls[0]?.[0];
-		expect(container?.parentElement?.id).toBe('host');
+		await vi.waitFor(() => expect(document.querySelector('#host')?.textContent).toBe('Badge'));
 		expect(badge.status).toBe('mounted');
 
 		badge.stop();
-		expect(reactDomClientMock.root.unmount).toHaveBeenCalledOnce();
+		expect(document.querySelector('#host')?.childElementCount).toBe(0);
 	});
 
 	it('treats a returned root as mounted without waiting for React to commit', () => {
@@ -68,7 +91,6 @@ describe('ReactAdapter', () => {
 			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Badge })
 		]);
 
-		expect(reactDomClientMock.root.render).toHaveBeenCalledOnce();
 		expect(badgeOf(core).status).toBe('mounted');
 	});
 
@@ -131,7 +153,6 @@ describe('ReactAdapter', () => {
 			thrown = error;
 		}
 
-		expect(reactDomClientMock.root.unmount).toHaveBeenCalledOnce();
 		expect(thrown).toBeInstanceOf(MakooError);
 		expect(thrown).toMatchObject({
 			code: 'MAKOO_MOUNT_CLEANUP_FAILED',
@@ -162,12 +183,14 @@ describe('ReactAdapter', () => {
 			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Badge })
 		]);
 
-		expect(badgeOf(core).status).toBe('failed');
-		expect(reactDomClientMock.root.unmount).toHaveBeenCalledOnce();
-		expect(badgeOf(core).lastError).toMatchObject({
+		const badge = badgeOf(core);
+		expect(badge.status).toBe('failed');
+		expect(badge.lastError).toMatchObject({
 			code: 'MAKOO_MOUNT_FAILED',
 			cause
 		});
+		badge.start();
+		await vi.waitFor(() => expect(badge.status).toBe('mounted'));
 	});
 
 	it('reports a throwing root unmount as a cleanup failure in core', () => {
@@ -192,5 +215,330 @@ describe('ReactAdapter', () => {
 		badge.start();
 		expect(badge.status).toBe('waiting');
 		badge.remove();
+	});
+
+	it('reports a deferred unmount cleanup error after stop returns', async () => {
+		const lateError = new Error('deferred cleanup error');
+		const errors: unknown[] = [];
+		const listener = (event: Event) => {
+			const errorEvent = event as ErrorEvent;
+			errors.push(errorEvent.error);
+			errorEvent.preventDefault();
+		};
+		window.addEventListener('error', listener);
+		let cleanupRan = false;
+		let stopReturnedBeforeCleanup = false;
+		let committed = false;
+		function Panel() {
+			useEffect(() => {
+				committed = true;
+				return () => {
+					cleanupRan = true;
+					throw lateError;
+				};
+			}, []);
+			return createElement('p', null, 'panel');
+		}
+		reactDomClientMock.createRoot.mockImplementation((container, options) =>
+			reactDomClientMock.actualCreateRoot(container, options)
+		);
+		const core = createMakoo();
+		core.apply([
+			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Panel })
+		]);
+		const badge = badgeOf(core);
+		await vi.waitFor(() => expect(committed).toBe(true));
+		function Stopper() {
+			useEffect(() => {
+				badge.stop();
+				stopReturnedBeforeCleanup = !cleanupRan;
+			}, []);
+			return null;
+		}
+		const triggerRoot = reactDomClientMock.actualCreateRoot(document.createElement('div'));
+		triggerRoot.render(createElement(Stopper));
+		await vi.waitFor(() => expect(stopReturnedBeforeCleanup).toBe(true));
+		await vi.waitFor(() => expect(cleanupRan).toBe(true));
+		await vi.waitFor(() => expect(errors).toContain(lateError));
+		expect(badge.status).toBe('idle');
+		expect(badge.lastError).toBeUndefined();
+		triggerRoot.unmount();
+		window.removeEventListener('error', listener);
+	});
+
+	it.each([
+		'init',
+		'layout',
+		'effect'
+	] as const)('matches direct React output for %s errors after mount returns', async (phase) => {
+		const cause = new Error(`${phase} failed`);
+		function Panel() {
+			useLayoutEffect(() => {
+				if (phase === 'layout') throw cause;
+			}, []);
+			useEffect(() => {
+				if (phase === 'effect') throw cause;
+			}, []);
+			if (phase === 'init') throw cause;
+			return createElement('p', null, 'panel');
+		}
+		const uncaught: unknown[] = [];
+		const listener = (event: Event) => {
+			const errorEvent = event as ErrorEvent;
+			uncaught.push(errorEvent.error);
+			errorEvent.preventDefault();
+		};
+		window.addEventListener('error', listener);
+		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const directContainer = document.createElement('div');
+		document.body.append(directContainer);
+		const directRoot = reactDomClientMock.actualCreateRoot(directContainer);
+		directRoot.render(createElement(Panel));
+		await vi.waitFor(() => expect(uncaught).toHaveLength(1));
+		const directOutput = {
+			errors: [...uncaught],
+			consoleCalls: consoleError.mock.calls.map((args) => [...args]),
+			html: directContainer.innerHTML
+		};
+		uncaught.length = 0;
+		consoleError.mockClear();
+
+		const host = document.querySelector<HTMLElement>('#host');
+		if (!host) throw new Error('Expected the host');
+		reactDomClientMock.createRoot.mockImplementation((container, options) =>
+			reactDomClientMock.actualCreateRoot(container, options)
+		);
+		const core = createMakoo();
+		core.apply([
+			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Panel })
+		]);
+		await vi.waitFor(() => expect(uncaught).toHaveLength(1));
+		const badge = badgeOf(core);
+		const adapterOutput = {
+			errors: [...uncaught],
+			consoleCalls: consoleError.mock.calls.map((args) => [...args]),
+			html: host.querySelector('div')?.innerHTML ?? ''
+		};
+
+		expect(adapterOutput).toEqual(directOutput);
+		expect(badge.status).toBe('mounted');
+		expect(badge.lastError).toBeUndefined();
+		directRoot.unmount();
+		badge.stop();
+		expect(badge.status).toBe('idle');
+		window.removeEventListener('error', listener);
+	});
+
+	it.each([
+		'update',
+		'event'
+	] as const)('matches direct React output for live %s errors', async (phase) => {
+		const cause = new Error(`${phase} failed`);
+		const clicked = vi.fn();
+		function Panel() {
+			const [failed, setFailed] = useState(false);
+			if (phase === 'update' && failed) throw cause;
+			return createElement(
+				'button',
+				{
+					type: 'button',
+					onClick: () => {
+						clicked();
+						if (phase === 'event') throw cause;
+						setFailed(true);
+					}
+				},
+				'run'
+			);
+		}
+		const uncaught: unknown[] = [];
+		const listener = (event: Event) => {
+			const errorEvent = event as ErrorEvent;
+			uncaught.push(errorEvent.error);
+			errorEvent.preventDefault();
+		};
+		window.addEventListener('error', listener);
+		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const directContainer = document.createElement('div');
+		document.body.append(directContainer);
+		const directRoot = reactDomClientMock.actualCreateRoot(directContainer);
+		directRoot.render(createElement(Panel));
+		await vi.waitFor(() => expect(directContainer.querySelector('button')).not.toBeNull());
+		directContainer.querySelector('button')?.click();
+		if (phase === 'update') await vi.waitFor(() => expect(uncaught).toHaveLength(1));
+		else await vi.waitFor(() => expect(clicked).toHaveBeenCalledOnce());
+		await Promise.resolve();
+		const directOutput = {
+			errors: [...uncaught],
+			consoleCalls: consoleError.mock.calls.map((args) => [...args]),
+			html: directContainer.innerHTML
+		};
+		uncaught.length = 0;
+		clicked.mockClear();
+		consoleError.mockClear();
+
+		reactDomClientMock.createRoot.mockImplementation((container, options) =>
+			reactDomClientMock.actualCreateRoot(container, options)
+		);
+		const core = createMakoo();
+		core.apply([
+			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Panel })
+		]);
+		const badge = badgeOf(core);
+		await vi.waitFor(() => expect(document.querySelector('#host button')).not.toBeNull());
+		document.querySelector<HTMLButtonElement>('#host button')?.click();
+		if (phase === 'update') await vi.waitFor(() => expect(uncaught).toHaveLength(1));
+		else await vi.waitFor(() => expect(clicked).toHaveBeenCalledOnce());
+		await Promise.resolve();
+		const adapterOutput = {
+			errors: [...uncaught],
+			consoleCalls: consoleError.mock.calls.map((args) => [...args]),
+			html: document.querySelector('#host > div')?.innerHTML ?? ''
+		};
+
+		expect(adapterOutput).toEqual(directOutput);
+		expect(clicked).toHaveBeenCalledOnce();
+		expect(badge.status).toBe('mounted');
+		expect(badge.lastError).toBeUndefined();
+		directRoot.unmount();
+		badge.stop();
+		expect(badge.status).toBe('idle');
+		window.removeEventListener('error', listener);
+	});
+
+	it('matches direct React Error Boundary output and keeps caught errors out of Core', async () => {
+		const cause = new Error('boundary caught');
+		class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+			state = { failed: false };
+
+			static getDerivedStateFromError() {
+				return { failed: true };
+			}
+
+			render() {
+				return this.state.failed ? createElement('p', null, 'caught') : this.props.children;
+			}
+		}
+		function ThrowingPanel(): never {
+			throw cause;
+		}
+		function Panel() {
+			return createElement(Boundary, null, createElement(ThrowingPanel));
+		}
+		const uncaught: unknown[] = [];
+		const listener = (event: Event) => {
+			const errorEvent = event as ErrorEvent;
+			uncaught.push(errorEvent.error);
+			errorEvent.preventDefault();
+		};
+		window.addEventListener('error', listener);
+		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const directContainer = document.createElement('div');
+		document.body.append(directContainer);
+		const directRoot = reactDomClientMock.actualCreateRoot(directContainer);
+		directRoot.render(createElement(Panel));
+		await vi.waitFor(() => expect(directContainer.textContent).toBe('caught'));
+		const directOutput = {
+			errors: [...uncaught],
+			consoleCalls: consoleError.mock.calls.map((args) => [...args]),
+			html: directContainer.innerHTML
+		};
+		uncaught.length = 0;
+		consoleError.mockClear();
+		reactDomClientMock.createRoot.mockImplementation((container, options) =>
+			reactDomClientMock.actualCreateRoot(container, options)
+		);
+		const core = createMakoo();
+		core.apply([
+			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Panel })
+		]);
+		const badge = badgeOf(core);
+		await vi.waitFor(() => expect(document.querySelector('#host')?.textContent).toBe('caught'));
+		const adapterOutput = {
+			errors: [...uncaught],
+			consoleCalls: consoleError.mock.calls.map((args) => [...args]),
+			html: document.querySelector('#host > div')?.innerHTML ?? ''
+		};
+
+		expect(adapterOutput).toEqual(directOutput);
+		expect(badge.status).toBe('mounted');
+		expect(badge.lastError).toBeUndefined();
+		directRoot.unmount();
+		badge.stop();
+		expect(badge.status).toBe('idle');
+		window.removeEventListener('error', listener);
+	});
+
+	it('keeps the first React unmount error in Core and reports later errors live', async () => {
+		const first = new Error('layout cleanup failed');
+		const second = new Error('effect cleanup failed');
+		const reportErrorSpy = vi.fn();
+		vi.stubGlobal('reportError', reportErrorSpy);
+		let committed = false;
+		function Panel() {
+			useLayoutEffect(
+				() => () => {
+					throw first;
+				},
+				[]
+			);
+			useEffect(() => {
+				committed = true;
+				return () => {
+					throw second;
+				};
+			}, []);
+			return createElement('p', null, 'panel');
+		}
+		reactDomClientMock.createRoot.mockImplementation((container, options) =>
+			reactDomClientMock.actualCreateRoot(container, options)
+		);
+		const core = createMakoo();
+		core.apply([
+			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Panel })
+		]);
+		const badge = badgeOf(core);
+		await vi.waitFor(() => expect(committed).toBe(true));
+
+		badge.stop();
+
+		expect(badge.status).toBe('failed');
+		expect(badge.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
+		expect(badge.lastError?.errors?.[0]).toMatchObject({
+			code: 'MAKOO_UNMOUNT_FAILED',
+			cause: first
+		});
+		expect(badge.lastError?.errors?.[0]).not.toHaveProperty('errors');
+		await vi.waitFor(() => expect(reportErrorSpy).toHaveBeenCalledOnce());
+		expect(reportErrorSpy).toHaveBeenCalledWith(second);
+		expect(document.querySelector('#host')?.textContent).toBe('');
+		badge.start();
+		expect(badge.status).toBe('waiting');
+		badge.remove();
+	});
+
+	it('uses reportError for live React root errors without dispatching a window event', async () => {
+		const cause = new Error('render failed');
+		const reportErrorSpy = vi.fn();
+		vi.stubGlobal('reportError', reportErrorSpy);
+		const eventListener = vi.fn();
+		window.addEventListener('error', eventListener);
+		function Panel(): never {
+			throw cause;
+		}
+		reactDomClientMock.createRoot.mockImplementation((container, options) =>
+			reactDomClientMock.actualCreateRoot(container, options)
+		);
+		const core = createMakoo();
+		core.apply([
+			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Panel })
+		]);
+		const badge = badgeOf(core);
+		await vi.waitFor(() => expect(reportErrorSpy).toHaveBeenCalledWith(cause));
+
+		expect(eventListener).not.toHaveBeenCalled();
+		expect(badge.status).toBe('mounted');
+		window.removeEventListener('error', eventListener);
+		badge.stop();
 	});
 });

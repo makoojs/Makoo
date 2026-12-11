@@ -23,7 +23,6 @@ import { vueErrors } from './error';
 export type VueComponentContext = {
 	readonly injection: ComponentInjection | ChildInjection;
 	readonly listener: (name: string) => ListenerInjection;
-	readonly subscriptions: Set<() => void>;
 };
 
 export const componentContextKey: InjectionKey<VueComponentContext> = Symbol('makoo-component');
@@ -79,7 +78,7 @@ export function useAttachedListener(name: string): VueAttachedListener {
 		});
 	}
 	const statusSnapshot = shallowRef(listener.status);
-	subscribeInScope(listener, context, () => {
+	subscribeInScope(listener, () => {
 		statusSnapshot.value = listener.status;
 	});
 	return { name, status: computed(() => statusSnapshot.value) };
@@ -98,7 +97,7 @@ export function useListener(name: string): VueListener {
 	const listener = context.listener(name);
 	const statusSnapshot = shallowRef(listener.status);
 	const errorSnapshot = shallowRef(listener.lastError);
-	subscribeInScope(listener, context, () => {
+	subscribeInScope(listener, () => {
 		statusSnapshot.value = listener.status;
 		errorSnapshot.value = listener.lastError;
 	});
@@ -115,7 +114,6 @@ export function useListener(name: string): VueListener {
 
 function subscribeInScope(
 	source: { subscribe(listener: () => void): () => void },
-	context: VueComponentContext,
 	sync: () => void
 ): void {
 	let released = false;
@@ -126,10 +124,8 @@ function subscribeInScope(
 	const release = () => {
 		if (released) return;
 		released = true;
-		context.subscriptions.delete(release);
 		unsubscribe();
 	};
-	context.subscriptions.add(release);
 	onScopeDispose(release);
 }
 

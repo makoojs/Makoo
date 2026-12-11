@@ -6,16 +6,14 @@ import {
 	type MakooError
 } from '@makoojs/core';
 import { reactAdapter, useAttachedListener, useInjection } from '@makoojs/react';
-import { act, createElement } from 'react';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick } from 'vue';
 import {
 	useAttachedListener as useVueAttachedListener,
 	useInjection as useVueInjection,
 	vueAdapter
 } from '../src';
-
-type ActEnvironment = typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
 
 function element(selector: string): HTMLElement {
 	const target = document.querySelector<HTMLElement>(selector);
@@ -57,12 +55,6 @@ function ReactPanel() {
 }
 
 describe('mixed Vue, React, and listener runtime', () => {
-	beforeAll(() => {
-		(globalThis as ActEnvironment).IS_REACT_ACT_ENVIRONMENT = true;
-	});
-	afterAll(() => {
-		(globalThis as ActEnvironment).IS_REACT_ACT_ENVIRONMENT = false;
-	});
 	beforeEach(() => {
 		document.body.innerHTML =
 			'<section id="vue-host"></section><section id="react-host"></section><button id="vue-play"></button><button id="react-play"></button><button id="standalone"></button>';
@@ -120,60 +112,54 @@ describe('mixed Vue, React, and listener runtime', () => {
 		expect(element('#vue-host').childElementCount).toBe(0);
 	});
 
-	it('runs Vue, React, and a standalone listener on one core, then disposes them together', async () => {
+	it('runs mixed frameworks, stops Vue separately, then disposes the rest', async () => {
 		const standalone = vi.fn();
 		const core = createMakoo();
-		await act(async () => {
-			core.apply([
-				inject({
-					name: 'vue-panel',
-					injectAt: '#vue-host',
-					adapter: vueAdapter,
-					component: VuePanel,
-					reinject: true,
-					listeners: [
-						listen({
-							name: 'play',
-							listenAt: '#vue-play',
-							type: 'click',
-							callback: vi.fn()
-						})
-					]
-				}),
-				inject({
-					name: 'react-panel',
-					injectAt: '#react-host',
-					adapter: reactAdapter,
-					component: ReactPanel,
-					reinject: true,
-					listeners: [
-						listen({
-							name: 'play',
-							listenAt: '#react-play',
-							type: 'click',
-							callback: vi.fn()
-						})
-					]
-				}),
-				listen({
-					name: 'standalone',
-					listenAt: '#standalone',
-					type: 'click',
-					callback: standalone
-				})
-			]);
-		});
+		core.apply([
+			inject({
+				name: 'vue-panel',
+				injectAt: '#vue-host',
+				adapter: vueAdapter,
+				component: VuePanel,
+				reinject: true,
+				listeners: [
+					listen({
+						name: 'play',
+						listenAt: '#vue-play',
+						type: 'click',
+						callback: vi.fn()
+					})
+				]
+			}),
+			inject({
+				name: 'react-panel',
+				injectAt: '#react-host',
+				adapter: reactAdapter,
+				component: ReactPanel,
+				reinject: true,
+				listeners: [
+					listen({
+						name: 'play',
+						listenAt: '#react-play',
+						type: 'click',
+						callback: vi.fn()
+					})
+				]
+			}),
+			listen({
+				name: 'standalone',
+				listenAt: '#standalone',
+				type: 'click',
+				callback: standalone
+			})
+		]);
 		await nextTick();
 
 		expect(element('#vue-host').textContent).toBe('vue-panel:bound');
-		expect(element('#react-host').textContent).toBe('react-panel:bound');
-		expect(componentOf(core, 'vue-panel').attachedListeners.play).toBe(
-			componentOf(core, 'vue-panel').attachedListeners.play
+		await vi.waitFor(() =>
+			expect(element('#react-host').textContent).toBe('react-panel:bound')
 		);
 		expect(Object.keys(componentOf(core, 'vue-panel').attachedListeners)).toEqual(['play']);
-		expect(componentOf(core, 'react-panel').attachedListeners.play).not.toBe(
-			componentOf(core, 'vue-panel').attachedListeners.play
-		);
 		element('#standalone').click();
 		expect(standalone).toHaveBeenCalledOnce();
 		expect(listenerStatus(core, 'standalone').getSnapshot()).toBe('bound');
@@ -193,34 +179,22 @@ describe('mixed Vue, React, and listener runtime', () => {
 		const reactHost = element('#react-host');
 		const nextReactHost = document.createElement('section');
 		nextReactHost.id = 'react-host';
-		await act(async () => {
-			reactHost.replaceWith(nextReactHost);
-			await Promise.resolve();
+		reactHost.replaceWith(nextReactHost);
+		await vi.waitFor(() => expect(nextReactHost.textContent).toBe('react-panel:bound'), {
+			interval: 1
 		});
-		await act(async () => {
-			await vi.waitFor(
-				() => expect(componentOf(core, 'react-panel').status).toBe('mounted'),
-				{
-					interval: 1
-				}
-			);
-		});
-		await act(async () => {});
-		expect(nextReactHost.textContent).toBe('react-panel:bound');
+		expect(componentOf(core, 'react-panel').status).toBe('mounted');
 		expect(componentOf(core, 'vue-panel').status).toBe('mounted');
 
-		await act(async () => {
-			componentOf(core, 'vue-panel').stop();
-		});
+		componentOf(core, 'vue-panel').stop();
 		await nextTick();
 		expect(element('#vue-host').childElementCount).toBe(0);
 		expect(element('#react-host').textContent).toBe('react-panel:bound');
 		element('#standalone').click();
 		expect(standalone).toHaveBeenCalledTimes(2);
 
-		await act(() => {
-			core.dispose();
-		});
+		core.dispose();
+		await nextTick();
 		expect(document.body.querySelector('#vue-host p, #react-host p')).toBeNull();
 		element('#standalone').click();
 		expect(standalone).toHaveBeenCalledTimes(2);

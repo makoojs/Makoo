@@ -127,14 +127,16 @@ describe('Vue components mounted by core', () => {
 		expect(setups).toBe(1);
 	});
 
-	it('blocks restart and removal when a failed Vue mount leaves component resources', async () => {
+	it('releases partial Vue setup resources and allows retry after a handled mount error', async () => {
 		const cause = new Error('child setup failed');
 		const store = reactive({ count: 0 });
 		const effect = vi.fn();
 		const watchers: (() => void)[] = [];
+		let shouldThrow = true;
 		const Child = defineComponent({
 			setup() {
-				throw cause;
+				if (shouldThrow) throw cause;
+				return () => h('p', 'child');
 			}
 		});
 		const Panel = defineComponent({
@@ -152,23 +154,22 @@ describe('Vue components mounted by core', () => {
 			controls.push(panel);
 			await vi.waitFor(() => expect(panel.status).toBe('failed'));
 
-			const diagnostic = panel.lastError;
-			expect(diagnostic).toMatchObject({
-				code: 'MAKOO_INJECTION_CLEANUP_FAILED',
-				errors: expect.arrayContaining([
-					expect.objectContaining({ code: 'MAKOO_MOUNT_FAILED', cause }),
-					expect.objectContaining({ code: 'MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED' })
-				])
-			});
-			// Cleanup failure locks only the host element; restarting skips it and waits.
+			expect(panel.lastError).toMatchObject({ code: 'MAKOO_MOUNT_FAILED', cause });
+			expect(element('#host').childElementCount).toBe(0);
+			expect(effect).toHaveBeenCalledTimes(1);
+			store.count += 1;
+			await nextTick();
+			expect(effect).toHaveBeenCalledTimes(1);
+			shouldThrow = false;
 			panel.start();
-			expect(panel.status).toBe('waiting');
+			await vi.waitFor(() => expect(panel.status).toBe('mounted'));
+			expect(element('#host').textContent).toBe('child');
+			expect(effect).toHaveBeenCalledTimes(2);
 			panel.stop();
 			expect(panel.status).toBe('idle');
 			expect(element('#host').childElementCount).toBe(0);
-			expect(effect).toHaveBeenCalledTimes(1);
 		} finally {
-			// Vue did not complete the mount, so the test must release its own effects.
+			// Safety net so a cleanup regression cannot leak effects into later tests.
 			for (const stop of watchers) stop();
 		}
 	});

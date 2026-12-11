@@ -4,7 +4,8 @@ import {
 	inject,
 	type ListenerInjection
 } from '@makoojs/core';
-import { h } from 'preact';
+import { Component, type ComponentChildren, h, options } from 'preact';
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { preactAdapter } from '../src/PreactAdapter';
 
@@ -24,9 +25,45 @@ function Badge() {
 	return h('span', null, 'Badge');
 }
 
+function listenForErrors() {
+	const events: ErrorEvent[] = [];
+	const previousDebounceRendering = options.debounceRendering;
+	const previousRequestAnimationFrame = options.requestAnimationFrame;
+	const scheduleReportingErrors = (callback: () => void) => {
+		setTimeout(() => {
+			try {
+				callback();
+			} catch (error) {
+				window.dispatchEvent(
+					new ErrorEvent('error', { error, message: String(error), cancelable: true })
+				);
+			}
+		});
+	};
+	const listener = (event: Event) => {
+		const errorEvent = event as ErrorEvent;
+		events.push(errorEvent);
+		errorEvent.preventDefault();
+	};
+	options.debounceRendering = scheduleReportingErrors;
+	options.requestAnimationFrame = scheduleReportingErrors;
+	window.addEventListener('error', listener);
+	const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+	return {
+		events,
+		consoleError,
+		stop: () => {
+			window.removeEventListener('error', listener);
+			options.debounceRendering = previousDebounceRendering;
+			options.requestAnimationFrame = previousRequestAnimationFrame;
+		}
+	};
+}
+
 describe('PreactAdapter', () => {
 	beforeEach(() => {
-		document.body.innerHTML = '<section id="host"></section>';
+		document.body.innerHTML =
+			'<section id="host"></section><section id="direct-host"></section>';
 		preactMock.render.mockReset();
 		preactMock.render.mockImplementation(preactMock.actualRender);
 	});
@@ -57,7 +94,7 @@ describe('PreactAdapter', () => {
 		expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0);
 	});
 
-	it('cleans the container and rethrows a mount failure unchanged', () => {
+	it('propagates a synchronous mount render failure without cleanup', () => {
 		const container = document.createElement('div');
 		const injection: ComponentInjection = {
 			kind: 'component',
@@ -85,10 +122,10 @@ describe('PreactAdapter', () => {
 				listener: () => ({}) as ListenerInjection
 			})
 		).toThrow(cause);
-		expect(container.childElementCount).toBe(0);
+		expect(container.textContent).toBe('existing');
 	});
 
-	it('reports a cleanup failure when clearing after mount throws also fails', () => {
+	it('reports a cleanup failure when clearing a failed lifecycle mount throws', () => {
 		const container = document.createElement('div');
 		const injection: ComponentInjection = {
 			kind: 'component',
@@ -101,18 +138,22 @@ describe('PreactAdapter', () => {
 			remove() {},
 			subscribe: () => () => {}
 		};
-		const cause = new Error('render failed');
+		const cause = new Error('mount lifecycle failed');
 		const unmountCause = new Error('cleanup failed');
-		preactMock.render.mockImplementationOnce(() => {
-			throw cause;
-		});
+		function Panel() {
+			useLayoutEffect(() => {
+				throw cause;
+			}, []);
+			return h('p', null, 'panel');
+		}
+		preactMock.render.mockImplementationOnce(preactMock.actualRender);
 		preactMock.render.mockImplementationOnce(() => {
 			throw unmountCause;
 		});
 
 		expect(() =>
 			preactAdapter.mount({
-				component: Badge,
+				component: Panel,
 				props: undefined,
 				container,
 				injection,
@@ -174,5 +215,446 @@ describe('PreactAdapter', () => {
 			errors: [expect.objectContaining({ code: 'MAKOO_UNMOUNT_FAILED' })]
 		});
 		badge.remove();
+	});
+
+	it('keeps only the first mount lifecycle error in Core and allows retry', async () => {
+		const first = new Error('first layout failed');
+		const second = new Error('second layout failed');
+		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+		let shouldFail = true;
+		function First() {
+			useLayoutEffect(() => {
+				if (shouldFail) throw first;
+			}, []);
+			return h('p', null, 'first');
+		}
+		function Second() {
+			useLayoutEffect(() => {
+				if (shouldFail) throw second;
+			}, []);
+			return h('p', null, 'second');
+		}
+		function Panel() {
+			return h('div', null, h(First, null), h(Second, null));
+		}
+		const core = createMakoo();
+		core.apply([
+			inject({ name: 'badge', injectAt: '#host', adapter: preactAdapter, component: Panel })
+		]);
+		const badge = badgeOf(core);
+
+		expect(badge.status).toBe('failed');
+		expect(badge.lastError).toMatchObject({ code: 'MAKOO_MOUNT_FAILED', cause: first });
+		expect(badge.lastError).not.toHaveProperty('errors');
+		expect(consoleError).not.toHaveBeenCalledWith(second);
+		expect(document.querySelector('#host')?.childElementCount).toBe(0);
+		shouldFail = false;
+		badge.start();
+		await vi.waitFor(() => expect(badge.status).toBe('mounted'));
+		expect(badge.status).toBe('mounted');
+		expect(document.querySelector('#host')?.textContent).toBe('firstsecond');
+		badge.stop();
+		expect(badge.status).toBe('idle');
+	});
+
+	it('keeps only the first unmount lifecycle error in Core and locks residue', () => {
+		const first = new Error('first layout cleanup failed');
+		const second = new Error('second layout cleanup failed');
+		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+		function First() {
+			useLayoutEffect(
+				() => () => {
+					throw first;
+				},
+				[]
+			);
+			return h('p', null, 'first');
+		}
+		function Second() {
+			useLayoutEffect(
+				() => () => {
+					throw second;
+				},
+				[]
+			);
+			return h('p', null, 'second');
+		}
+		function Panel() {
+			return h('div', null, h(First, null), h(Second, null));
+		}
+		const core = createMakoo();
+		core.apply([
+			inject({ name: 'badge', injectAt: '#host', adapter: preactAdapter, component: Panel })
+		]);
+		const badge = badgeOf(core);
+		badge.stop();
+
+		expect(badge.status).toBe('failed');
+		expect(badge.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
+		expect(badge.lastError?.errors?.[0]).toMatchObject({
+			code: 'MAKOO_UNMOUNT_FAILED',
+			cause: first
+		});
+		expect(badge.lastError?.errors?.[0]).not.toHaveProperty('errors');
+		expect(consoleError).not.toHaveBeenCalledWith(second);
+		expect(document.querySelector('#host')?.childElementCount).toBe(0);
+		badge.start();
+		expect(badge.status).toBe('waiting');
+		badge.remove();
+	});
+
+	it('pins Preact partial unmount when the first child cleanup throws', () => {
+		const cause = new Error('first child unmount failed');
+		const createPanel = (cleanupLog: string[]) => {
+			class First extends Component {
+				componentWillUnmount() {
+					cleanupLog.push('first');
+					throw cause;
+				}
+
+				render() {
+					return h('p', null, 'first');
+				}
+			}
+			class Second extends Component {
+				componentWillUnmount() {
+					cleanupLog.push('second');
+				}
+
+				render() {
+					return h('p', null, 'second');
+				}
+			}
+			return function Panel() {
+				return h('div', null, h(First, null), h(Second, null));
+			};
+		};
+		const directCleanupLog: string[] = [];
+		const directContainer = document.querySelector<HTMLElement>('#direct-host');
+		if (!directContainer) throw new Error('Expected the direct host');
+		preactMock.actualRender(h(createPanel(directCleanupLog), null), directContainer);
+		let directThrown: unknown;
+		try {
+			preactMock.actualRender(null, directContainer);
+		} catch (error) {
+			directThrown = error;
+		}
+		const directHtml = directContainer.innerHTML;
+
+		expect(directThrown).toBe(cause);
+		expect(directCleanupLog).toEqual(['first']);
+		expect(directHtml).toBe('<div><p>first</p><p>second</p></div>');
+
+		const adapterCleanupLog: string[] = [];
+		const core = createMakoo();
+		core.apply([
+			inject({
+				name: 'badge',
+				injectAt: '#host',
+				adapter: preactAdapter,
+				component: createPanel(adapterCleanupLog)
+			})
+		]);
+		const badge = badgeOf(core);
+		const adapterContainer = document.querySelector<HTMLElement>('#host > div');
+		if (!adapterContainer) throw new Error('Expected the adapter container');
+
+		badge.stop();
+
+		expect(adapterCleanupLog).toEqual(directCleanupLog);
+		expect(adapterContainer.innerHTML).toBe(directHtml);
+		expect(badge.status).toBe('failed');
+		expect(badge.lastError).toMatchObject({
+			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
+			errors: [expect.objectContaining({ code: 'MAKOO_UNMOUNT_FAILED', cause })]
+		});
+		badge.start();
+		expect(badge.status).toBe('waiting');
+		badge.remove();
+	});
+
+	it.each([
+		'update',
+		'event'
+	] as const)('matches direct Preact output for live %s errors', async (phase) => {
+		const cause = new Error(`${phase} failed`);
+		function Panel() {
+			const [failed, setFailed] = useState(false);
+			if (phase === 'update' && failed) throw cause;
+			return h(
+				'button',
+				{
+					onClick: () => {
+						if (phase === 'event') throw cause;
+						setFailed(true);
+					}
+				},
+				'run'
+			);
+		}
+		const directCapture = listenForErrors();
+		const directContainer = document.querySelector<HTMLElement>('#direct-host');
+		if (!directContainer) throw new Error('Expected the direct host');
+		preactMock.actualRender(h(Panel, null), directContainer);
+		directContainer.querySelector('button')?.click();
+		await vi.waitFor(() => expect(directCapture.events).toHaveLength(1));
+		expect(directCapture.events[0].error).toBe(cause);
+		const directOutput = {
+			errors: directCapture.events.map(
+				({ error, message, cancelable, defaultPrevented }) => ({
+					error,
+					message,
+					cancelable,
+					defaultPrevented
+				})
+			),
+			consoleCalls: directCapture.consoleError.mock.calls.map((args) => [...args]),
+			html: directContainer.innerHTML
+		};
+		directCapture.stop();
+		directCapture.consoleError.mockClear();
+
+		const adapterCapture = listenForErrors();
+		const core = createMakoo();
+		core.apply([
+			inject({ name: 'badge', injectAt: '#host', adapter: preactAdapter, component: Panel })
+		]);
+		const badge = badgeOf(core);
+		document.querySelector<HTMLElement>('#host button')?.click();
+		await vi.waitFor(() => expect(adapterCapture.events).toHaveLength(1));
+		expect(adapterCapture.events[0].error).toBe(cause);
+		const adapterContainer = document.querySelector<HTMLElement>('#host > div');
+		const adapterOutput = {
+			errors: adapterCapture.events.map(
+				({ error, message, cancelable, defaultPrevented }) => ({
+					error,
+					message,
+					cancelable,
+					defaultPrevented
+				})
+			),
+			consoleCalls: adapterCapture.consoleError.mock.calls.map((args) => [...args]),
+			html: adapterContainer?.innerHTML ?? ''
+		};
+
+		expect(adapterOutput).toEqual(directOutput);
+		expect(badge.status).toBe('mounted');
+		expect(badge.lastError).toBeUndefined();
+		badge.stop();
+		expect(badge.status).toBe('idle');
+		directCapture.stop();
+		adapterCapture.stop();
+	});
+
+	it('matches direct Preact when useEffect throws after mount', async () => {
+		const cause = new Error('passive effect failed');
+		let effectsStarted = 0;
+		function Panel() {
+			useEffect(() => {
+				effectsStarted++;
+				throw cause;
+			}, []);
+			return h('p', null, 'panel');
+		}
+		const directCapture = listenForErrors();
+		const directContainer = document.querySelector<HTMLElement>('#direct-host');
+		if (!directContainer) throw new Error('Expected the direct host');
+		preactMock.actualRender(h(Panel, null), directContainer);
+		await vi.waitFor(() => expect(directCapture.events).toHaveLength(1));
+		expect(directCapture.events[0].error).toBe(cause);
+		const directOutput = {
+			errors: directCapture.events.map(
+				({ error, message, cancelable, defaultPrevented }) => ({
+					error,
+					message,
+					cancelable,
+					defaultPrevented
+				})
+			),
+			html: directContainer.innerHTML
+		};
+		directCapture.stop();
+
+		const adapterCapture = listenForErrors();
+		const core = createMakoo();
+		core.apply([
+			inject({ name: 'badge', injectAt: '#host', adapter: preactAdapter, component: Panel })
+		]);
+		const badge = badgeOf(core);
+		await vi.waitFor(() => expect(adapterCapture.events).toHaveLength(1));
+		expect(adapterCapture.events[0].error).toBe(cause);
+		const adapterContainer = document.querySelector<HTMLElement>('#host > div');
+		const adapterOutput = {
+			errors: adapterCapture.events.map(
+				({ error, message, cancelable, defaultPrevented }) => ({
+					error,
+					message,
+					cancelable,
+					defaultPrevented
+				})
+			),
+			html: adapterContainer?.innerHTML ?? ''
+		};
+
+		expect(effectsStarted).toBe(2);
+		expect(adapterOutput).toEqual(directOutput);
+		expect(badge.status).toBe('mounted');
+		expect(badge.lastError).toBeUndefined();
+		adapterCapture.stop();
+		badge.stop();
+	});
+
+	it('keeps errors caught by a user boundary out of Core', async () => {
+		const caughtError = new Error('caught by user');
+		class UserBoundary extends Component<
+			{ children?: ComponentChildren },
+			{ failed: boolean }
+		> {
+			state = { failed: false };
+
+			componentDidCatch() {
+				this.setState({ failed: true });
+			}
+
+			render() {
+				return this.state.failed ? h('p', null, 'caught') : this.props.children;
+			}
+		}
+		function Throwing({ cause }: { cause: Error }): never {
+			throw cause;
+		}
+		function CaughtPanel() {
+			return h(UserBoundary, null, h(Throwing, { cause: caughtError }));
+		}
+		const core = createMakoo();
+		core.apply([
+			inject({
+				name: 'caught',
+				injectAt: '#host',
+				adapter: preactAdapter,
+				component: CaughtPanel
+			})
+		]);
+		const caught = core.injection('caught');
+		if (caught.kind !== 'component') throw new Error('Expected a component injection');
+		await vi.waitFor(() => expect(document.querySelector('#host')?.textContent).toBe('caught'));
+		expect(caught.status).toBe('mounted');
+		expect(document.querySelector('#host')?.textContent).toBe('caught');
+		caught.stop();
+		caught.remove();
+	});
+
+	it('routes a user-boundary rethrow to the adapter boundary', () => {
+		const rethrownError = new Error('rethrow by user');
+		class UserBoundary extends Component<
+			{ children?: ComponentChildren },
+			{ failed: boolean }
+		> {
+			state = { failed: false };
+
+			componentDidCatch(error: unknown) {
+				throw error;
+			}
+
+			render() {
+				return this.state.failed ? h('p', null, 'caught') : this.props.children;
+			}
+		}
+		function Throwing(): never {
+			throw rethrownError;
+		}
+		function RethrownPanel() {
+			return h(UserBoundary, null, h(Throwing, null));
+		}
+		const core = createMakoo();
+		core.apply([
+			inject({
+				name: 'badge',
+				injectAt: '#host',
+				adapter: preactAdapter,
+				component: RethrownPanel
+			})
+		]);
+		const badge = badgeOf(core);
+		expect(badge.status).toBe('failed');
+		expect(badge.lastError).toMatchObject({
+			code: 'MAKOO_MOUNT_FAILED',
+			cause: rethrownError
+		});
+		badge.remove();
+	});
+
+	it('leaves passive effect cleanup errors outside the Core unmount phase', async () => {
+		const cause = new Error('passive cleanup failed');
+		const cleanups = vi.fn();
+		let effectsStarted = 0;
+		function Panel() {
+			useEffect(() => {
+				effectsStarted++;
+				return () => {
+					cleanups();
+					throw cause;
+				};
+			}, []);
+			return h('p', null, 'panel');
+		}
+		const directCapture = listenForErrors();
+		const directContainer = document.querySelector<HTMLElement>('#direct-host');
+		if (!directContainer) throw new Error('Expected the direct host');
+		preactMock.actualRender(h(Panel, null), directContainer);
+		await vi.waitFor(() => expect(effectsStarted).toBe(1));
+		preactMock.actualRender(null, directContainer);
+		await vi.waitFor(() => expect(cleanups).toHaveBeenCalledTimes(1));
+		await vi.waitFor(() => expect(directCapture.events).toHaveLength(1));
+		expect(directCapture.events[0].error).toBe(cause);
+		const directOutput = {
+			errors: directCapture.events.map(
+				({ error, message, cancelable, defaultPrevented }) => ({
+					error,
+					message,
+					cancelable,
+					defaultPrevented
+				})
+			),
+			consoleCalls: directCapture.consoleError.mock.calls.map((args) => [...args]),
+			html: directContainer.innerHTML
+		};
+		directCapture.stop();
+		directCapture.consoleError.mockClear();
+
+		const adapterCapture = listenForErrors();
+		const core = createMakoo();
+		core.apply([
+			inject({
+				name: 'badge',
+				injectAt: '#host',
+				adapter: preactAdapter,
+				component: Panel
+			})
+		]);
+		const badge = badgeOf(core);
+		await vi.waitFor(() => expect(effectsStarted).toBe(2));
+		badge.stop();
+		await vi.waitFor(() => expect(cleanups).toHaveBeenCalledTimes(2));
+		await vi.waitFor(() => expect(adapterCapture.events).toHaveLength(1));
+		expect(adapterCapture.events[0].error).toBe(cause);
+		const adapterOutput = {
+			errors: adapterCapture.events.map(
+				({ error, message, cancelable, defaultPrevented }) => ({
+					error,
+					message,
+					cancelable,
+					defaultPrevented
+				})
+			),
+			consoleCalls: adapterCapture.consoleError.mock.calls.map((args) => [...args]),
+			html: document.querySelector('#host')?.innerHTML ?? ''
+		};
+
+		expect(badge.status).toBe('idle');
+		expect(badge.lastError).toBeUndefined();
+		expect(adapterOutput).toEqual(directOutput);
+		expect(cleanups).toHaveBeenCalledTimes(2);
+		adapterCapture.stop();
 	});
 });

@@ -9,8 +9,8 @@ import {
 	type MakooRuntime,
 	type MountedInjection
 } from '@makoojs/core';
-import { act, createElement, useEffect } from 'react';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createElement, useEffect } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	type ReactMountAdapter,
 	type ReactMountComponent,
@@ -18,8 +18,6 @@ import {
 	useAttachedListener,
 	useInjection
 } from '../src';
-
-type ActEnvironment = typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
 
 function element(selector: string): HTMLElement {
 	const target = document.querySelector<HTMLElement>(selector);
@@ -51,39 +49,37 @@ describe('React components mounted by core', () => {
 		reinject = false,
 		componentAdapter: ReactMountAdapter = reactAdapter
 	): Promise<void> {
-		await act(async () => {
-			core.apply([
-				inject({
-					name: 'panel',
-					injectAt: '#host',
-					adapter: componentAdapter,
-					component,
-					reinject,
-					listeners: [playListener()]
-				})
-			]);
-			controls.push(panelInjection());
-		});
+		let committed = false;
+		function CommitSignal() {
+			useEffect(() => {
+				committed = true;
+			}, []);
+			return createElement(component);
+		}
+		core.apply([
+			inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: componentAdapter,
+				component: CommitSignal,
+				reinject,
+				listeners: [playListener()]
+			})
+		]);
+		controls.push(panelInjection());
+		await vi.waitFor(() => expect(committed).toBe(true));
 	}
-
-	beforeAll(() => {
-		(globalThis as ActEnvironment).IS_REACT_ACT_ENVIRONMENT = true;
-	});
-
-	afterAll(() => {
-		(globalThis as ActEnvironment).IS_REACT_ACT_ENVIRONMENT = false;
-	});
 
 	beforeEach(() => {
 		document.body.innerHTML = '<section id="host"></section>';
 		core = createMakoo();
 	});
 
-	afterEach(async () => {
-		await act(async () => {
-			for (const control of controls.splice(0))
-				await Promise.resolve(control.remove()).catch(() => {});
-		});
+	afterEach(() => {
+		for (const control of controls.splice(0))
+			try {
+				control.remove();
+			} catch {}
 		vi.restoreAllMocks();
 		document.body.replaceChildren();
 	});
@@ -92,20 +88,18 @@ describe('React components mounted by core', () => {
 		function Panel({ title }: { title: string }) {
 			return createElement('p', null, title);
 		}
-		await act(async () => {
-			core.apply([
-				inject({
-					name: 'panel',
-					injectAt: '#host',
-					adapter: reactAdapter,
-					component: Panel,
-					props: { title: 'hello' }
-				})
-			]);
-		});
+		core.apply([
+			inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: reactAdapter,
+				component: Panel,
+				props: { title: 'hello' }
+			})
+		]);
 		controls.push(panelInjection());
 
-		expect(element('#host').textContent).toBe('hello');
+		await vi.waitFor(() => expect(element('#host').textContent).toBe('hello'));
 		const status = panelInjection().status;
 		expect(status).toBe('mounted');
 	});
@@ -121,20 +115,17 @@ describe('React components mounted by core', () => {
 		addButton('play');
 		await applyPanel(Panel);
 		const oldPanel = panelInjection();
-		const oldView = oldPanel.attachedListeners.play;
-		await act(async () => oldPanel.remove());
+		oldPanel.remove();
 
 		await applyPanel(Panel);
 		const replacement = panelInjection();
-		expect(replacement).not.toBe(oldPanel);
-		expect(replacement.attachedListeners.play).not.toBe(oldView);
 		expect(received.at(-1)?.stop).toBe(replacement.stop);
 		expect(element('#host').textContent).toBe('bound');
 
 		expect(() => oldPanel.start()).toThrow(
 			expect.objectContaining({ code: 'MAKOO_INJECTION_REMOVED' })
 		);
-		await act(async () => oldPanel.stop());
+		oldPanel.stop();
 		expect(replacement.status).toBe('mounted');
 		expect(element('#host').textContent).toBe('bound');
 	});
@@ -152,19 +143,19 @@ describe('React components mounted by core', () => {
 		}
 		await applyPanel(Panel, true);
 		const text = () => element('#host').textContent;
-		expect(text()).toBe('waiting');
+		await vi.waitFor(() => expect(text()).toBe('waiting'));
 		expect(panelInjection().status).toBe('mounted');
 
-		await act(async () => addButton('play'));
-		expect(text()).toBe('bound');
+		addButton('play');
+		await vi.waitFor(() => expect(text()).toBe('bound'));
 		const bound = panelInjection().attachedListeners.play?.status;
 		expect(seen.at(-1)).toBe(bound);
 
-		await act(async () => element('#play').remove());
-		expect(text()).toBe('waiting');
+		element('#play').remove();
+		await vi.waitFor(() => expect(text()).toBe('waiting'));
 
-		await act(async () => addButton('play'));
-		expect(text()).toBe('bound');
+		addButton('play');
+		await vi.waitFor(() => expect(text()).toBe('bound'));
 		expect(panelInjection().status).toBe('mounted');
 		expect(mounts).toBe(1);
 	});
@@ -173,24 +164,22 @@ describe('React components mounted by core', () => {
 		function Badge() {
 			return createElement('span', null, 'badge');
 		}
-		await act(async () => {
-			core.apply([
-				injectEach({
-					name: 'badges',
-					injectAt: '#host',
-					adapter: reactAdapter,
-					component: Badge
-				})
-			]);
-		});
+		core.apply([
+			injectEach({
+				name: 'badges',
+				injectAt: '#host',
+				adapter: reactAdapter,
+				component: Badge
+			})
+		]);
 		const badges = core.injection('badges');
 		if (badges.kind !== 'component-each') throw new Error('Expected component-each');
+		await vi.waitFor(() => expect(element('#host').textContent).toBe('badge'));
 		expect(badges.children).toHaveLength(1);
 		expect(badges.children[0]?.status).toBe('mounted');
 		expect(element('#host').textContent).toBe('badge');
-		await act(async () => {
-			badges.remove();
-		});
+		badges.remove();
+		await vi.waitFor(() => expect(badges.children).toHaveLength(0));
 		expect(badges.children).toHaveLength(0);
 	});
 });

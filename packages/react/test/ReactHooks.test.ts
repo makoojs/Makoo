@@ -11,16 +11,16 @@ import {
 	type MountedInjection
 } from '@makoojs/core';
 import {
-	act,
 	type ComponentType,
 	createElement,
 	StrictMode,
 	Suspense,
+	useEffect,
 	useLayoutEffect,
 	useState
 } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	type ReactMountRoot,
 	reactAdapter,
@@ -60,6 +60,27 @@ function stateSource<T>(initial: Readonly<T>) {
 	};
 }
 
+function listenForUncaughtErrors() {
+	const errors: unknown[] = [];
+	const listener = (event: Event) => {
+		const errorEvent = event as ErrorEvent;
+		errors.push(errorEvent.error);
+		errorEvent.preventDefault();
+	};
+	// jsdom lacks reportError; dispatch the error event a browser would.
+	vi.stubGlobal('reportError', (error: unknown) => {
+		window.dispatchEvent(new ErrorEvent('error', { cancelable: true, error }));
+	});
+	window.addEventListener('error', listener);
+	return {
+		errors,
+		stop() {
+			window.removeEventListener('error', listener);
+			vi.unstubAllGlobals();
+		}
+	};
+}
+
 describe('React hook subscriptions at the adapter boundary', () => {
 	const adapter = reactAdapter;
 	const roots: ReactMountRoot[] = [];
@@ -86,29 +107,24 @@ describe('React hook subscriptions at the adapter boundary', () => {
 	}
 
 	async function mount(component: ComponentType) {
-		await act(async () => {
-			roots.push(
-				adapter.mount({
-					component: () => createElement(StrictMode, null, createElement(component)),
-					props: undefined,
-					container,
-					injection,
-					listener: () => ({}) as ListenerInjection
-				})
-			);
-		});
+		let committed = false;
+		function CommitSignal() {
+			useEffect(() => {
+				committed = true;
+			}, []);
+			return createElement(component);
+		}
+		roots.push(
+			adapter.mount({
+				component: () => createElement(StrictMode, null, createElement(CommitSignal)),
+				props: undefined,
+				container,
+				injection,
+				listener: () => ({}) as ListenerInjection
+			})
+		);
+		await vi.waitFor(() => expect(committed).toBe(true));
 	}
-
-	beforeAll(() => {
-		(
-			globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-		).IS_REACT_ACT_ENVIRONMENT = true;
-	});
-	afterAll(() => {
-		(
-			globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-		).IS_REACT_ACT_ENVIRONMENT = false;
-	});
 	beforeEach(() => {
 		container = document.createElement('div');
 		document.body.append(container);
@@ -137,10 +153,8 @@ describe('React hook subscriptions at the adapter boundary', () => {
 			subscribe: componentState.view.subscribe
 		};
 	});
-	afterEach(async () => {
-		await act(async () => {
-			for (const root of roots.splice(0)) adapter.unmount(root);
-		});
+	afterEach(() => {
+		for (const root of roots.splice(0)) adapter.unmount(root);
 		expect(componentState.subscriptions).toBe(0);
 		expect(playState.subscriptions).toBe(0);
 		expect(muteState.subscriptions).toBe(0);
@@ -149,10 +163,12 @@ describe('React hook subscriptions at the adapter boundary', () => {
 
 	it('keeps the injection object stable across local renders without subscribing to any state', async () => {
 		const received: MountedInjection[] = [];
+		const renderCounts: number[] = [];
 		function Panel() {
 			const actions = useInjection();
 			const [count, setCount] = useState(0);
 			received.push(actions);
+			renderCounts.push(count);
 			return createElement(
 				'button',
 				{ type: 'button', onClick: () => setCount(count + 1) },
@@ -160,17 +176,16 @@ describe('React hook subscriptions at the adapter boundary', () => {
 			);
 		}
 		await mount(Panel);
+		const initialRenders = received.length;
+		componentState.publish('waiting');
+		playState.publish('bound');
+		container.querySelector('button')?.click();
+		await vi.waitFor(() => expect(container.textContent).toBe('1'));
 		expect(componentState.subscriptions).toBe(0);
 		expect(playState.subscriptions).toBe(0);
 		expect(muteState.subscriptions).toBe(0);
-		const initialRenders = received.length;
-		await act(async () => {
-			componentState.publish('waiting');
-			playState.publish('bound');
-		});
-		expect(received).toHaveLength(initialRenders);
-		await act(async () => container.querySelector('button')?.click());
-		expect(container.textContent).toBe('1');
+		expect(renderCounts.slice(initialRenders)).toContain(1);
+		expect(renderCounts.slice(initialRenders)).not.toContain(0);
 		expect(received.at(-1)).toBe(received[0]);
 	});
 
@@ -188,15 +203,19 @@ describe('React hook subscriptions at the adapter boundary', () => {
 		}
 		await mount(() => createElement('div', null, createElement(Play), createElement(Mute)));
 		const initialRenders = { ...renders };
-		await act(async () => muteState.publish('bound'));
+		muteState.publish('bound');
+		await vi.waitFor(() =>
+			expect(container.querySelector('#mute-status')?.textContent).toBe('bound')
+		);
 		expect(renders.play).toBe(initialRenders.play);
 		expect(renders.mute).toBeGreaterThan(initialRenders.mute);
-		expect(container.querySelector('#mute-status')?.textContent).toBe('bound');
 		const muteRenders = renders.mute;
-		await act(async () => playState.publish('bound'));
+		playState.publish('bound');
+		await vi.waitFor(() =>
+			expect(container.querySelector('#play-status')?.textContent).toBe('bound')
+		);
 		expect(renders.play).toBeGreaterThan(initialRenders.play);
 		expect(renders.mute).toBe(muteRenders);
-		expect(container.querySelector('#play-status')?.textContent).toBe('bound');
 	});
 
 	it('releases the previous listener when the name changes', async () => {
@@ -212,13 +231,13 @@ describe('React hook subscriptions at the adapter boundary', () => {
 		await mount(Panel);
 		expect(playState.subscriptions).toBe(1);
 		expect(muteState.subscriptions).toBe(0);
-		await act(async () => muteState.publish('bound'));
-		await act(async () => container.querySelector('button')?.click());
-		expect(container.textContent).toBe('mute:bound');
+		muteState.publish('bound');
+		container.querySelector('button')?.click();
+		await vi.waitFor(() => expect(container.textContent).toBe('mute:bound'));
 		expect(playState.subscriptions).toBe(0);
 		expect(muteState.subscriptions).toBe(1);
-		await act(async () => muteState.publish('waiting'));
-		expect(container.textContent).toBe('mute:waiting');
+		muteState.publish('waiting');
+		await vi.waitFor(() => expect(container.textContent).toBe('mute:waiting'));
 	});
 
 	it('catches a state change between rendering and subscription', async () => {
@@ -230,7 +249,7 @@ describe('React hook subscriptions at the adapter boundary', () => {
 			return createElement('p', null, listenerStatus.status);
 		}
 		await mount(Panel);
-		expect(container.textContent).toBe('bound');
+		await vi.waitFor(() => expect(container.textContent).toBe('bound'));
 		expect(playState.subscriptions).toBe(1);
 	});
 
@@ -246,42 +265,29 @@ describe('React hook subscriptions at the adapter boundary', () => {
 			return createElement('p', null, listenerStatus.status);
 		}
 		await mount(() => createElement(Suspense, { fallback: 'loading' }, createElement(Panel)));
-		expect(container.textContent).toBe('loading');
+		await vi.waitFor(() => expect(container.textContent).toBe('loading'));
+		// Suspended renders have not committed their subscriptions yet.
 		expect(playState.subscriptions).toBe(0);
-		await act(async () => {
-			playState.publish('bound');
-			pending = false;
-			resume();
-			await ready;
-		});
-		expect(container.textContent).toBe('bound');
-		expect(playState.subscriptions).toBe(1);
+		playState.publish('bound');
+		pending = false;
+		resume();
+		await ready;
+		await vi.waitFor(() => expect(container.textContent).toBe('bound'));
+		await vi.waitFor(() => expect(playState.subscriptions).toBe(1));
 	});
 });
 
 describe('React hook API', () => {
 	const controls: Array<{ remove(): void }> = [];
 
-	beforeAll(() => {
-		(
-			globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-		).IS_REACT_ACT_ENVIRONMENT = true;
-	});
-	afterAll(() => {
-		(
-			globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-		).IS_REACT_ACT_ENVIRONMENT = false;
-	});
 	beforeEach(() => {
 		document.body.innerHTML = '<section id="host"></section>';
 	});
-	afterEach(async () => {
-		await act(async () => {
-			for (const control of controls.splice(0))
-				try {
-					control.remove();
-				} catch {}
-		});
+	afterEach(() => {
+		for (const control of controls.splice(0))
+			try {
+				control.remove();
+			} catch {}
 		document.body.replaceChildren();
 	});
 
@@ -293,19 +299,18 @@ describe('React hook API', () => {
 			received = view;
 			return createElement('button', { type: 'button', onClick: view.stop }, 'stop');
 		}
-		await act(async () => {
-			core.apply([
-				inject({
-					name: 'panel',
-					injectAt: '#host',
-					adapter: reactAdapter,
-					component: Panel
-				})
-			]);
-			controls.push(core.injection('panel'));
-		});
+		core.apply([
+			inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: reactAdapter,
+				component: Panel
+			})
+		]);
+		controls.push(core.injection('panel'));
 		const injection = core.injection('panel');
 		if (injection.kind !== 'component') throw new Error('Expected a component injection');
+		await vi.waitFor(() => expect(received).toBeDefined());
 
 		expect(Object.keys(received ?? {}).sort()).toEqual(['kind', 'name', 'remove', 'stop']);
 		expect(received?.kind).toBe('component');
@@ -313,9 +318,8 @@ describe('React hook API', () => {
 		expect(received?.stop).toBe(injection.stop);
 		expect(received?.remove).toBe(injection.remove);
 
-		await act(async () => {
-			document.querySelector<HTMLButtonElement>('#host button')?.click();
-		});
+		document.querySelector<HTMLButtonElement>('#host button')?.click();
+		await vi.waitFor(() => expect(injection.status).toBe('idle'));
 		expect(injection.status).toBe('idle');
 		expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0);
 	});
@@ -330,78 +334,71 @@ describe('React hook API', () => {
 			received = view ?? undefined;
 			return createElement('button', { type: 'button', onClick: view?.stop }, 'stop');
 		}
-		await act(async () => {
-			core.apply([
-				injectEach({
-					name: 'badges',
-					injectAt: '#host',
-					adapter: reactAdapter,
-					component: Badge
-				})
-			]);
-			controls.push(core.injection('badges'));
-		});
+		core.apply([
+			injectEach({
+				name: 'badges',
+				injectAt: '#host',
+				adapter: reactAdapter,
+				component: Badge
+			})
+		]);
+		controls.push(core.injection('badges'));
 		const each = core.injection('badges');
 		if (each.kind !== 'component-each') throw new Error('Expected a component-each');
 		const child = each.children[0];
 		if (!child) throw new Error('Expected a Child injection');
+		await vi.waitFor(() => expect(received).toBeDefined());
 
 		expect(Object.keys(received ?? {}).sort()).toEqual(['kind', 'name', 'stop']);
 		expect(received).toMatchObject({ kind: 'component-child', name: 'badges#0' });
 		expect(received?.stop).toBe(child.stop);
 
-		await act(async () => {
-			document.querySelector<HTMLButtonElement>('#host button')?.click();
-		});
+		document.querySelector<HTMLButtonElement>('#host button')?.click();
+		await vi.waitFor(() => expect(each.children).toHaveLength(0));
 		expect(each.children).toHaveLength(0);
 	});
 
 	it('rejects missing attached listeners and Child lookups', async () => {
+		const uncaught = listenForUncaughtErrors();
 		const missingCore = createMakoo();
 		function MissingListener() {
 			useAttachedListener('missing');
 			return null;
 		}
-		const missingMount = act(async () => {
-			missingCore.apply([
-				inject({
-					name: 'missing-panel',
-					injectAt: '#host',
-					adapter: reactAdapter,
-					component: MissingListener
-				})
-			]);
-		});
-		await expect(missingMount).rejects.toThrow(
-			expect.objectContaining({
-				code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
-				details: { name: 'missing-panel', listener: 'missing' }
+		missingCore.apply([
+			inject({
+				name: 'missing-panel',
+				injectAt: '#host',
+				adapter: reactAdapter,
+				component: MissingListener
 			})
-		);
+		]);
 		controls.push(missingCore.injection('missing-panel'));
+		await vi.waitFor(() => expect(uncaught.errors).toHaveLength(1));
+		expect(uncaught.errors[0]).toMatchObject({
+			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+			details: { name: 'missing-panel', listener: 'missing' }
+		});
 
 		const childCore = createMakoo();
 		function Child() {
 			useAttachedListener('play');
 			return null;
 		}
-		const childMount = act(async () => {
-			childCore.apply([
-				injectEach({
-					name: 'badges',
-					injectAt: '#host',
-					adapter: reactAdapter,
-					component: Child
-				})
-			]);
-		});
-		await expect(childMount).rejects.toThrow(
-			expect.objectContaining({
-				code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
-				details: { name: 'badges#0', listener: 'play' }
+		childCore.apply([
+			injectEach({
+				name: 'badges',
+				injectAt: '#host',
+				adapter: reactAdapter,
+				component: Child
 			})
-		);
+		]);
 		controls.push(childCore.injection('badges'));
+		await vi.waitFor(() => expect(uncaught.errors).toHaveLength(2));
+		expect(uncaught.errors[1]).toMatchObject({
+			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+			details: { name: 'badges#0', listener: 'play' }
+		});
 
 		const standaloneCore = createMakoo();
 		standaloneCore.apply([
@@ -416,26 +413,24 @@ describe('React hook API', () => {
 			useAttachedListener('external');
 			return null;
 		}
-		const standaloneMount = act(async () => {
-			standaloneCore.apply([
-				inject({
-					name: 'external-panel',
-					injectAt: '#host',
-					adapter: reactAdapter,
-					component: StandaloneListener
-				})
-			]);
-		});
-		await expect(standaloneMount).rejects.toThrow(
-			expect.objectContaining({
-				code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
-				details: { name: 'external-panel', listener: 'external' }
+		standaloneCore.apply([
+			inject({
+				name: 'external-panel',
+				injectAt: '#host',
+				adapter: reactAdapter,
+				component: StandaloneListener
 			})
-		);
+		]);
 		controls.push(
 			standaloneCore.listener('external'),
 			standaloneCore.injection('external-panel')
 		);
+		await vi.waitFor(() => expect(uncaught.errors).toHaveLength(3));
+		expect(uncaught.errors[2]).toMatchObject({
+			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+			details: { name: 'external-panel', listener: 'external' }
+		});
+		uncaught.stop();
 	});
 
 	it('tracks standalone listener errors through timeout and restart', async () => {
@@ -458,26 +453,25 @@ describe('React hook API', () => {
 			snapshots.push(`${view.status}:${view.lastError?.code ?? 'none'}`);
 			return createElement('p', null, `${view.status}:${view.lastError?.code ?? 'none'}`);
 		}
-		await act(async () => {
-			core.apply([
-				listen({
-					name: 'late',
-					listenAt: '#late',
-					type: 'click',
-					callback: () => {},
-					timeout: 20
-				}),
-				inject({
-					name: 'panel',
-					injectAt: '#host',
-					adapter: reactAdapter,
-					component: Panel
-				})
-			]);
-		});
+		core.apply([
+			listen({
+				name: 'late',
+				listenAt: '#late',
+				type: 'click',
+				callback: () => {},
+				timeout: 200
+			}),
+			inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: reactAdapter,
+				component: Panel
+			})
+		]);
 		const listener = core.listener('late');
 		const component = core.injection('panel');
 		controls.push(listener, component);
+		await vi.waitFor(() => expect(received).toBeDefined());
 
 		expect(Object.keys(received ?? {}).sort()).toEqual([
 			'kind',
@@ -495,10 +489,7 @@ describe('React hook API', () => {
 		expect(received?.stop).toBe(listener.stop);
 		expect(received?.remove).toBe(listener.remove);
 
-		await act(async () => {
-			await new Promise((resolve) => setTimeout(resolve, 40));
-		});
-		expect(listener.status).toBe('failed');
+		await vi.waitFor(() => expect(listener.status).toBe('failed'));
 		expect(listener.lastError).toMatchObject({ code: 'MAKOO_TARGET_WAIT_TIMEOUT' });
 		expect(component.status).toBe('mounted');
 		expect(document.querySelector('#host p')?.textContent).toBe(
@@ -506,17 +497,15 @@ describe('React hook API', () => {
 		);
 		expect(snapshots).toContain('failed:MAKOO_TARGET_WAIT_TIMEOUT');
 
-		await act(async () => {
-			const target = document.createElement('button');
-			target.id = 'late';
-			document.body.append(target);
-			received?.start();
-		});
-		expect(listener.status).toBe('bound');
+		const target = document.createElement('button');
+		target.id = 'late';
+		document.body.append(target);
+		received?.start();
+		await vi.waitFor(() => expect(listener.status).toBe('bound'));
 		expect(listener.lastError).toBeUndefined();
 		expect(document.querySelector('#host p')?.textContent).toBe('bound:none');
 
-		await act(async () => component.stop());
+		component.stop();
 		expect(listener.status).toBe('bound');
 	});
 
@@ -533,66 +522,61 @@ describe('React hook API', () => {
 			lastStandaloneStatus = standalone.status;
 			return createElement('p', null, `${attached.status}/${standalone.status}`);
 		}
-		await act(async () => {
-			core.apply([
-				listen({
-					name: 'late',
-					listenAt: '#late',
-					type: 'click',
-					callback: () => {},
-					timeout: 10_000
-				}),
-				inject({
-					name: 'panel',
-					injectAt: '#host',
-					adapter: reactAdapter,
-					component: Panel,
-					listeners: [
-						listen({
-							name: 'play',
-							listenAt: '#play',
-							type: 'click',
-							callback: () => {},
-							timeout: 10_000
-						})
-					]
-				})
-			]);
-		});
+		core.apply([
+			listen({
+				name: 'late',
+				listenAt: '#late',
+				type: 'click',
+				callback: () => {},
+				timeout: 10_000
+			}),
+			inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: reactAdapter,
+				component: Panel,
+				listeners: [
+					listen({
+						name: 'play',
+						listenAt: '#play',
+						type: 'click',
+						callback: () => {},
+						timeout: 10_000
+					})
+				]
+			})
+		]);
 
 		const component = core.injection('panel');
 		const standalone = core.listener('late');
 		if (component.kind !== 'component') throw new Error('Expected a component injection');
 		controls.push(standalone, component);
+		await vi.waitFor(() => expect(lastAttachedStatus).toBe('waiting'));
 		expect(lastAttachedStatus).toBe('waiting');
 		expect(lastStandaloneStatus).toBe('waiting');
 
-		await act(async () => component.stop());
+		component.stop();
 		expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0);
 		const rendersAfterUnmount = renderCount;
 		const attachedStatusAfterUnmount = lastAttachedStatus;
 		const standaloneStatusAfterUnmount = lastStandaloneStatus;
 
-		await act(async () => {
-			const playTarget = document.createElement('button');
-			playTarget.id = 'play';
-			document.body.append(playTarget);
-			const lateTarget = document.createElement('button');
-			lateTarget.id = 'late';
-			document.body.append(lateTarget);
-			await vi.waitFor(() => expect(standalone.status).toBe('bound'));
-		});
+		const playTarget = document.createElement('button');
+		playTarget.id = 'play';
+		document.body.append(playTarget);
+		const lateTarget = document.createElement('button');
+		lateTarget.id = 'late';
+		document.body.append(lateTarget);
+		await vi.waitFor(() => expect(standalone.status).toBe('bound'));
 		expect(renderCount).toBe(rendersAfterUnmount);
 		expect(lastAttachedStatus).toBe(attachedStatusAfterUnmount);
 		expect(lastStandaloneStatus).toBe(standaloneStatusAfterUnmount);
 
-		await act(async () => {
-			component.start();
-			await vi.waitFor(() => expect(component.attachedListeners.play?.status).toBe('bound'));
-		});
+		component.start();
 		await vi.waitFor(() => {
 			expect(lastAttachedStatus).toBe('bound');
 			expect(lastStandaloneStatus).toBe('bound');
+			expect(component.attachedListeners.play?.status).toBe('bound');
 		});
 		expect(renderCount).toBeGreaterThan(rendersAfterUnmount);
 		expect(document.querySelector('#host p')?.textContent).toBe('bound/bound');
@@ -600,15 +584,19 @@ describe('React hook API', () => {
 
 	it('reads the replacement standalone listener on the next render', async () => {
 		const core = createMakoo();
-		let saveStop: (() => void) | undefined;
 		function Panel() {
 			const [, render] = useState(0);
 			const save = useListener('save');
-			saveStop = save.stop;
 			return createElement(
-				'button',
-				{ type: 'button', onClick: () => render((count) => count + 1) },
-				save.status
+				'div',
+				null,
+				createElement('p', null, save.status),
+				createElement(
+					'button',
+					{ id: 'refresh', type: 'button', onClick: () => render((count) => count + 1) },
+					'refresh'
+				),
+				createElement('button', { id: 'stop', type: 'button', onClick: save.stop }, 'stop')
 			);
 		}
 		const declaration = listen({
@@ -617,34 +605,33 @@ describe('React hook API', () => {
 			type: 'click',
 			callback: vi.fn()
 		});
-		await act(async () => {
-			core.apply([
-				declaration,
-				inject({
-					name: 'panel',
-					injectAt: '#host',
-					adapter: reactAdapter,
-					component: Panel
-				})
-			]);
-		});
+		core.apply([
+			declaration,
+			inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: reactAdapter,
+				component: Panel
+			})
+		]);
 		controls.push(core.injection('panel'), core.listener('save'));
-		await act(async () => {
-			const target = document.createElement('button');
-			target.id = 'save';
-			document.body.append(target);
-		});
-		expect(document.querySelector<HTMLElement>('#host')?.textContent).toBe('bound');
-		const previousStop = saveStop;
-		await act(async () => {
-			core.listener('save').remove();
-			core.apply([declaration]);
-			controls.push(core.listener('save'));
-		});
-		await act(async () => document.querySelector<HTMLButtonElement>('#host button')?.click());
-		expect(saveStop).toBe(core.listener('save').stop);
-		expect(saveStop).not.toBe(previousStop);
-		expect(document.querySelector<HTMLElement>('#host')?.textContent).toBe('bound');
+		const target = document.createElement('button');
+		target.id = 'save';
+		document.body.append(target);
+		await vi.waitFor(() =>
+			expect(document.querySelector('#host p')?.textContent).toBe('bound')
+		);
+		core.listener('save').remove();
+		core.apply([declaration]);
+		controls.push(core.listener('save'));
+		document.querySelector<HTMLButtonElement>('#host #refresh')?.click();
+		await vi.waitFor(() =>
+			expect(document.querySelector('#host p')?.textContent).toBe('bound')
+		);
+
+		document.querySelector<HTMLButtonElement>('#host #stop')?.click();
+		await vi.waitFor(() => expect(core.listener('save').status).toBe('idle'));
+		expect(document.querySelector('#host p')?.textContent).toBe('idle');
 	});
 
 	it.each([
@@ -652,40 +639,41 @@ describe('React hook API', () => {
 		'play',
 		'missing'
 	])('does not resolve %s through the standalone listener hook', async (name) => {
+		const uncaught = listenForUncaughtErrors();
 		const core = createMakoo();
 		function Panel() {
 			const save = useListener(name);
 			return createElement('p', null, save.status);
 		}
-		await expect(
-			act(async () => {
-				core.apply([
-					listen({ name: 'save', listenAt: '#save', type: 'click', callback: vi.fn() }),
-					inject({
-						name: 'panel',
-						injectAt: '#host',
-						adapter: reactAdapter,
-						component: Panel,
-						listeners: [
-							listen({
-								name: 'play',
-								listenAt: '#play',
-								type: 'click',
-								callback: vi.fn()
-							})
-						]
+		core.apply([
+			listen({ name: 'save', listenAt: '#save', type: 'click', callback: vi.fn() }),
+			inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: reactAdapter,
+				component: Panel,
+				listeners: [
+					listen({
+						name: 'play',
+						listenAt: '#play',
+						type: 'click',
+						callback: vi.fn()
 					})
-				]);
+				]
 			})
-		).rejects.toThrow(expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' }));
+		]);
 		controls.push(core.listener('save'), core.injection('panel'));
+		await vi.waitFor(() => expect(uncaught.errors).toHaveLength(1));
+		expect(uncaught.errors[0]).toMatchObject({ code: 'MAKOO_INJECTION_NOT_FOUND' });
+		uncaught.stop();
 	});
 
 	it.each([
 		['useInjection', () => useInjection()],
 		['useAttachedListener', () => useAttachedListener('play')],
 		['useListener', () => useListener('late')]
-	] as const)('rejects %s outside a component mounted by the React adapter', async (_name, useHook) => {
+	] as const)('reports %s outside a component mounted by the React adapter', async (_name, useHook) => {
+		const uncaught = listenForUncaughtErrors();
 		function Panel() {
 			useHook();
 			return null;
@@ -693,9 +681,10 @@ describe('React hook API', () => {
 		const container = document.querySelector<HTMLElement>('#host');
 		if (!container) throw new Error('Expected the host container');
 		const root = createRoot(container);
-		await expect(act(async () => root.render(createElement(Panel)))).rejects.toThrow(
-			expect.objectContaining({ code: 'MAKOO_REACT_HOOK_OUTSIDE_COMPONENT' })
-		);
-		await act(async () => root.unmount());
+		root.render(createElement(Panel));
+		await vi.waitFor(() => expect(uncaught.errors).toHaveLength(1));
+		expect(uncaught.errors[0]).toMatchObject({ code: 'MAKOO_REACT_HOOK_OUTSIDE_COMPONENT' });
+		root.unmount();
+		uncaught.stop();
 	});
 });

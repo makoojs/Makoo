@@ -14,6 +14,9 @@ export type ReactMountRoot = Root;
 /** The React component adapter. */
 export type ReactMountAdapter = MountAdapter<ReactMountComponent, ReactMountProps, ReactMountRoot>;
 
+/** Errors raised while the adapter mounts or unmounts a root; present only during that call. */
+const lifecycleErrorsByRoot = new WeakMap<Root, unknown[]>();
+
 /**
  * The shared React component adapter. Each mount renders the component into its own root, where
  * the Makoo hooks `useInjection()`, `useAttachedListener()`, and `useListener()` are available.
@@ -25,9 +28,14 @@ export type ReactMountAdapter = MountAdapter<ReactMountComponent, ReactMountProp
  */
 export const reactAdapter: ReactMountAdapter = {
 	mount({ component, props, injection, container, listener }) {
-		let root: Root | undefined;
+		const root = createRoot(container, {
+			onUncaughtError(error) {
+				const lifecycleErrors = lifecycleErrorsByRoot.get(root);
+				if (lifecycleErrors?.length === 0) lifecycleErrors.push(error);
+				else reportError(error);
+			}
+		});
 		try {
-			root = createRoot(container);
 			root.render(
 				createElement(
 					MakooComponentContext.Provider,
@@ -36,21 +44,24 @@ export const reactAdapter: ReactMountAdapter = {
 				)
 			);
 			return root;
-		} catch (cause) {
-			if (!root) throw cause;
+		} catch (mountError) {
 			try {
 				root.unmount();
-			} catch (unmountCause) {
+			} catch (cleanupError) {
 				throw coreErrors.createRecorded('MAKOO_MOUNT_CLEANUP_FAILED', {
 					details: { name: injection.name },
-					cause,
-					errors: [unmountCause]
+					cause: mountError,
+					errors: [cleanupError]
 				});
 			}
-			throw cause;
+			throw mountError;
 		}
 	},
 	unmount(root) {
+		const unmountErrors: unknown[] = [];
+		lifecycleErrorsByRoot.set(root, unmountErrors);
 		root.unmount();
+		lifecycleErrorsByRoot.delete(root);
+		if (unmountErrors.length > 0) throw unmountErrors[0];
 	}
 };

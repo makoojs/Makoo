@@ -1,6 +1,9 @@
 import { coreErrors, type MountAdapter } from '@makoojs/core';
-import { type ComponentType, h, render } from 'preact';
+import { Component, type ComponentType, h, render, type VNode } from 'preact';
 import { MakooComponentContext } from './hooks';
+
+/** Errors raised while the adapter mounts or unmounts a container; present only during that call. */
+const lifecycleErrorsByContainer = new WeakMap<HTMLElement, unknown[]>();
 
 /**
  * The shared Preact component adapter. Each mount renders the component into its own container,
@@ -13,31 +16,51 @@ import { MakooComponentContext } from './hooks';
  */
 export const preactAdapter: PreactMountAdapter = {
 	mount({ component, props, injection, container, listener }) {
-		try {
-			render(
+		const mountErrors: unknown[] = [];
+		lifecycleErrorsByContainer.set(container, mountErrors);
+		render(
+			h(
+				AdapterErrorBoundary,
+				{ container },
 				h(
 					MakooComponentContext.Provider,
 					{ value: { injection, listener } },
 					h(component, props)
-				),
-				container
-			);
+				)
+			),
+			container
+		);
+		if (mountErrors.length === 0) {
+			lifecycleErrorsByContainer.delete(container);
 			return container;
-		} catch (cause) {
-			try {
-				render(null, container);
-			} catch (unmountCause) {
-				throw coreErrors.createRecorded('MAKOO_MOUNT_CLEANUP_FAILED', {
-					details: { name: injection.name },
-					cause,
-					errors: [unmountCause]
-				});
-			}
-			throw cause;
 		}
+
+		const cleanupErrors: unknown[] = [];
+		lifecycleErrorsByContainer.set(container, cleanupErrors);
+		try {
+			render(null, container);
+		} catch (error) {
+			cleanupErrors.push(error);
+		}
+		lifecycleErrorsByContainer.delete(container);
+		if (cleanupErrors.length > 0) {
+			throw coreErrors.createRecorded('MAKOO_MOUNT_CLEANUP_FAILED', {
+				details: { name: injection.name },
+				cause: mountErrors[0],
+				errors: [cleanupErrors[0]]
+			});
+		}
+		throw mountErrors[0];
 	},
-	unmount(root) {
-		render(null, root);
+	unmount(container) {
+		const unmountErrors: unknown[] = [];
+		lifecycleErrorsByContainer.set(container, unmountErrors);
+		try {
+			render(null, container);
+		} finally {
+			lifecycleErrorsByContainer.delete(container);
+		}
+		if (unmountErrors.length > 0) throw unmountErrors[0];
 	}
 };
 
@@ -57,3 +80,22 @@ export type PreactMountAdapter = MountAdapter<
 	PreactMountProps,
 	PreactMountRoot
 >;
+
+/** Catches errors raised while the adapter mounts or unmounts; rethrows all others unchanged. */
+class AdapterErrorBoundary extends Component<
+	{ container: HTMLElement; children?: VNode },
+	{ failed: boolean }
+> {
+	state = { failed: false };
+
+	componentDidCatch(error: unknown) {
+		const lifecycleErrors = lifecycleErrorsByContainer.get(this.props.container);
+		if (!lifecycleErrors) throw error;
+		if (lifecycleErrors.length === 0) lifecycleErrors.push(error);
+		this.setState({ failed: true });
+	}
+
+	render() {
+		return this.state.failed ? null : this.props.children;
+	}
+}
