@@ -21,6 +21,7 @@ const STATUS_ORDER: readonly InjectionStatus[] = [
 	'bound',
 	'waiting',
 	'collecting',
+	'stopping',
 	'failed',
 	'idle'
 ];
@@ -29,6 +30,7 @@ const STATUS_COLORS: Record<InjectionStatus, string> = {
 	bound: ansi.green,
 	waiting: ansi.yellow,
 	collecting: ansi.yellow,
+	stopping: ansi.yellow,
 	failed: ansi.red,
 	idle: ansi.dim
 };

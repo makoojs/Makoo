@@ -21,19 +21,19 @@ describe('core disposal', () => {
 
 	function adapter(
 		mount: MountAdapter['mount'],
-		unmount: MountAdapter['unmount'] = () => {}
+		unmount: MountAdapter['unmount'] = async () => {}
 	): MountAdapter {
 		return { mount, unmount };
 	}
 
-	it('closes the instance before cleanup finishes and rejects later commands', () => {
+	it('closes the instance before cleanup finishes and rejects later commands', async () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		document.body.append(host);
 		const button = document.createElement('button');
 		button.id = 'play';
 		document.body.append(button);
-		const unmount = vi.fn(() => {
+		const unmount = vi.fn(async () => {
 			expect(() =>
 				core.apply([
 					listen({ name: 'later', listenAt: '#play', type: 'click', callback: vi.fn() })
@@ -58,10 +58,12 @@ describe('core disposal', () => {
 				listen({ name: 'later', listenAt: '#play', type: 'click', callback: vi.fn() })
 			])
 		).toThrow(expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' }));
+		await vi.waitFor(() => expect(unmount).toHaveBeenCalledOnce(), { interval: 1 });
 		expect(unmount).toHaveBeenCalledOnce();
 		expect(() => core.injection('panel')).toThrow(
 			expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' })
 		);
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 	});
 
 	it('stops waiting, bound, and mounted injections without reviving them', async () => {
@@ -74,7 +76,7 @@ describe('core disposal', () => {
 		document.body.append(host, play);
 		const waiting = vi.fn();
 		const bound = vi.fn();
-		const unmount = vi.fn();
+		const unmount = vi.fn(async () => {});
 		const core = createMakoo();
 		const plainAdapter = adapter(() => 'handle', unmount);
 		core.apply([
@@ -104,11 +106,11 @@ describe('core disposal', () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
-	it('reports cleanup failures via instance-disposed and console.error and stays idempotent', () => {
+	it('reports cleanup failures via instance-disposed and console.error and stays idempotent', async () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		document.body.append(host);
-		const unmount = vi.fn(() => {
+		const unmount = vi.fn(async () => {
 			throw new Error('unmount failed');
 		});
 		const core = createMakoo();
@@ -121,6 +123,10 @@ describe('core disposal', () => {
 		core.observe((notice) => notices.push(notice));
 		expect(core.dispose()).toBeUndefined();
 		expect(core.dispose()).toBeUndefined();
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
+		await vi.waitFor(() => expect(notices.at(-1)?.type).toBe('instance-disposed'), {
+			interval: 1
+		});
 		const disposedNotice = notices.at(-1);
 		expect(disposedNotice).toMatchObject({
 			type: 'instance-disposed',
@@ -159,7 +165,7 @@ describe('core disposal', () => {
 		expect(panel.lastError).toBe(diagnostic);
 	});
 
-	it('preserves an earlier execution+cleanup failure across clean disposal', () => {
+	it('preserves an earlier execution+cleanup failure across clean disposal', async () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		document.body.append(host);
@@ -174,6 +180,7 @@ describe('core disposal', () => {
 			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
 		]);
 		const panel = componentOf(core, 'panel');
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
 		expect(panel.status).toBe('failed');
 		const diagnostic = panel.lastError;
 		expect(diagnostic).toMatchObject({
@@ -192,24 +199,27 @@ describe('core disposal', () => {
 		const notices: ObservationNotice[] = [];
 		core.observe((notice) => notices.push(notice));
 		core.dispose();
+		await vi.waitFor(() => expect(notices.at(-1)?.type).toBe('instance-disposed'), {
+			interval: 1
+		});
 		expect(notices.at(-1)).toEqual({ type: 'instance-disposed' });
 		expect(panel.lastError).toBe(diagnostic);
 	});
 
-	it('continues disposing other injections when one cleanup fails', () => {
+	it('continues disposing other injections when one cleanup fails', async () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		document.body.append(host);
-		const unmountPanel = vi.fn(() => {
+		const unmountPanel = vi.fn(async () => {
 			throw new Error('unmount failed');
 		});
-		const unmountOther = vi.fn();
+		const unmountOther = vi.fn(async () => {});
 		const core = createMakoo();
 		const plainAdapter: MountAdapter = {
 			mount: ({ component }) => component,
-			unmount: (handle) => {
-				if (handle === 'panel') unmountPanel();
-				else unmountOther();
+			unmount: async (handle) => {
+				if (handle === 'panel') await unmountPanel();
+				else await unmountOther();
 			}
 		};
 		core.apply([
@@ -217,9 +227,16 @@ describe('core disposal', () => {
 			inject({ name: 'other', injectAt: '#host', adapter: plainAdapter, component: 'other' })
 		]);
 		const panel = componentOf(core, 'panel');
+		const other = componentOf(core, 'other');
 		const notices: ObservationNotice[] = [];
 		core.observe((notice) => notices.push(notice));
 		core.dispose();
+		await vi.waitFor(() => expect([panel.status, other.status]).toEqual(['failed', 'idle']), {
+			interval: 1
+		});
+		await vi.waitFor(() => expect(notices.at(-1)?.type).toBe('instance-disposed'), {
+			interval: 1
+		});
 		expect(notices.at(-1)).toMatchObject({
 			type: 'instance-disposed',
 			error: expect.objectContaining({
@@ -244,7 +261,7 @@ describe('core disposal', () => {
 		expect(panel.status).toBe('failed');
 	});
 
-	it('runs all removals in one outermost operation before firing notices and subscribers', () => {
+	it('runs all removals in one operation and settles before final notices', async () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		document.body.append(host);
@@ -252,7 +269,7 @@ describe('core disposal', () => {
 		const core = createMakoo();
 		const plainAdapter: MountAdapter = {
 			mount: ({ component }) => component,
-			unmount: (handle) => {
+			unmount: async (handle) => {
 				order.push(`unmount:${String(handle)}`);
 			}
 		};
@@ -265,51 +282,64 @@ describe('core disposal', () => {
 				component: 'second'
 			})
 		]);
-		componentOf(core, 'first').subscribe(() => order.push('sub:first'));
-		componentOf(core, 'second').subscribe(() => order.push('sub:second'));
+		const first = componentOf(core, 'first');
+		const second = componentOf(core, 'second');
+		first.subscribe(() => order.push(`sub:first:${first.status}`));
+		second.subscribe(() => order.push(`sub:second:${second.status}`));
 		core.observe((notice) =>
 			order.push(notice.type === 'injection-removed' ? `removed:${notice.name}` : notice.type)
 		);
 		core.dispose();
+		await vi.waitFor(() => expect([first.status, second.status]).toEqual(['idle', 'idle']), {
+			interval: 1
+		});
 		expect(order).toEqual([
+			'sub:first:stopping',
+			'sub:second:stopping',
 			'unmount:first',
 			'unmount:second',
 			'removed:first',
 			'removed:second',
-			'sub:first',
-			'sub:second',
+			'sub:first:idle',
+			'sub:second:idle',
 			'instance-disposed'
 		]);
 	});
 
-	it('delivers injection-removed before instance-disposed when dispose is called inside mount', () => {
+	it('delivers injection-removed before instance-disposed when dispose is called inside mount', async () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		document.body.append(host);
 		const notices: string[] = [];
 		const core = createMakoo();
+		let panel!: ComponentInjection;
 		core.observe((notice) =>
 			notices.push(
 				notice.type === 'injection-removed' ? `removed:${notice.name}` : notice.type
 			)
 		);
-		const plainAdapter = adapter(() => {
+		const plainAdapter = adapter(({ injection }) => {
+			if (injection.kind === 'component') panel = injection;
 			core.dispose();
 		});
 		core.apply([
 			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
 		]);
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
+		await vi.waitFor(() => expect(notices).toEqual(['removed:panel', 'instance-disposed']), {
+			interval: 1
+		});
 		expect(notices).toEqual(['removed:panel', 'instance-disposed']);
 	});
 
-	it('aggregates cleanup error thrown after reentrant dispose inside unmount', () => {
+	it('aggregates cleanup error thrown after reentrant dispose inside unmount', async () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		document.body.append(host);
 		const core = createMakoo();
 		const plainAdapter: MountAdapter = {
 			mount: () => 'handle',
-			unmount: () => {
+			unmount: async () => {
 				core.dispose();
 				throw new Error('unmount boom');
 			}
@@ -319,7 +349,12 @@ describe('core disposal', () => {
 		core.apply([
 			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
 		]);
-		componentOf(core, 'panel').stop();
+		const panel = componentOf(core, 'panel');
+		panel.stop();
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
+		await vi.waitFor(() => expect(notices.at(-1)?.type).toBe('instance-disposed'), {
+			interval: 1
+		});
 		expect(notices.map((notice) => notice.type)).toEqual([
 			'injection-removed',
 			'instance-disposed'
@@ -343,7 +378,7 @@ describe('core disposal', () => {
 		});
 	});
 
-	it('leaves another core instance running', () => {
+	it('leaves another core instance running', async () => {
 		const play = document.createElement('button');
 		play.id = 'play';
 		document.body.append(play);
@@ -357,7 +392,9 @@ describe('core disposal', () => {
 		second.apply([
 			listen({ name: 'play', listenAt: '#play', type: 'click', callback: secondCallback })
 		]);
+		const firstPlay = first.listener('play');
 		first.dispose();
+		await vi.waitFor(() => expect(firstPlay.status).toBe('idle'), { interval: 1 });
 		play.click();
 		expect(firstCallback).not.toHaveBeenCalled();
 		expect(secondCallback).toHaveBeenCalledOnce();

@@ -146,7 +146,9 @@ export function match(
 					scope: appearanceScope,
 					exclude(container) {
 						excludedContainers.add(container);
-						appearanceScope.onCleanup(() => excludedContainers.delete(container));
+						appearanceScope.onCleanup(() => {
+							excludedContainers.delete(container);
+						});
 					},
 					leave() {
 						if (appearanceScope.isEnded) return;

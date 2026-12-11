@@ -24,8 +24,11 @@ export type InjectionContext = {
 /** The instance-level machinery the injection delegates to (built per Core Instance). */
 export type InjectionHost = {
 	// Operations and flush bookkeeping (provided by `createOperationContext`)
-	/** Queues a function for flush time — it runs inside its own operation (deferred starts). */
-	defer(fn: () => void): void;
+	/**
+	 * Queues a function for flush time — it runs inside its own operation (deferred starts);
+	 * returning `false` keeps it queued for a later flush.
+	 */
+	defer(fn: () => boolean): void;
 	/** Marks an injection as possibly changed; recomputed once at flush via its registered delivery function. */
 	dirty(injection: BaseInjection): void;
 	operation<T>(run: () => T): T;
@@ -59,7 +62,14 @@ export type InjectionKind<Declaration, Injection extends BaseInjection> = {
 	create(resolved: Declaration, injectionContext: InjectionContext): KindContribution<Injection>;
 };
 
-export type InjectionStatus = 'bound' | 'collecting' | 'failed' | 'idle' | 'mounted' | 'waiting';
+export type InjectionStatus =
+	| 'bound'
+	| 'collecting'
+	| 'failed'
+	| 'idle'
+	| 'mounted'
+	| 'stopping'
+	| 'waiting';
 
 /** What a kind hands the framework for one injection: its public fields and its per-round setup. */
 export type KindContribution<Injection extends BaseInjection> = {
@@ -129,13 +139,16 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 
 	const launch = () => root.run(contribution.setup, injection);
 	const flushStart = () => {
-		if (!hasDeferredStart) return;
+		if (!hasDeferredStart) return true;
+		// The previous round is still unmounting: wait for a flush after it settles.
+		if (injection.status === 'stopping') return false;
 		hasDeferredStart = false;
 		// A deferred start is dropped when the injection was removed, is already running, or its
 		// run ended with errors (status stays failed until start() is called again).
-		if (removed || root.isRunning || root.hasErrors) return;
+		if (removed || root.isRunning || root.hasErrors) return true;
 		host.assertOpen();
 		launch();
+		return true;
 	};
 	const commands = {
 		kind: injectionkind.kind,
@@ -145,8 +158,9 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 			host.assertOpen();
 			if (removed)
 				throw coreErrors.createThrowable('MAKOO_INJECTION_REMOVED', { details: { name } });
-			if (root.isTransitioning) {
-				// This injection is mid setup/teardown: only set the flag, the start runs at flush time
+			if (root.isTransitioning || injection.status === 'stopping') {
+				// This injection is mid setup/teardown or still unmounting: only set the flag, the
+				// start runs at flush time
 				if (!hasDeferredStart) {
 					hasDeferredStart = true;
 					host.defer(flushStart);
@@ -210,7 +224,7 @@ export function createOperationContext(
 	onFlushed: () => void
 ): OperationContext {
 	// Pending queues drained at the outermost operation: starts, removals, then notifications.
-	const deferredTasks: (() => void)[] = [];
+	const deferredTasks: (() => boolean)[] = [];
 	const dirtyInjections = new Set<BaseInjection>();
 	let isFlushing = false;
 	let operationDepth = 0;
@@ -218,7 +232,7 @@ export function createOperationContext(
 	const tracked = new Map<BaseInjection, () => void>();
 
 	const context = {
-		defer(fn: () => void) {
+		defer(fn: () => boolean) {
 			// Pending work runs one by one in flush phase ①, each inside its own operation.
 			deferredTasks.push(fn);
 		},
@@ -255,9 +269,19 @@ export function createOperationContext(
 		try {
 			// Flush runs at depth 0: subscriber calls are new outermost operations; isFlushing
 			// blocks nested flushes.
-			while (deferredTasks.length || removedInjections.size || dirtyInjections.size) {
-				// Flush phase ①: deferred starts run inside their own operations.
-				while (deferredTasks.length) context.operation(deferredTasks.shift() as () => void);
+			// Tasks kept for a later flush do not keep this loop going; only newly queued ones do.
+			let currentTasksLen = 0;
+			while (
+				deferredTasks.length > currentTasksLen ||
+				removedInjections.size ||
+				dirtyInjections.size
+			) {
+				// Flush phase ①: deferred starts run inside their own operations; kept ones stay in order.
+				for (let index = 0; index < deferredTasks.length; ) {
+					if (context.operation(deferredTasks[index])) deferredTasks.splice(index, 1);
+					else index++;
+				}
+				currentTasksLen = deferredTasks.length;
 				// Flush phase ②: notify the instance of removals; they stay tracked until notified below.
 				const unregistered: BaseInjection[] = [];
 				for (const injection of removedInjections) {

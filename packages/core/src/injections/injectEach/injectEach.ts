@@ -9,12 +9,16 @@ import type { ComponentEachDeclaration } from './declaration';
  * - `idle`: not started yet, or stopped.
  * - `collecting`: started; mounting current matches and waiting for later ones. Zero matches
  *   stay here without a target-wait timeout.
+ * - `stopping`: stopped, and its cleanup (some Child's unmount) has not settled yet.
  * - `failed`: a group-level orchestration or cleanup failure; see `lastError`.
  */
-export type ComponentEachStatus = 'idle' | 'collecting' | 'failed';
+export type ComponentEachStatus = 'idle' | 'collecting' | 'stopping' | 'failed';
 
-/** The run phase of one Child Injection under an Each Injection. */
-export type ChildStatus = 'idle' | 'mounted' | 'failed';
+/**
+ * The run phase of one Child Injection under an Each Injection; `stopping` means its adapter's
+ * unmount has not settled yet.
+ */
+export type ChildStatus = 'idle' | 'mounted' | 'stopping' | 'failed';
 
 /**
  * One Child Injection under an Each Injection: flattened control, status, and subscription.

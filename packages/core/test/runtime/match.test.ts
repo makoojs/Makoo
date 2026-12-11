@@ -12,7 +12,7 @@ import { createScope, type Scope, type ScopeOptions } from '../../src/runtime/sc
 const live: Scope[] = [];
 
 const createRootScope = (options: Omit<ScopeOptions, 'setup'> = {}) =>
-	createScope({ ...options, setup: () => {} });
+	createScope({ ...options, changed: () => {}, operation: (run) => run(), setup: () => {} });
 
 function createTestBed() {
 	const operation = <T>(run: () => T): T => run();
@@ -254,6 +254,7 @@ describe('match', () => {
 			});
 			const ended = vi.mocked(context.ended);
 			match(scope, '.t', { mode: 'all' }, context, setup);
+			await flush();
 
 			// isolate: the host scope is unaffected
 			expect(scope.isEnded).toBe(false);
@@ -307,6 +308,7 @@ describe('match', () => {
 			const handle = match(scope, '.t', { mode: 'all' }, context, setup);
 
 			currentAppearance?.leave();
+			await flush();
 			expect(context.ended).toHaveBeenCalledWith(
 				el,
 				expect.objectContaining({ reason: 'left' })
@@ -319,7 +321,7 @@ describe('match', () => {
 			expect(handle.appearances()).toHaveLength(1);
 		});
 
-		it('keeps the stopped reason when appearance cleanup calls leave', () => {
+		it('keeps the stopped reason when appearance cleanup calls leave', async () => {
 			document.body.innerHTML = '<div class="t"></div>';
 			const { scope, context } = createTestBed();
 			const el = document.querySelector('.t') as Element;
@@ -331,6 +333,7 @@ describe('match', () => {
 			});
 
 			currentAppearance?.scope.stop();
+			await flush();
 
 			expect(ended).toHaveBeenCalledTimes(1);
 			expect(ended).toHaveBeenCalledWith(el, expect.objectContaining({ reason: 'stopped' }));
@@ -400,14 +403,16 @@ describe('match', () => {
 			});
 
 			appearanceA?.scope.stop();
+			await flush();
 
 			expect(locks.has(a)).toBe(true);
 			expect(scope.isEnded).toBe(false);
 			scope.stop();
+			await flush();
 			expect(scope.outcome?.cleanupErrors).toEqual([]);
 		});
 
-		it('folds child cleanup errors into the group outcome during teardown', () => {
+		it('folds child cleanup errors into the group outcome during teardown', async () => {
 			document.body.innerHTML = '<div class="t">a</div><div class="t">b</div>';
 			const { scope, context } = createTestBed();
 			match(scope, '.t', { mode: 'all' }, context, (appearance) => {
@@ -418,6 +423,7 @@ describe('match', () => {
 			});
 
 			scope.stop();
+			await flush();
 
 			expect(scope.outcome?.cleanupErrors).toEqual([
 				expect.objectContaining({ message: 'child cleanup failed' })
@@ -437,13 +443,14 @@ describe('match', () => {
 			expect(context.changed).toHaveBeenCalledTimes(2);
 		});
 
-		it('ends every appearance when the host scope is stopped', () => {
+		it('ends every appearance when the host scope is stopped', async () => {
 			document.body.innerHTML = '<div class="t">a</div><div class="t">b</div>';
 			const { scope, context } = createTestBed();
 			const ended = vi.mocked(context.ended);
 			match(scope, '.t', { mode: 'all' }, context, vi.fn());
 
 			scope.stop();
+			await flush();
 
 			expect(ended).toHaveBeenCalledTimes(2);
 			for (const [, outcome] of ended.mock.calls) {

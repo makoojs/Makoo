@@ -14,12 +14,12 @@ describe('instance observation', () => {
 
 	function adapter(
 		mount: MountAdapter['mount'] = () => 'handle',
-		unmount: MountAdapter['unmount'] = () => {}
+		unmount: MountAdapter['unmount'] = async () => {}
 	): MountAdapter {
 		return { mount, unmount };
 	}
 
-	it('notifies injection-removed only after a successful remove unregisters the name', () => {
+	it('notifies injection-removed only after a successful remove unregisters the name', async () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		document.body.append(host);
@@ -38,15 +38,17 @@ describe('instance observation', () => {
 		const panel = core.injection('panel');
 		if (panel.kind !== 'component') throw new Error('Expected component');
 		panel.remove();
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
+		await vi.waitFor(() => expect(notices).toHaveLength(1), { interval: 1 });
 		expect(notices).toEqual([{ type: 'injection-removed', name: 'panel', injection: panel }]);
 	});
 
-	it('notifies injection-removed even when remove cleanup fails and locks the element', () => {
+	it('notifies injection-removed even when remove cleanup fails and locks the element', async () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		document.body.append(host);
 		const core = createMakoo();
-		const unmount = vi.fn(() => {
+		const unmount = vi.fn(async () => {
 			throw new Error('unmount failed');
 		});
 		const plainAdapter = adapter(() => 'handle', unmount);
@@ -60,6 +62,7 @@ describe('instance observation', () => {
 		const panel = core.injection('panel');
 		if (panel.kind !== 'component') throw new Error('Expected component');
 		panel.remove();
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
 		expect(panel.status).toBe('failed');
 		expect(panel.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 		expect(() => core.injection('panel')).toThrow(
@@ -81,7 +84,9 @@ describe('instance observation', () => {
 			notices.push(notice);
 		});
 		stop();
-		core.listener('click').remove();
+		const click = core.listener('click');
+		click.remove();
+		await vi.waitFor(() => expect(click.status).toBe('idle'), { interval: 1 });
 		expect(notices).toEqual([]);
 	});
 
@@ -105,15 +110,28 @@ describe('instance observation', () => {
 		core.observe(() => {
 			order.push('second');
 		});
-		core.listener('one').remove();
+		const one = core.listener('one');
+		one.remove();
+		await vi.waitFor(() => expect(one.status).toBe('idle'), { interval: 1 });
+		await vi.waitFor(() => expect(order).toEqual(['first', 'second']), {
+			interval: 1
+		});
 		expect(order).toEqual(['first', 'second']);
 		expect(midFanOut).toEqual([]);
 		const two = core.listener('two');
 		two.remove();
+		await vi.waitFor(() => expect(two.status).toBe('idle'), { interval: 1 });
+		await vi.waitFor(
+			() =>
+				expect(midFanOut).toEqual([
+					{ type: 'injection-removed', name: 'two', injection: two }
+				]),
+			{ interval: 1 }
+		);
 		expect(midFanOut).toEqual([{ type: 'injection-removed', name: 'two', injection: two }]);
 	});
 
-	it('on dispose emits injection-removed for each success then one instance-disposed', () => {
+	it('on dispose emits injection-removed for each success then one instance-disposed', async () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		const play = document.createElement('button');
@@ -132,6 +150,12 @@ describe('instance observation', () => {
 			notices.push(notice);
 		});
 		core.dispose();
+		await vi.waitFor(() => expect([panel.status, click.status]).toEqual(['idle', 'idle']), {
+			interval: 1
+		});
+		await vi.waitFor(() => expect(notices.at(-1)?.type).toBe('instance-disposed'), {
+			interval: 1
+		});
 		expect(notices).toEqual([
 			{ type: 'injection-removed', name: 'panel', injection: panel },
 			{ type: 'injection-removed', name: 'click', injection: click },
@@ -142,7 +166,7 @@ describe('instance observation', () => {
 		);
 	});
 
-	it('emits instance-disposed once across nested and repeated dispose', () => {
+	it('emits instance-disposed once across nested and repeated dispose', async () => {
 		const play = document.createElement('button');
 		play.id = 'play';
 		document.body.append(play);
@@ -150,6 +174,7 @@ describe('instance observation', () => {
 		core.apply([
 			listen({ name: 'click', listenAt: '#play', type: 'click', callback: vi.fn() })
 		]);
+		const click = core.listener('click');
 		const disposed: ObservationNotice[] = [];
 		core.observe((notice) => {
 			if (notice.type === 'injection-removed') {
@@ -159,6 +184,10 @@ describe('instance observation', () => {
 		});
 		core.dispose();
 		core.dispose();
+		await vi.waitFor(() => expect(click.status).toBe('idle'), { interval: 1 });
+		await vi.waitFor(() => expect(disposed).toEqual([{ type: 'instance-disposed' }]), {
+			interval: 1
+		});
 		expect(disposed).toEqual([{ type: 'instance-disposed' }]);
 	});
 
@@ -179,9 +208,10 @@ describe('instance observation', () => {
 			if (notice.type === 'diagnostic') diagnostics.push(notice);
 		});
 		click.stop();
+		await vi.waitFor(() => expect(click.status).toBe('idle'), { interval: 1 });
 		expect(click.status).toBe('idle');
 		expect(click.lastError).toBeUndefined();
-		expect(diagnostics).toHaveLength(1);
+		expect(diagnostics).toHaveLength(2);
 		expect(diagnostics[0]).toMatchObject({
 			type: 'diagnostic',
 			name: 'click',
@@ -219,7 +249,12 @@ describe('instance observation', () => {
 		core.observe((notice) => {
 			if (notice.type === 'injection-removed') seen.push('second');
 		});
-		core.listener('click').remove();
+		const click = core.listener('click');
+		click.remove();
+		await vi.waitFor(() => expect(click.status).toBe('idle'), { interval: 1 });
+		await vi.waitFor(() => expect(seen).toEqual(['first', 'diagnostic', 'second']), {
+			interval: 1
+		});
 		expect(seen).toEqual(['first', 'diagnostic', 'second']);
 		expect(diagnostics).toHaveLength(1);
 		expect(diagnostics[0]).toMatchObject({

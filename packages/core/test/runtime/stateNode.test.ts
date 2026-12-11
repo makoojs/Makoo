@@ -154,7 +154,7 @@ describe('state node', () => {
 		]);
 	});
 
-	it('rejects mount and bind in a setup that has no appearance', () => {
+	it('rejects mount and bind in a setup that has no appearance', async () => {
 		const { spawn } = createHarness();
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		const mountInjection = spawn(() => ({
@@ -162,6 +162,7 @@ describe('state node', () => {
 			setup: (setupContext) => setupContext.mount(declaration)
 		}));
 		mountInjection.start();
+		await vi.waitFor(() => expect(mountInjection.status).toBe('failed'));
 		expect(mountInjection.lastError).toMatchObject({
 			code: 'MAKOO_CALL_OUTSIDE_MATCH',
 			details: { call: 'mount' }
@@ -175,13 +176,14 @@ describe('state node', () => {
 			};
 		});
 		bindInjection.start();
+		await vi.waitFor(() => expect(bindInjection.status).toBe('failed'));
 		expect(bindInjection.lastError).toMatchObject({
 			code: 'MAKOO_CALL_OUTSIDE_MATCH',
 			details: { call: 'bind' }
 		});
 	});
 
-	it('binds a unit to its appearance and hands its public object to mount', () => {
+	it('binds a unit to its appearance and hands its public object to mount', async () => {
 		document.body.innerHTML = '<div class="t"></div><div class="t"></div>';
 		const { mounts, spawn } = createHarness();
 		const group = spawn(eachKind(), 'collecting') as BaseInjection & {
@@ -196,6 +198,7 @@ describe('state node', () => {
 		expect(first.status).toBe('mounted');
 
 		first.stop();
+		await vi.waitFor(() => expect(first.status).toBe('idle'));
 		expect(first.status).toBe('idle');
 		expect(second.status).toBe('mounted');
 	});
@@ -212,7 +215,7 @@ describe('state node', () => {
 		await vi.waitFor(() => expect(group.children).toHaveLength(1));
 	});
 
-	it('rejects binding the same unit twice', () => {
+	it('rejects binding the same unit twice', async () => {
 		document.body.innerHTML = '<div class="t"></div>';
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		const { diagnostics, spawn } = createHarness();
@@ -230,6 +233,7 @@ describe('state node', () => {
 		}, 'collecting');
 		group.start();
 
+		await vi.waitFor(() => expect(diagnostics).toHaveLength(1));
 		expect(diagnostics).toEqual([
 			{
 				error: expect.objectContaining({
@@ -242,7 +246,7 @@ describe('state node', () => {
 		]);
 	});
 
-	it('reports an isolated bound unit that fails on its own, but not one ended by its parent', () => {
+	it('reports an isolated bound unit that fails on its own, but not one ended by its parent', async () => {
 		document.body.innerHTML = '<div class="t"></div>';
 		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const { diagnostics, spawn } = createHarness();
@@ -259,6 +263,7 @@ describe('state node', () => {
 		group.start();
 
 		const [failed] = group.children;
+		await vi.waitFor(() => expect(failed.status).toBe('failed'));
 		expect(failed.status).toBe('failed');
 		expect(failed.lastError).toBe(thrown);
 		expect(diagnostics).toEqual([{ error: thrown, name: 'group', child: 'group#0' }]);
@@ -266,15 +271,13 @@ describe('state node', () => {
 
 		failNext = false;
 		document.body.innerHTML = '<div class="t"></div>';
-		return vi.waitFor(() => {
-			expect(group.children).toHaveLength(2);
-			group.stop();
-			expect(group.children[1].status).toBe('idle');
-			expect(diagnostics).toHaveLength(1);
-		});
+		await vi.waitFor(() => expect(group.children).toHaveLength(2));
+		group.stop();
+		await vi.waitFor(() => expect(group.children[1].status).toBe('idle'));
+		expect(diagnostics).toHaveLength(1);
 	});
 
-	it('skips launch when the current scope has already ended', () => {
+	it('skips launch when the current scope has already ended', async () => {
 		const { spawn } = createHarness();
 		const round = vi.fn();
 		const injection: BaseInjection = spawn((_r, injectionContext) => {
@@ -288,6 +291,7 @@ describe('state node', () => {
 			};
 		});
 		injection.start();
+		await vi.waitFor(() => expect(injection.status).toBe('idle'));
 		expect(round).not.toHaveBeenCalled();
 		expect(injection.status).toBe('idle');
 	});

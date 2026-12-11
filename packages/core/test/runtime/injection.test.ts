@@ -112,7 +112,7 @@ describe('injection', () => {
 			expect(injection.status).toBe('collecting');
 		});
 
-		it('records a setup failure as failed with the thrown error as lastError', () => {
+		it('records a setup failure as failed with the thrown error as lastError', async () => {
 			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
@@ -125,13 +125,14 @@ describe('injection', () => {
 			const injection = harness.spawn('d', kind, 'a');
 
 			injection.start();
+			await vi.waitFor(() => expect(injection.status).toBe('failed'));
 
 			expect(injection.status).toBe('failed');
 			expect(injection.lastError).toBe(thrown);
 			expect(consoleError).toHaveBeenCalledWith(thrown);
 		});
 
-		it('aggregates cleanup failures into INJECTION_CLEANUP_FAILED', () => {
+		it('aggregates cleanup failures into INJECTION_CLEANUP_FAILED', async () => {
 			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
@@ -149,6 +150,7 @@ describe('injection', () => {
 
 			injection.start();
 			injection.stop();
+			await vi.waitFor(() => expect(injection.status).toBe('failed'));
 
 			expect(injection.status).toBe('failed');
 			expect(injection.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
@@ -156,7 +158,7 @@ describe('injection', () => {
 			expect(injection.lastError?.errors).toEqual([later, failure]);
 		});
 
-		it('keeps lastError after stopping a failed injection and clears it on restart', () => {
+		it('keeps lastError after stopping a failed injection and clears it on restart', async () => {
 			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
@@ -169,6 +171,7 @@ describe('injection', () => {
 
 			injection.start();
 			injection.stop();
+			await vi.waitFor(() => expect(injection.status).toBe('failed'));
 			expect(injection.status).toBe('failed'); // a cleanup failure mid-stop → failed
 			const kept = injection.lastError;
 
@@ -245,17 +248,18 @@ describe('injection', () => {
 			expect(injection.status).toBe('waiting');
 		});
 
-		it('lets the stop() command during setup end the scope as stopped', () => {
+		it('lets the stop() command during setup end the scope as stopped', async () => {
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
 			const injection = harness.spawn('d', kind, 'a');
 			hooks.setup = () => injection.stop();
 
 			injection.start();
+			await vi.waitFor(() => expect(injection.status).toBe('idle'));
 			expect(injection.status).toBe('idle');
 		});
 
-		it('keeps the restarted round reachable when stop-stop-start runs inside setup', () => {
+		it('keeps the restarted round reachable when stop-stop-start runs inside setup', async () => {
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
 			let round = 0;
@@ -269,14 +273,16 @@ describe('injection', () => {
 			};
 
 			injection.start();
+			await vi.waitFor(() => expect(round).toBe(2));
 			expect(round).toBe(2);
 			expect(injection.status).toBe('waiting');
 			injection.stop();
+			await vi.waitFor(() => expect(injection.status).toBe('idle'));
 			expect(injection.status).toBe('idle');
 			expect(round).toBe(2);
 		});
 
-		it('defers the restart instead of nesting it inside the running setup', () => {
+		it('defers the restart instead of nesting it inside the running setup', async () => {
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
 			const events: string[] = [];
@@ -295,10 +301,11 @@ describe('injection', () => {
 			};
 
 			injection.start();
+			await vi.waitFor(() => expect(events).toHaveLength(2));
 			expect(events).toEqual(['round1-tail', 'round2-setup']);
 		});
 
-		it('restarts a deferred start after a clean teardown', () => {
+		it('restarts a deferred start after a clean teardown', async () => {
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
 			const setup = vi.fn();
@@ -310,11 +317,12 @@ describe('injection', () => {
 			injection.start();
 			injection.stop();
 
+			await vi.waitFor(() => expect(setup).toHaveBeenCalledTimes(2));
 			expect(setup).toHaveBeenCalledTimes(2);
 			expect(injection.status).toBe('waiting');
 		});
 
-		it('drops a deferred start when the injection is removed during teardown', () => {
+		it('drops a deferred start when the injection is removed during teardown', async () => {
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
 			const setup = vi.fn();
@@ -330,12 +338,13 @@ describe('injection', () => {
 			injection.start();
 			injection.stop();
 
+			await vi.waitFor(() => expect(harness.removed).toEqual([injection]));
 			expect(setup).toHaveBeenCalledTimes(1);
 			expect(harness.removed).toEqual([injection]);
 			expect(injection.status).toBe('idle');
 		});
 
-		it('voids a deferred start when the teardown failed, staying failed', () => {
+		it('voids a deferred start when the teardown failed, staying failed', async () => {
 			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
@@ -350,6 +359,7 @@ describe('injection', () => {
 			injection.start();
 			injection.stop();
 
+			await vi.waitFor(() => expect(injection.status).toBe('failed'));
 			expect(injection.status).toBe('failed');
 			expect(injection.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 		});
@@ -377,7 +387,7 @@ describe('injection', () => {
 	});
 
 	describe('teardown reentrancy', () => {
-		it('does not consume the in-flight outcome when stop() is reentered mid-teardown', () => {
+		it('does not consume the in-flight outcome when stop() is reentered mid-teardown', async () => {
 			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
@@ -393,11 +403,12 @@ describe('injection', () => {
 			injection.stop();
 
 			// The reentered stop() is a no-op; the in-flight teardown settles to failed on its own
+			await vi.waitFor(() => expect(injection.status).toBe('failed'));
 			expect(injection.status).toBe('failed');
 			expect(injection.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 		});
 
-		it('settles a mid-teardown remove() once the in-flight end completes', () => {
+		it('settles a mid-teardown remove() once the in-flight end completes', async () => {
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
 			const injection = harness.spawn('d', kind, 'a');
@@ -406,11 +417,12 @@ describe('injection', () => {
 			injection.start();
 			injection.stop();
 
+			await vi.waitFor(() => expect(harness.removed).toEqual([injection]));
 			expect(harness.removed).toEqual([injection]);
 			expect(injection.status).toBe('idle');
 		});
 
-		it('removes immediately mid-teardown and still settles the cleanup failure', () => {
+		it('removes immediately mid-teardown and still settles the cleanup failure', async () => {
 			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
@@ -426,12 +438,13 @@ describe('injection', () => {
 			injection.stop();
 
 			// remove() is terminal at once and frees the name; the in-flight end still reports
+			await vi.waitFor(() => expect(injection.status).toBe('failed'));
 			expect(harness.removed).toEqual([injection]);
 			expect(injection.status).toBe('failed');
 			expect(injection.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 		});
 
-		it('unregisters even when remove() teardown fails, reporting failed', () => {
+		it('unregisters even when remove() teardown fails, reporting failed', async () => {
 			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
@@ -445,6 +458,7 @@ describe('injection', () => {
 			injection.start();
 			injection.remove();
 
+			await vi.waitFor(() => expect(injection.status).toBe('failed'));
 			expect(harness.removed).toEqual([injection]);
 			expect(injection.status).toBe('failed');
 			expect(injection.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
@@ -485,14 +499,14 @@ describe('injection', () => {
 			expect(order).toEqual(['a', 'b']);
 		});
 
-		it('notifies removed injections in registration order for their final notification', () => {
+		it('notifies removed injections in registration order for their final notification', async () => {
 			const harness = createHarness();
 			const { kind } = fakeKind();
 			const a = harness.spawn('d', kind, 'a');
 			const b = harness.spawn('d', kind, 'b');
 			const order: string[] = [];
-			a.subscribe(() => order.push('a'));
-			b.subscribe(() => order.push('b'));
+			a.subscribe(() => order.push(`a:${a.status}`));
+			b.subscribe(() => order.push(`b:${b.status}`));
 
 			harness.host.operation(() => {
 				a.start();
@@ -505,7 +519,8 @@ describe('injection', () => {
 				b.stop();
 			});
 
-			expect(order).toEqual(['a', 'b']);
+			await vi.waitFor(() => expect([a.status, b.status]).toEqual(['idle', 'idle']));
+			expect(order).toEqual(['a:stopping', 'b:stopping', 'a:idle', 'b:idle']);
 		});
 
 		it('keeps notifying other subscribers when one throws and emits a diagnostic', () => {
@@ -527,7 +542,7 @@ describe('injection', () => {
 			]);
 		});
 
-		it('delivers a final notification to a removed injection after it leaves the registry', () => {
+		it('delivers a final notification to a removed injection after it leaves the registry', async () => {
 			const harness = createHarness();
 			const { kind } = fakeKind();
 			const injection = harness.spawn('d', kind, 'a');
@@ -537,8 +552,9 @@ describe('injection', () => {
 
 			injection.remove();
 
+			await vi.waitFor(() => expect(injection.status).toBe('idle'));
 			expect(harness.removed).toEqual([injection]);
-			expect(seen).toEqual(['idle']);
+			expect(seen).toEqual(['stopping', 'idle']);
 		});
 
 		it('stops notifying after unsubscribe', () => {

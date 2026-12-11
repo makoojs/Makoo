@@ -42,6 +42,26 @@ describe('renderInjectionsTable', () => {
 		expect(plain).toContain('2 injections · 1 mounted · 1 bound');
 	});
 
+	it('renders and counts a stopping Injection', () => {
+		const plain = removeColor(
+			renderInjectionsTable([
+				runtime({
+					injections: [
+						{
+							name: 'panel',
+							kind: 'component',
+							status: 'stopping',
+							attachedListeners: []
+						}
+					]
+				})
+			])
+		);
+		const rows = plain.split('\n').filter((line) => line.includes('●'));
+		expect(rows[0]).toMatch(/^● stopping\s+panel\s+component$/);
+		expect(plain).toContain('1 injection · 1 stopping');
+	});
+
 	it('truncates long injection and attached listener names for display only', () => {
 		const longName = `very-long-injection-name-${'x'.repeat(80)}`;
 		const longAttached = `very-long-attached-listener-${'y'.repeat(80)}`;

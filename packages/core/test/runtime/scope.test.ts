@@ -7,41 +7,66 @@ const boom = (label: string) => () => {
 };
 
 const createRootScope = (options: Omit<ScopeOptions, 'setup'> = {}) =>
-	createScope({ ...options, setup: () => {} });
+	createScope({ ...options, changed: () => {}, operation: (run) => run(), setup: () => {} });
 
 describe('scope', () => {
 	describe('stop order and aggregation', () => {
-		it('stops child scopes before its own cleanups, which run in reverse order', () => {
+		it('stops child scopes before its own cleanups, which run in reverse order', async () => {
 			const order: string[] = [];
 			const scope = createRootScope();
-			scope.onCleanup(() => order.push('first'));
-			scope.onCleanup(() => order.push('second'));
-			const child = scope.spawn({ setup: (s) => s.onCleanup(() => order.push('child')) });
-			scope.spawn({ setup: (s) => s.onCleanup(() => order.push('child2')) });
+			scope.onCleanup(() => {
+				order.push('first');
+			});
+			scope.onCleanup(() => {
+				order.push('second');
+			});
+			const child = scope.spawn({
+				setup: (s) =>
+					s.onCleanup(() => {
+						order.push('child');
+					})
+			});
+			scope.spawn({
+				setup: (s) =>
+					s.onCleanup(() => {
+						order.push('child2');
+					})
+			});
 
 			scope.stop();
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 
 			expect(child.isEnded).toBe(true);
 			expect(order).toEqual(['child', 'child2', 'second', 'first']);
 		});
 
-		it('stops a whole subtree depth-first', () => {
+		it('stops a whole subtree depth-first', async () => {
 			const order: string[] = [];
 			const scope = createRootScope();
-			scope.onCleanup(() => order.push('root'));
+			scope.onCleanup(() => {
+				order.push('root');
+			});
 			scope.spawn({
 				setup: (s) => {
-					s.onCleanup(() => order.push('child'));
-					s.spawn({ setup: (g) => g.onCleanup(() => order.push('grandchild')) });
+					s.onCleanup(() => {
+						order.push('child');
+					});
+					s.spawn({
+						setup: (g) =>
+							g.onCleanup(() => {
+								order.push('grandchild');
+							})
+					});
 				}
 			});
 
 			scope.stop();
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 
 			expect(order).toEqual(['grandchild', 'child', 'root']);
 		});
 
-		it('runs every cleanup even when earlier ones throw, and collects the errors', () => {
+		it('runs every cleanup even when earlier ones throw, and collects the errors', async () => {
 			const scope = createRootScope();
 			const reached = vi.fn();
 			scope.onCleanup(boom('one'));
@@ -49,6 +74,7 @@ describe('scope', () => {
 			scope.onCleanup(boom('two'));
 
 			scope.stop();
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 
 			expect(reached).toHaveBeenCalled();
 			expect(scope.outcome).toMatchObject({
@@ -62,9 +88,10 @@ describe('scope', () => {
 	});
 
 	describe('end reasons', () => {
-		it('records a stopped outcome after stop', () => {
+		it('records a stopped outcome after stop', async () => {
 			const scope = createRootScope();
 			scope.stop();
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 			expect(scope.outcome).toEqual({
 				reason: 'stopped',
 				error: undefined,
@@ -72,7 +99,7 @@ describe('scope', () => {
 			});
 		});
 
-		it('records a failed outcome with the error after fail', () => {
+		it('records a failed outcome with the error after fail', async () => {
 			const scope = createRootScope();
 			const error = coreErrors.createRecorded('MAKOO_TARGET_DETACHED', {
 				details: {
@@ -81,10 +108,11 @@ describe('scope', () => {
 				}
 			});
 			scope.fail(error);
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 			expect(scope.outcome).toEqual({ reason: 'failed', error, cleanupErrors: [] });
 		});
 
-		it('fails a scope whose setup throws and still runs its cleanups', () => {
+		it('fails a scope whose setup throws and still runs its cleanups', async () => {
 			const cleanup = vi.fn();
 			const thrown = new MakooError('setup exploded', { code: 'MAKOO_X' });
 			const scope = createRootScope();
@@ -95,11 +123,12 @@ describe('scope', () => {
 				}
 			});
 
+			await vi.waitFor(() => expect(child.outcome).toBeDefined());
 			expect(child.outcome).toMatchObject({ reason: 'failed', error: thrown });
 			expect(cleanup).toHaveBeenCalled();
 		});
 
-		it('fails the outcome when setup stops itself and then throws', () => {
+		it('fails the outcome when setup stops itself and then throws', async () => {
 			const thrown = new Error('setup error after stop');
 			const scope = createRootScope();
 			const child = scope.spawn({
@@ -109,13 +138,15 @@ describe('scope', () => {
 				}
 			});
 
+			await vi.waitFor(() => expect(child.outcome).toBeDefined());
 			expect(child.outcome).toMatchObject({ reason: 'failed', error: thrown });
 		});
 
-		it('calls ended exactly once with the final outcome', () => {
+		it('calls ended exactly once with the final outcome', async () => {
 			const ended = vi.fn();
 			const scope = createRootScope({ ended });
 			scope.stop();
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 			scope.fail(new Error('late'));
 			expect(ended).toHaveBeenCalledTimes(1);
 			expect(ended).toHaveBeenCalledWith(
@@ -125,7 +156,7 @@ describe('scope', () => {
 	});
 
 	describe('idempotence and reentry', () => {
-		it('ignores a second stop and a stop during cleanup', () => {
+		it('ignores a second stop and a stop during cleanup', async () => {
 			const scope = createRootScope();
 			scope.onCleanup(() => scope.stop());
 			const cleanup = vi.fn();
@@ -134,26 +165,30 @@ describe('scope', () => {
 			scope.stop();
 			scope.stop();
 
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 			expect(cleanup).toHaveBeenCalledTimes(1);
 		});
 
-		it('runs onCleanup immediately on an ended scope', () => {
+		it('runs onCleanup immediately on a sealed scope', async () => {
 			const scope = createRootScope();
 			scope.stop();
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 			const fn = vi.fn();
 			scope.onCleanup(fn);
 			expect(fn).toHaveBeenCalledTimes(1);
 		});
 
-		it('propagates a throw from cleanup registered after the scope ended to the caller', () => {
+		it('propagates a throw from cleanup registered after a scope has sealed', async () => {
 			const scope = createRootScope();
 			scope.stop();
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 			expect(() => scope.onCleanup(boom('late'))).toThrow('late');
 		});
 
-		it('returns a born-ended child without running its setup', () => {
+		it('returns a born-ended child without running its setup', async () => {
 			const scope = createRootScope();
 			scope.stop();
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 			const setup = vi.fn();
 			const ended = vi.fn();
 			const child = scope.spawn({ setup, ended });
@@ -168,7 +203,7 @@ describe('scope', () => {
 	});
 
 	describe('supervision', () => {
-		it('escalate (default): a child failure ends the parent with the same error', () => {
+		it('escalate (default): a child failure ends the parent with the same error', async () => {
 			const scope = createRootScope();
 			const error = new MakooError('child failed', { code: 'MAKOO_X' });
 			scope.spawn({
@@ -177,11 +212,12 @@ describe('scope', () => {
 				}
 			});
 
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 			expect(scope.outcome).toMatchObject({ reason: 'failed', error });
 			expect(scope.isEnded).toBe(true);
 		});
 
-		it('maps a child error before escalating it while keeping the original child outcome', () => {
+		it('maps a child error before escalating it while keeping the original child outcome', async () => {
 			const scope = createRootScope();
 			const error = new Error('child failed');
 			const mappedError = new Error('mapped child failure');
@@ -193,13 +229,14 @@ describe('scope', () => {
 				errorHandles: { escalateAs }
 			});
 
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 			expect(scope.outcome).toMatchObject({ reason: 'failed', error: mappedError });
 			expect(child.outcome).toMatchObject({ reason: 'failed', error });
 			expect(escalateAs).toHaveBeenCalledTimes(1);
 			expect(escalateAs).toHaveBeenCalledWith(error);
 		});
 
-		it('does not map cleanup-only escalation', () => {
+		it('does not map cleanup-only escalation', async () => {
 			const scope = createRootScope();
 			const cleanupError = new Error('child cleanup failed');
 			const escalateAs = vi.fn((_error: unknown) => new Error('mapped'));
@@ -212,6 +249,7 @@ describe('scope', () => {
 			});
 
 			child.stop();
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 
 			expect(scope.outcome).toMatchObject({
 				reason: 'failed',
@@ -221,7 +259,7 @@ describe('scope', () => {
 			expect(escalateAs).not.toHaveBeenCalled();
 		});
 
-		it('does not map an error under isolate supervision', () => {
+		it('does not map an error under isolate supervision', async () => {
 			const scope = createRootScope();
 			const error = new Error('isolated child failed');
 			const escalateAs = vi.fn((_error: unknown) => new Error('mapped'));
@@ -233,16 +271,18 @@ describe('scope', () => {
 				errorHandles: { escalateAs }
 			});
 
+			await vi.waitFor(() => expect(child.outcome).toBeDefined());
 			expect(scope.isEnded).toBe(false);
 			expect(child.outcome).toMatchObject({ reason: 'failed', error });
 			expect(escalateAs).not.toHaveBeenCalled();
 		});
 
-		it('escalate: child cleanup errors are counted once when the parent tears down', () => {
+		it('escalate: child cleanup errors are counted once when the parent tears down', async () => {
 			const scope = createRootScope();
 			scope.spawn({ setup: (s) => s.onCleanup(boom('child-cleanup')) });
 
 			scope.stop();
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 
 			expect(scope.outcome?.cleanupErrors).toHaveLength(1);
 			expect(scope.outcome).toMatchObject({
@@ -251,7 +291,7 @@ describe('scope', () => {
 			});
 		});
 
-		it('isolate: a failing child leaves the parent running and still reports its outcome', () => {
+		it('isolate: a failing child leaves the parent running and still reports its outcome', async () => {
 			const scope = createRootScope();
 			const ended = vi.fn();
 			const child = scope.spawn({
@@ -262,26 +302,28 @@ describe('scope', () => {
 				ended
 			});
 
+			await vi.waitFor(() => expect(child.outcome).toBeDefined());
 			expect(child.outcome?.reason).toBe('failed');
 			expect(ended).toHaveBeenCalled();
 			expect(scope.isEnded).toBe(false);
 			expect(scope.outcome).toBeUndefined();
 		});
 
-		it('isolate: child cleanup errors join the parent outcome when the parent tears down', () => {
+		it('isolate: child cleanup errors join the parent outcome when the parent tears down', async () => {
 			const scope = createRootScope();
 			scope.spawn({
 				supervision: 'isolate',
 				setup: (s) => s.onCleanup(boom('child-cleanup'))
 			});
 			scope.stop();
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 
 			expect(scope.outcome?.cleanupErrors).toEqual([
 				expect.objectContaining({ message: 'child-cleanup' })
 			]);
 		});
 
-		it('isolate: a child cleanup failure on its own stop leaves the parent running', () => {
+		it('isolate: a child cleanup failure on its own stop leaves the parent running', async () => {
 			const scope = createRootScope();
 			const child = scope.spawn({
 				supervision: 'isolate',
@@ -289,24 +331,27 @@ describe('scope', () => {
 			});
 
 			child.stop();
+			await vi.waitFor(() => expect(child.outcome).toBeDefined());
 
 			expect(scope.isEnded).toBe(false);
 			expect(scope.outcome).toBeUndefined();
 			scope.stop();
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 			expect(scope.outcome?.cleanupErrors).toEqual([]);
 		});
 
-		it('merges errors passed to addCleanupErrors during teardown into the outcome', () => {
+		it('merges errors passed to addCleanupErrors during teardown into the outcome', async () => {
 			const scope = createRootScope();
 			// mount merges adapter-reported cleanup errors this way
 			scope.onCleanup(() => scope.addCleanupErrors([new Error('adapter-cleanup')]));
 
 			scope.stop();
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 
 			expect(scope.outcome?.cleanupErrors).toHaveLength(1);
 		});
 
-		it('waits to seal the parent until an already-ending child finishes tearing down', () => {
+		it('waits to seal the parent until an already-ending child finishes tearing down', async () => {
 			const sealedOrder: string[] = [];
 			const parent = createRootScope({ ended: () => sealedOrder.push('parent') });
 			const child = parent.spawn({
@@ -322,6 +367,7 @@ describe('scope', () => {
 			});
 
 			child.stop();
+			await vi.waitFor(() => expect(parent.outcome).toBeDefined());
 
 			expect(sealedOrder).toEqual(['child', 'parent']);
 			expect(parent.outcome?.cleanupErrors).toEqual([
@@ -331,21 +377,24 @@ describe('scope', () => {
 	});
 
 	describe('in-operation tracking', () => {
-		it('reports the tree as busy while setup or teardown is running', () => {
+		it('reports the tree as busy during setup but not during asynchronous cleanup', async () => {
 			const seen: boolean[] = [];
 			const scope = createRootScope();
 			scope.spawn({
 				setup: (s) => {
 					seen.push(scope.isTransitioning);
-					s.onCleanup(() => seen.push(scope.isTransitioning));
+					s.onCleanup(() => {
+						seen.push(scope.isTransitioning);
+					});
 				}
 			});
 			seen.push(scope.isTransitioning);
 			scope.stop();
 			seen.push(scope.isTransitioning);
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 
-			// Order: inside setup → after spawn → during stop's cleanup → after stop
-			expect(seen).toEqual([true, false, true, false]);
+			// Order: inside setup → after spawn → during async cleanup → after stop
+			expect(seen).toEqual([true, false, false, false]);
 		});
 	});
 });

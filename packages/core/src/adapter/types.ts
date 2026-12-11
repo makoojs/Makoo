@@ -36,8 +36,12 @@ export interface MountAdapter<TComponent = unknown, TProps = unknown, THandle = 
 	 * (`MAKOO_MOUNT_FAILED`).
 	 */
 	mount(params: AdapterMountParams<TComponent, TProps>): THandle;
-	/** Unmounts what `mount` created; a throw is a cleanup failure. */
-	unmount(mountHandle: THandle): void;
+	/**
+	 * Unmounts what `mount` created; the injection is `stopping` until the Promise settles. A
+	 * rejection, a synchronous throw, or no settlement within 5000 ms is a cleanup failure
+	 * (`MAKOO_UNMOUNT_FAILED`).
+	 */
+	unmount(mountHandle: THandle): Promise<void>;
 }
 
 /**

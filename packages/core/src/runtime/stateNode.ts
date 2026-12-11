@@ -45,7 +45,7 @@ export type StateTree = {
 		name: string;
 		active: Active;
 		waiting?: Waiting;
-	}): StateNode<Active | Waiting | 'idle' | 'failed'>;
+	}): StateNode<Active | Waiting | 'idle' | 'stopping' | 'failed'>;
 };
 
 export type StateView<Status> = {
@@ -144,6 +144,8 @@ export function createStateTree(options: {
 						addHandle: (h) => handles.push(h)
 					};
 					createScope({
+						changed,
+						operation: host.operation,
 						setup: (rootScope) => {
 							// Assign before setup so stop()/remove() called inside setup can reach it.
 							// This is the only assignment: reassigning from the createScope return value
@@ -162,7 +164,6 @@ export function createStateTree(options: {
 								lastError = outcomeError(outcome, name);
 								console.error(lastError);
 							}
-							changed();
 						}
 					});
 					changed();
@@ -289,7 +290,7 @@ export function createStateTree(options: {
 		const core: NodeCore = {
 			name: nodeName,
 			get isRetired() {
-				return source?.kind === 'bound' && source.appearance.scope.isEnded;
+				return source?.kind === 'bound' && source.appearance.scope.outcome !== undefined;
 			},
 			deliver: () => notifier.deliver(diagnostic),
 			markReady() {
@@ -358,7 +359,6 @@ export function createStateTree(options: {
 					},
 					ended: (outcome) => {
 						if (hasScopeErrors(outcome)) lastError = outcomeError(outcome, nodeName);
-						changed();
 					},
 					errorHandles: { escalateAs }
 				});
@@ -429,8 +429,9 @@ function deriveStatus<Status extends InjectionStatus>(
 	isLive: () => boolean,
 	active: Status,
 	waiting: Status
-): Status | 'failed' | 'idle' {
+): Status | 'failed' | 'idle' | 'stopping' {
 	if (scope && !scope.isEnded) return isLive() ? active : waiting;
+	if (scope && !scope.outcome) return 'stopping';
 	return hasScopeErrors(scope?.outcome) ? 'failed' : 'idle';
 }
 

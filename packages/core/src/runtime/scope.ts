@@ -1,6 +1,9 @@
 /**
  * The lifecycle ownership tree. Every resource registers on a scope; stopping a scope
- * ends its child scopes first, then runs its own cleanups in reverse registration order.
+ * ends its child scopes first and waits for them all to seal, then awaits its own cleanups
+ * one by one in reverse registration order, then seals. Ending is always asynchronous: a
+ * scope seals no earlier than the next microtask. Each tree has one owner, which supplies
+ * the operation every asynchronous step runs in and is told of every phase change.
  * Supervision is a spawn-time option: under `escalate` a child's failure or cleanup
  * errors end a live parent; under `isolate` a child's own end leaves a live parent running.
  * When a parent ends, cleanup errors from its child scopes join its outcome under either policy.
@@ -19,19 +22,27 @@ type ScopeNode = Scope & {
 	// Tree structure
 	childScopes: Set<ScopeNode>;
 	parent: ScopeNode | undefined;
-	tree: { depth: number };
+	tree: ScopeTree;
 
 	// Lifecycle state
 	phase: ScopePhase;
-	/** Whether this scope's own setup frame is still on the stack; outcomes seal only after it exits. */
-	isSettingUp: boolean;
-	isTearingDown: boolean;
-	cleanups: (() => void)[];
+	/** Settles when this scope seals; set when it starts ending. */
+	settled: Promise<void> | undefined;
+	cleanups: (() => void | Promise<void>)[];
 
 	// Options
 	ended: ((outcome: ScopeOutcome) => void) | undefined;
 	errorHandles: ScopeErrorHandles;
 	supervision: 'escalate' | 'isolate';
+};
+
+/** Shared by every scope in one tree; `changed` and `operation` come from the tree's owner. */
+type ScopeTree = {
+	depth: number;
+	/** Called whenever a scope in this tree starts ending or seals. */
+	readonly changed: () => void;
+	/** Runs every step after an await (each cleanup, then the seal), like any other entry into the owner. */
+	readonly operation: <T>(run: () => T) => T;
 };
 
 export type Scope = {
@@ -42,12 +53,12 @@ export type Scope = {
 	// Registration
 	/** Merges cleanup errors collected elsewhere into this scope's outcome (used by `mount` for adapter-reported errors). */
 	addCleanupErrors(errors: readonly unknown[]): void;
-	onCleanup(fn: () => void): void;
+	onCleanup(fn: () => void | Promise<void>): void;
 	spawn(options: ScopeOptions): Scope;
 
 	// State
 	readonly isEnded: boolean;
-	/** Whether any scope in this tree is running setup or teardown right now. */
+	/** Whether any scope in this tree is running setup or reporting its seal right now. */
 	readonly isTransitioning: boolean;
 	readonly outcome: ScopeOutcome | undefined;
 };
@@ -76,53 +87,117 @@ export type ScopeOutcome = {
 	readonly cleanupErrors: readonly unknown[];
 };
 
-export function createScope(options: ScopeOptions): Scope {
-	return createScopeNode(undefined, options);
+export function createScope(
+	options: ScopeOptions & Pick<ScopeTree, 'changed' | 'operation'>
+): Scope {
+	return createScopeNode(
+		{ depth: 0, changed: options.changed, operation: options.operation },
+		undefined,
+		options
+	);
 }
 
-function runCleanup(node: ScopeNode, fn: () => void): void {
-	try {
-		fn();
-	} catch (cause) {
-		node.addCleanupErrors([cause]);
-	}
-}
+function createScopeNode(
+	tree: ScopeTree,
+	parent: ScopeNode | undefined,
+	options: ScopeOptions
+): ScopeNode {
+	const node: ScopeNode = {
+		fail: (error) => void endScope(node, 'failed', error),
+		stop: () => void endScope(node, 'stopped', undefined),
 
-function endScope(node: ScopeNode, reason: ScopeOutcome['reason'], error: unknown): void {
-	if (node.phase.kind === 'sealed') return;
-	if (node.phase.kind === 'ending') {
-		// Already ending and not yet sealed: a later failure upgrades the pending outcome.
-		if (error !== undefined && node.phase.error === undefined) {
-			node.phase.reason = 'failed';
-			node.phase.error = error;
+		addCleanupErrors(errors) {
+			if (node.phase.kind !== 'sealed') node.phase.cleanupErrors.push(...errors);
+		},
+		onCleanup(fn) {
+			if (node.phase.kind === 'sealed') void fn();
+			else node.cleanups.push(fn);
+		},
+		spawn: (o) => createScopeNode(tree, node, o),
+
+		get isEnded() {
+			return node.phase.kind !== 'live';
+		},
+		get isTransitioning() {
+			return tree.depth > 0;
+		},
+		get outcome() {
+			return node.phase.kind === 'sealed' ? node.phase.outcome : undefined;
+		},
+
+		phase: { kind: 'live', cleanupErrors: [] },
+		settled: undefined,
+		childScopes: new Set(),
+		parent,
+		tree,
+		cleanups: [],
+
+		ended: options.ended,
+		errorHandles: options.errorHandles ?? {},
+		supervision: options.supervision ?? 'escalate'
+	};
+	if (parent) {
+		// A scope spawned on an ended parent is born ended and never runs its setup.
+		if (parent.phase.kind !== 'live') {
+			node.phase = { kind: 'sealed', outcome: { reason: 'stopped', cleanupErrors: [] } };
+			return node;
 		}
-		return;
+		parent.childScopes.add(node);
 	}
-	node.phase = { kind: 'ending', reason, error, cleanupErrors: node.phase.cleanupErrors };
-	node.isTearingDown = true;
-	node.tree.depth++;
-	// Stop the child scopes; each removes itself from childScopes when it seals and reports up.
-	for (const child of [...node.childScopes]) {
-		endScope(child, 'stopped', undefined);
+	tree.depth++;
+	try {
+		options.setup(node);
+	} catch (error) {
+		void endScope(node, 'failed', error);
 	}
-	// Run this scope's own cleanups in reverse registration order.
-	for (const fn of node.cleanups.reverse()) runCleanup(node, fn);
-	node.isTearingDown = false;
-	// Reporting stays inside the transition window: a start() issued reentrantly from an
-	// `ended` chain (diagnostic observers) defers instead of overtaking this settlement.
-	seal(node);
-	node.tree.depth--;
+	tree.depth--;
+	return node;
 }
 
-/** Freezes the outcome once setup, teardown, and all child scopes have finished, then reports upward. */
+function endScope(
+	node: ScopeNode,
+	reason: ScopeOutcome['reason'],
+	error: unknown
+): Promise<void> | undefined {
+	if (node.phase.kind === 'live') {
+		node.phase = { kind: 'ending', reason, error, cleanupErrors: node.phase.cleanupErrors };
+		node.tree.changed();
+		node.settled = tearDown(node);
+	} else if (
+		node.phase.kind === 'ending' &&
+		error !== undefined &&
+		node.phase.error === undefined
+	) {
+		// Already ending and not yet sealed: a later failure upgrades the pending outcome.
+		node.phase.reason = 'failed';
+		node.phase.error = error;
+	}
+	return node.settled;
+}
+
+async function tearDown(node: ScopeNode): Promise<void> {
+	// Child scopes end in parallel; each removes itself from childScopes when it seals.
+	await Promise.all([...node.childScopes].map((child) => endScope(child, 'stopped', undefined)));
+	// Cleanups registered after ending began (e.g. by a setup still on the stack) join the queue.
+	while (node.cleanups.length > 0) {
+		try {
+			await node.tree.operation(node.cleanups.pop() as () => void | Promise<void>);
+		} catch (cause) {
+			node.addCleanupErrors([cause]);
+		}
+	}
+	node.tree.operation(() => {
+		// Reporting runs as a transition: a start() issued reentrantly from an `ended` chain
+		// (diagnostic observers) defers instead of overtaking this settlement.
+		node.tree.depth++;
+		seal(node);
+		node.tree.depth--;
+	});
+}
+
+/** Freezes the outcome once teardown has finished, then reports upward. */
 function seal(node: ScopeNode): void {
-	if (
-		node.phase.kind !== 'ending' ||
-		node.isSettingUp ||
-		node.isTearingDown ||
-		node.childScopes.size > 0
-	)
-		return;
+	if (node.phase.kind !== 'ending') return;
 	const outcome: ScopeOutcome = {
 		reason: node.phase.reason,
 		error: node.phase.error,
@@ -130,6 +205,7 @@ function seal(node: ScopeNode): void {
 	};
 	node.phase = { kind: 'sealed', outcome };
 	node.ended?.(outcome);
+	node.tree.changed();
 
 	const parent = node.parent;
 	if (!parent) return;
@@ -152,69 +228,6 @@ function seal(node: ScopeNode): void {
 			outcome.error !== undefined && node.errorHandles.escalateAs
 				? node.errorHandles.escalateAs(outcome.error)
 				: outcome.error;
-		endScope(parent, 'failed', escalated);
+		void endScope(parent, 'failed', escalated);
 	}
-	seal(parent);
-}
-
-function createScopeNode(parent: ScopeNode | undefined, options: ScopeOptions): ScopeNode {
-	const tree = parent?.tree ?? { depth: 0 };
-	const node: ScopeNode = {
-		fail: (error) => endScope(node, 'failed', error),
-		stop: () => endScope(node, 'stopped', undefined),
-
-		addCleanupErrors(errors) {
-			if (node.phase.kind !== 'sealed') node.phase.cleanupErrors.push(...errors);
-		},
-		onCleanup(fn) {
-			if (node.phase.kind === 'live') node.cleanups.push(fn);
-			else if (node.phase.kind === 'ending') runCleanup(node, fn);
-			else fn();
-		},
-		spawn: (o) => createScopeNode(node, o),
-
-		get isEnded() {
-			return node.phase.kind !== 'live';
-		},
-		get isTransitioning() {
-			return tree.depth > 0;
-		},
-		get outcome() {
-			return node.phase.kind === 'sealed' ? node.phase.outcome : undefined;
-		},
-
-		phase: { kind: 'live', cleanupErrors: [] },
-		isSettingUp: true,
-		isTearingDown: false,
-		childScopes: new Set(),
-		parent,
-		tree,
-		cleanups: [],
-
-		ended: options.ended,
-		errorHandles: options.errorHandles ?? {},
-		supervision: options.supervision ?? 'escalate'
-	};
-	if (parent) {
-		// A scope spawned on an ended parent is born ended and never runs its setup.
-		if (parent.phase.kind !== 'live') {
-			node.phase = { kind: 'sealed', outcome: { reason: 'stopped', cleanupErrors: [] } };
-			return node;
-		}
-		parent.childScopes.add(node);
-	}
-	tree.depth++;
-	let thrown: unknown;
-	let didThrow = false;
-	try {
-		options.setup(node);
-	} catch (error) {
-		thrown = error;
-		didThrow = true;
-	}
-	node.isSettingUp = false;
-	if (didThrow) endScope(node, 'failed', thrown);
-	seal(node);
-	tree.depth--;
-	return node;
 }

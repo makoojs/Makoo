@@ -40,7 +40,7 @@ describe('attached host listeners', () => {
 			if (!isComponentInjection(injection)) return;
 			panel = injection;
 		});
-		const unmount = vi.fn();
+		const unmount = vi.fn(async () => {});
 		const plainAdapter: MountAdapter = { mount, unmount };
 		core.apply([
 			inject({
@@ -67,8 +67,9 @@ describe('attached host listeners', () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 	});
 
-	afterEach(() => {
+	afterEach(async () => {
 		for (const control of controls.splice(0)) control.remove();
+		await vi.advanceTimersByTimeAsync(0);
 		vi.restoreAllMocks();
 		vi.useRealTimers();
 		document.body.replaceChildren();
@@ -103,6 +104,7 @@ describe('attached host listeners', () => {
 		const oldState = listenerOf(panel, 'play');
 		element('#play').click();
 		panel.remove();
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 		const replacementCallback = vi.fn();
 		core.apply([
 			inject({
@@ -142,12 +144,12 @@ describe('attached host listeners', () => {
 			}
 		});
 		element('#play').remove();
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		const replacement = document.createElement('button');
 		replacement.id = 'play';
 		const bind = vi.spyOn(replacement, 'addEventListener');
 		document.body.append(replacement);
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		expect(bind).not.toHaveBeenCalled();
 		expect(stopped).toBe(true);
 		expect(panel.status).toBe('idle');
@@ -167,6 +169,10 @@ describe('attached host listeners', () => {
 			panel.start();
 		});
 		await vi.advanceTimersByTimeAsync(50);
+		await vi.waitFor(
+			() => expect([mount.mock.calls.length, panel.status]).toEqual([2, 'mounted']),
+			{ interval: 1 }
+		);
 		expect(mount).toHaveBeenCalledTimes(2);
 		expect(panel.status).toBe('mounted');
 		expect(state.status).toBe('bound');
@@ -175,15 +181,17 @@ describe('attached host listeners', () => {
 		unsubscribe();
 	});
 
-	it('keeps accepted child declarations fixed when the original inputs change', () => {
+	it('keeps accepted child declarations fixed when the original inputs change', async () => {
 		const callback = vi.fn();
 		const input = { name: 'play', listenAt: '#play', type: 'click', callback };
 		const listeners = [listen(input)];
 		const { panel } = setup(listeners);
 		panel.stop();
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 		Object.assign(listeners[0], { listenAt: '#pause', callback: vi.fn() });
 		listeners.push(child('extra'));
 		panel.start();
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		element('#play').click();
 		expect(callback).toHaveBeenCalledOnce();
 		expect(panel.attachedListeners.extra).toBeUndefined();
@@ -219,13 +227,13 @@ describe('attached host listeners', () => {
 		button.click();
 		expect(callback).not.toHaveBeenCalled();
 		document.body.append(oldHost);
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		expect(mount).toHaveBeenCalledTimes(2);
 		expect(listenerOf(panel, 'play')).toBe(state);
 		expect(state.status).toBe('bound');
 		button.click();
 		expect(callback).toHaveBeenCalledOnce();
-		expect(notify).toHaveBeenCalledTimes(2);
+		expect(notify).toHaveBeenCalledTimes(3);
 		unsubscribe();
 	});
 
@@ -242,7 +250,7 @@ describe('attached host listeners', () => {
 		document.body.append(button);
 		if (action === 'host-detach') element('#host').remove();
 		else panel[action]();
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		button.click();
 		expect(bind).not.toHaveBeenCalled();
 		expect(callback).not.toHaveBeenCalled();
@@ -266,7 +274,7 @@ describe('attached host listeners', () => {
 				if (action === 'detach') element('#host').remove();
 				else injection[action]();
 			},
-			unmount() {}
+			async unmount() {}
 		};
 		core.apply([
 			inject({
@@ -278,9 +286,9 @@ describe('attached host listeners', () => {
 			})
 		]);
 		controls.push(panel);
+		await vi.advanceTimersByTimeAsync(0);
 		expect(bind).not.toHaveBeenCalled();
 		expect(listenerOf(panel, 'play').status).toBe('idle');
-		await Promise.resolve();
 	});
 
 	it('isolates child names from other parents and the top-level namespace', () => {
@@ -330,7 +338,7 @@ describe('attached host listeners', () => {
 		const { panel } = setup([child()], true);
 		await vi.advanceTimersByTimeAsync(40);
 		element('#play').remove();
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		await vi.advanceTimersByTimeAsync(40);
 		expect(listenerOf(panel, 'play').status).toBe('waiting');
 		document.body.append(document.createElement('aside'));
@@ -339,10 +347,11 @@ describe('attached host listeners', () => {
 		expect(listenerOf(panel, 'play').status).toBe('failed');
 	});
 
-	it('keeps a child idle when its target disappears in the same turn the parent stops', () => {
+	it('keeps a child idle when its target disappears in the same turn the parent stops', async () => {
 		const { panel } = setup([child(), child('pause')]);
 		element('#pause').remove();
 		panel.stop();
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 		expect(panel.status).toBe('idle');
 		expect(listenerOf(panel, 'pause').status).toBe('idle');
 	});
@@ -402,7 +411,7 @@ describe('attached host listeners', () => {
 		vi.spyOn(play, 'removeEventListener').mockImplementation(() => {
 			throw unbindCause;
 		});
-		unmount.mockImplementation(() => {
+		unmount.mockImplementation(async () => {
 			throw unmountCause;
 		});
 
@@ -423,7 +432,7 @@ describe('attached host listeners', () => {
 		expect(unmount).toHaveBeenCalledOnce();
 		if (reinject) {
 			document.body.append(host);
-			await Promise.resolve();
+			await vi.advanceTimersByTimeAsync(0);
 			expect(mount).toHaveBeenCalledOnce();
 		}
 	});
@@ -467,7 +476,7 @@ describe('attached host listeners', () => {
 		});
 	});
 
-	it('notifies the component before its attached listeners', () => {
+	it('notifies the component and attached listeners as their scopes settle', async () => {
 		const { panel } = setup([child()]);
 		const order: string[] = [];
 		panel.subscribe(() => order.push('component'));
@@ -475,10 +484,11 @@ describe('attached host listeners', () => {
 
 		panel.stop();
 
-		expect(order).toEqual(['component', 'attached']);
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
+		expect(order).toEqual(['component', 'attached', 'attached', 'component']);
 	});
 
-	it('unbinds attached listeners before unmounting the component', () => {
+	it('unbinds attached listeners before unmounting the component', async () => {
 		const order: string[] = [];
 		const play = element('#play');
 		const remove = play.removeEventListener.bind(play);
@@ -487,14 +497,36 @@ describe('attached host listeners', () => {
 			return remove(...args);
 		});
 		const { panel, unmount } = setup([child()]);
-		unmount.mockImplementation(() => {
+		unmount.mockImplementation(async () => {
 			order.push('unmount');
 		});
 		panel.stop();
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 		expect(order).toEqual(['unbind', 'unmount']);
 	});
 
-	it('still unmounts and cleans up siblings when one attached listener unbind fails on stop', () => {
+	it('ends attached listeners before an asynchronous unmount settles', async () => {
+		const { panel, unmount } = setup([child()]);
+		let settleUnmount = () => {};
+		let unmountStarted = false;
+		unmount.mockImplementation(
+			() =>
+				new Promise<void>((resolve) => {
+					settleUnmount = resolve;
+					unmountStarted = true;
+				})
+		);
+		panel.stop();
+		expect(panel.status).toBe('stopping');
+		expect(listenerOf(panel, 'play').status).toBe('stopping');
+		await vi.advanceTimersByTimeAsync(0);
+		expect(unmountStarted).toBe(true);
+		settleUnmount();
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
+		expect(listenerOf(panel, 'play').status).toBe('idle');
+	});
+
+	it('still unmounts and cleans up siblings when one attached listener unbind fails on stop', async () => {
 		const callback = vi.fn();
 		const { panel, unmount } = setup([child(), child('pause', callback)], true);
 		const play = element('#play');
@@ -505,6 +537,7 @@ describe('attached host listeners', () => {
 		});
 		const removePause = vi.spyOn(pause, 'removeEventListener');
 		panel.stop();
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
 		expect(panel.status).toBe('failed');
 		expect(panel.lastError).toMatchObject({
 			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
@@ -526,6 +559,7 @@ describe('attached host listeners', () => {
 		expect(missing.lastError?.code).toBe('MAKOO_TARGET_WAIT_TIMEOUT');
 
 		panel.stop();
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 		expect(panel.status).toBe('idle');
 		expect(missing.status).toBe('failed');
 		expect(missing.lastError?.code).toBe('MAKOO_TARGET_WAIT_TIMEOUT');
@@ -580,7 +614,7 @@ describe('attached host listeners', () => {
 		expect(listenerOf(panel, 'missing').status).toBe('waiting');
 		const oldButton = element('#play');
 		oldButton.remove();
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		expect(state.status).toBe('waiting');
 		expect(state.status).not.toBe(bound);
 		oldButton.click();
@@ -588,7 +622,7 @@ describe('attached host listeners', () => {
 		const replacement = document.createElement('button');
 		replacement.id = 'play';
 		document.body.append(replacement);
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		expect(listenerOf(panel, 'play')).toBe(state);
 		expect(state.status).toBe('bound');
 		replacement.click();
@@ -615,7 +649,7 @@ describe('attached host listeners', () => {
 		const { panel, mount, unmount } = setup([child(name)], failure !== 'detached');
 		if (failure === 'recovery-timeout' || failure === 'detached') {
 			element('#play').remove();
-			await Promise.resolve();
+			await vi.advanceTimersByTimeAsync(0);
 		}
 		if (failure.endsWith('timeout')) await vi.advanceTimersByTimeAsync(50);
 		await vi.waitFor(() => expect(panel.status).toBe('failed'), {
@@ -645,7 +679,7 @@ describe('attached host listeners', () => {
 	])('rejects %s before starting any declaration', (invalid, code, path) => {
 		const core = createMakoo();
 		const mount = vi.fn();
-		const plainAdapter: MountAdapter = { mount, unmount() {} };
+		const plainAdapter: MountAdapter = { mount, unmount: async () => {} };
 		const attached = listen({
 			name: 'play',
 			listenAt: '#play',
@@ -678,7 +712,7 @@ describe('attached host listeners', () => {
 
 	it('uses the same selector validation message for injectAt and listenAt', () => {
 		const core = createMakoo();
-		const plainAdapter: MountAdapter = { mount() {}, unmount() {} };
+		const plainAdapter: MountAdapter = { mount() {}, unmount: async () => {} };
 		const invalidSelector = '[';
 
 		expect(() =>
@@ -736,7 +770,7 @@ describe('attached host listeners', () => {
 		);
 	});
 
-	it('exposes stable readonly listener state during mount and binds only after mount returns', () => {
+	it('exposes stable readonly listener state during mount and binds only after mount returns', async () => {
 		const core = createMakoo();
 		const callback = vi.fn();
 		const button = element('#play');
@@ -751,7 +785,7 @@ describe('attached host listeners', () => {
 				button.click();
 				expect(callback).not.toHaveBeenCalled();
 			},
-			unmount() {}
+			async unmount() {}
 		};
 		core.apply([
 			inject({
@@ -775,6 +809,7 @@ describe('attached host listeners', () => {
 		button.click();
 		expect(callback).toHaveBeenCalledOnce();
 		panel.stop();
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 		button.click();
 		expect(callback).toHaveBeenCalledOnce();
 	});
@@ -784,7 +819,10 @@ describe('attached host listeners', () => {
 		const cause = new Error('handler exploded');
 		const notices: unknown[] = [];
 		core.observe((notice) => notices.push(notice));
-		const plainAdapter: MountAdapter = { mount: () => 'handle', unmount: () => {} };
+		const plainAdapter: MountAdapter = {
+			mount: () => 'handle',
+			unmount: async () => {}
+		};
 		core.apply([
 			inject({
 				name: 'panel',

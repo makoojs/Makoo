@@ -11,12 +11,14 @@ import type { ComponentDeclaration } from './declaration';
  * The run phase of a component.
  *
  * - `idle`: not started yet, or stopped.
- * - `waiting`: looking for the mount target, or mounting into it.
+ * - `waiting`: looking for the mount target, mounting into it, or waiting for the previous
+ *   mount to finish unmounting.
  * - `mounted`: mounted, with every attached listener started.
+ * - `stopping`: stopped, and its cleanup (the adapter's unmount) has not settled yet.
  * - `failed`: the last run ended in an execution failure or a cleanup failure; see
  *   `lastError`.
  */
-export type ComponentStatus = 'idle' | 'waiting' | 'mounted' | 'failed';
+export type ComponentStatus = 'idle' | 'waiting' | 'mounted' | 'stopping' | 'failed';
 
 /** Rejects attached listeners with duplicate names or their own `reinject`. */
 function checkListeners(declaration: ComponentDeclaration): void {

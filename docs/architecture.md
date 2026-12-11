@@ -52,7 +52,7 @@ flowchart TD
 | Injection Kinds | Kind-specific declaration validation; public extra fields (`expose`); per-round `setup` (matching, mounting, binding events) | Controls, status derivation, notifications, locks, or Scopes (provided uniformly by the runtime) |
 | Injection Object | Flattened public surface: identity, live `status`, `lastError`, controls, `subscribe`, and kind-specific fields | Stored state; every read is derived from the State Tree |
 | State Tree | One per top-level injection: a root unit for the injection itself plus nested units for attached listeners or Children; status derivation, deduplicated snapshot notifications, and setup context scoping | Direct DOM access |
-| Scope Tree | Lifecycle ownership, cleanup registration, teardown ordering, supervision policies, and cleanup error aggregation | DOM or business status |
+| Scope Tree | Lifecycle ownership, cleanup registration, asynchronous teardown ordering, supervision policies, cleanup error aggregation, and reporting phase changes to its owner | DOM or business status |
 | match / Appearance | DOM observation, creating an Appearance and child Scope per accepted element, wait timeouts, leave detection, reinject, and residue locks | Mounting or status derivation |
 | Mount Layer | Creating the exclusive component container inside the mount target, excluding it from matching, watching for host-side container removal, calling the adapter, and registering unmount and container removal | Frontend framework details |
 | MountAdapter | Synchronously mounting and unmounting a component with a specific frontend framework | Lifecycle decisions |
@@ -99,21 +99,21 @@ Scope is the lifecycle backbone of the runtime, independent of both the DOM and 
 ### 3.1 Rules
 
 - **Spawn**: creates a child Scope under a parent and synchronously runs its `setup`. A Scope spawned on an already-ended parent is born ended (reason `stopped`) and never runs its `setup`.
-- **Cleanup registration**: on a live Scope, cleanups are pushed onto a stack; on an ended Scope, the registered cleanup runs immediately.
-- **Teardown order**: ending a Scope proceeds strictly in this order:
-  1. mark as ended (preventing re-entry);
-  2. end all child Scopes with reason `stopped` and collect their cleanup errors;
-  3. run this Scope's own cleanups in **reverse registration order**, collecting any thrown errors without aborting remaining cleanups.
-- **Sealing**: a Scope does not report right after its teardown. It seals once its `setup` frame has exited, its teardown has finished, and every child Scope has detached; each of these events retries the attempt. On sealing, in order:
-  1. the outcome (`reason`, `error`, `cleanupErrors`) is frozen and the `ended` callback runs;
-  2. the Scope detaches from its parent, and its cleanup errors join the parent's outcome under the supervision rules;
-  3. the parent's seal is attempted, so reporting cascades bottom-up.
+- **Owner**: each Scope tree has one owner, the State Tree. Creating the root supplies two things shared by the whole tree: the operation every asynchronous teardown step runs in, and a `changed` callback invoked whenever any Scope in the tree starts ending or seals.
+- **Cleanup registration**: a cleanup may return a Promise. Until a Scope seals, cleanups are pushed onto a stack, so one registered while the Scope is ending still runs before it seals; on a sealed Scope, the registered cleanup runs immediately.
+- **Teardown order**: ending a Scope is always asynchronous and proceeds strictly in this order:
+  1. mark as ended (preventing re-entry) and call `changed`;
+  2. end all child Scopes with reason `stopped` in parallel, and wait until every one has sealed;
+  3. run this Scope's own cleanups one at a time in **reverse registration order**, each inside the owner's operation and awaited before the next; a throw or rejection is collected without aborting remaining cleanups.
+- **Sealing**: once its teardown has finished, a Scope seals inside the owner's operation, never earlier than the next microtask, so its `setup` frame has always exited. On sealing, in order:
+  1. the outcome (`reason`, `error`, `cleanupErrors`) is frozen, the `ended` callback runs, then `changed` is called;
+  2. the Scope detaches from its parent, and its cleanup errors join the parent's outcome under the supervision rules. An ending parent's teardown, which waits for its children, then continues by itself.
 - **Setup throwing**: if `setup` throws, the Scope ends as `failed` with that error. If `setup` ended its own Scope before throwing, the outcome still fails with the thrown error, unless it already carries one.
 - **Supervision** (chosen at spawn time):
   - `escalate`: if a child ends with an error or cleanup errors while its parent is still live, the parent ends as `failed`. An execution error may be mapped during escalation (for example, an Attached Listener failure maps to `MAKOO_ATTACHED_LISTENER_FAILED`), while the child's own outcome keeps the original error; cleanup-only escalation is not mapped.
   - `isolate`: a child ending on its own does not affect a live parent.
   - One invariant holds under both policies: **whenever a parent ends and tears down its children, every child's cleanup errors fold into the parent's outcome**.
-- **Transitioning**: while any Scope in the tree is running `setup`, teardown, or reporting (sealing and its upward cascade), the whole tree is transitioning. Calling `start()` during a transition does not interrupt it; the start is deferred to flush.
+- **Transitioning**: while any Scope in the tree is running `setup` or reporting a seal, the whole tree is transitioning. The awaited steps of a teardown are not part of a transition; the ending Scope's status (`stopping`) covers them. Calling `start()` during a transition does not interrupt it; the start is deferred to flush.
 
 ### 3.2 Scope Hierarchy by Injection Kind
 

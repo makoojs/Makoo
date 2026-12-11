@@ -11,7 +11,7 @@ function makeCore(): MakooRuntime {
 }
 
 function makeAdapter(mount = vi.fn(() => 'mounted')): MountAdapter {
-	return { mount, unmount: vi.fn() };
+	return { mount, unmount: vi.fn(async () => {}) };
 }
 
 function tag<T extends object>(component: T, adapterTag: unknown): T {
