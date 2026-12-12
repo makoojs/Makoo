@@ -3,7 +3,8 @@
  * ends its child scopes first and waits for them all to seal, then awaits its own cleanups
  * one by one in reverse registration order, then seals. Ending is always asynchronous: a
  * scope seals no earlier than the next microtask. Each tree has one owner, which supplies
- * the operation every asynchronous step runs in and is told of every phase change.
+ * the scope-callback counter, the operation every asynchronous step runs in, and the callback
+ * for every phase change.
  * Supervision is a spawn-time option: under `escalate` a child's failure or cleanup
  * errors end a live parent; under `isolate` a child's own end leaves a live parent running.
  * When a parent ends, cleanup errors from its child scopes join its outcome under either policy.
@@ -36,9 +37,10 @@ type ScopeNode = Scope & {
 	supervision: 'escalate' | 'isolate';
 };
 
-/** Shared by every scope in one tree; `changed` and `operation` come from the tree's owner. */
+/** Shared by every scope in one tree; these instance-level services come from its owner. */
 type ScopeTree = {
-	depth: number;
+	/** Counts scope callbacks on the stack across the owner's whole instance: setup, each cleanup's synchronous part, seal reporting. */
+	readonly scopeCallbacks: { depth: number };
 	/** Called whenever a scope in this tree starts ending or seals. */
 	readonly changed: () => void;
 	/** Runs every step after an await (each cleanup, then the seal), like any other entry into the owner. */
@@ -58,8 +60,6 @@ export type Scope = {
 
 	// State
 	readonly isEnded: boolean;
-	/** Whether any scope in this tree is running setup or reporting its seal right now. */
-	readonly isTransitioning: boolean;
 	readonly outcome: ScopeOutcome | undefined;
 };
 
@@ -88,10 +88,14 @@ export type ScopeOutcome = {
 };
 
 export function createScope(
-	options: ScopeOptions & Pick<ScopeTree, 'changed' | 'operation'>
+	options: ScopeOptions & Pick<ScopeTree, 'changed' | 'operation' | 'scopeCallbacks'>
 ): Scope {
 	return createScopeNode(
-		{ depth: 0, changed: options.changed, operation: options.operation },
+		{
+			changed: options.changed,
+			operation: options.operation,
+			scopeCallbacks: options.scopeCallbacks
+		},
 		undefined,
 		options
 	);
@@ -118,9 +122,6 @@ function createScopeNode(
 		get isEnded() {
 			return node.phase.kind !== 'live';
 		},
-		get isTransitioning() {
-			return tree.depth > 0;
-		},
 		get outcome() {
 			return node.phase.kind === 'sealed' ? node.phase.outcome : undefined;
 		},
@@ -144,13 +145,14 @@ function createScopeNode(
 		}
 		parent.childScopes.add(node);
 	}
-	tree.depth++;
+	tree.scopeCallbacks.depth++;
 	try {
 		options.setup(node);
 	} catch (error) {
 		void endScope(node, 'failed', error);
+	} finally {
+		tree.scopeCallbacks.depth--;
 	}
-	tree.depth--;
 	return node;
 }
 
@@ -180,18 +182,28 @@ async function tearDown(node: ScopeNode): Promise<void> {
 	await Promise.all([...node.childScopes].map((child) => endScope(child, 'stopped', undefined)));
 	// Cleanups registered after ending began (e.g. by a setup still on the stack) join the queue.
 	while (node.cleanups.length > 0) {
+		const fn = node.cleanups.pop() as () => void | Promise<void>;
 		try {
-			await node.tree.operation(node.cleanups.pop() as () => void | Promise<void>);
+			await node.tree.operation(() => {
+				node.tree.scopeCallbacks.depth++;
+				try {
+					return fn();
+				} finally {
+					node.tree.scopeCallbacks.depth--;
+				}
+			});
 		} catch (cause) {
 			node.addCleanupErrors([cause]);
 		}
 	}
 	node.tree.operation(() => {
-		// Reporting runs as a transition: a start() issued reentrantly from an `ended` chain
-		// (diagnostic observers) defers instead of overtaking this settlement.
-		node.tree.depth++;
-		seal(node);
-		node.tree.depth--;
+		// Seal reporting is a scope callback; the counter is lowered before the operation flushes.
+		node.tree.scopeCallbacks.depth++;
+		try {
+			seal(node);
+		} finally {
+			node.tree.scopeCallbacks.depth--;
+		}
 	});
 }
 

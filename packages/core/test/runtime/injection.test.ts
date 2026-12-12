@@ -14,6 +14,7 @@ function createHarness() {
 	const removed: BaseInjection[] = [];
 	const diagnostics: MakooError[] = [];
 	const open = { value: true };
+	const scopeCallbacks = { depth: 0 };
 	const ops = createOperationContext(
 		(injection) => removed.push(injection),
 		() => {}
@@ -26,8 +27,15 @@ function createHarness() {
 		removed: ops.removed,
 		track: ops.track,
 		observer: createDomObserver(ops.operation),
+		scopeCallbacks,
 		assertOpen: () => {
 			if (!open.value) throw coreErrors.createThrowable('MAKOO_INSTANCE_DISPOSED');
+		},
+		assertOutsideScopeCallback: (call) => {
+			if (scopeCallbacks.depth > 0)
+				throw coreErrors.createThrowable('MAKOO_CALL_INSIDE_SCOPE_CALLBACK', {
+					details: { call }
+				});
 		},
 		mount: () => {
 			throw new Error('unused mount');
@@ -210,158 +218,64 @@ describe('injection', () => {
 		});
 	});
 
-	describe('reentrancy', () => {
-		it('runs a cross-injection start immediately even mid-operation', () => {
+	describe('control calls inside scope callbacks', () => {
+		it.each([
+			'start',
+			'stop',
+			'remove'
+		] as const)('rejects %s called from its own setup', async (call) => {
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
-			const a = harness.spawn('d', kind, 'a');
-			const { kind: kindB, hooks: hooksB } = fakeKind();
-			const b = harness.spawn('d', kindB, 'b');
-
-			// The busy flag is per injection: calling B.start() during A's setup runs immediately since B is not transitioning
-			const order: string[] = [];
+			const injection = harness.spawn('d', kind, 'a');
+			let caught: unknown;
 			hooks.setup = () => {
-				a.subscribe(() => order.push('notify'));
-				b.start();
-				order.push('after-start');
-			};
-			hooksB.setup = () => order.push('b-setup');
-
-			a.start();
-
-			expect(order).toEqual(['b-setup', 'after-start', 'notify']);
-		});
-
-		it('treats a start inside own setup as already satisfied', () => {
-			const harness = createHarness();
-			const { kind, hooks } = fakeKind();
-			const setup = vi.fn();
-			hooks.setup = setup;
-			const injection = harness.spawn('d', kind, 'a');
-			hooks.setup = (setupContext) => {
-				setup(setupContext);
-				injection.start(); // this injection is mid-transition → only sets the flag; the scope is already live, so the deferred start is a no-op
-			};
-
-			injection.start();
-			expect(setup).toHaveBeenCalledTimes(1);
-			expect(injection.status).toBe('waiting');
-		});
-
-		it('lets the stop() command during setup end the scope as stopped', async () => {
-			const harness = createHarness();
-			const { kind, hooks } = fakeKind();
-			const injection = harness.spawn('d', kind, 'a');
-			hooks.setup = () => injection.stop();
-
-			injection.start();
-			await vi.waitFor(() => expect(injection.status).toBe('idle'));
-			expect(injection.status).toBe('idle');
-		});
-
-		it('keeps the restarted round reachable when stop-stop-start runs inside setup', async () => {
-			const harness = createHarness();
-			const { kind, hooks } = fakeKind();
-			let round = 0;
-			const injection = harness.spawn('d', kind, 'a');
-			hooks.setup = () => {
-				round++;
-				if (round !== 1) return;
-				injection.stop();
-				injection.stop();
-				injection.start();
-			};
-
-			injection.start();
-			await vi.waitFor(() => expect(round).toBe(2));
-			expect(round).toBe(2);
-			expect(injection.status).toBe('waiting');
-			injection.stop();
-			await vi.waitFor(() => expect(injection.status).toBe('idle'));
-			expect(injection.status).toBe('idle');
-			expect(round).toBe(2);
-		});
-
-		it('defers the restart instead of nesting it inside the running setup', async () => {
-			const harness = createHarness();
-			const { kind, hooks } = fakeKind();
-			const events: string[] = [];
-			let round = 0;
-			const injection = harness.spawn('d', kind, 'a');
-			hooks.setup = () => {
-				round++;
-				if (round !== 1) {
-					events.push('round2-setup');
-					return;
+				try {
+					injection[call]();
+				} catch (error) {
+					caught = error;
 				}
-				injection.stop();
-				injection.stop();
-				injection.start();
-				events.push('round1-tail');
 			};
 
 			injection.start();
-			await vi.waitFor(() => expect(events).toHaveLength(2));
-			expect(events).toEqual(['round1-tail', 'round2-setup']);
-		});
 
-		it('restarts a deferred start after a clean teardown', async () => {
-			const harness = createHarness();
-			const { kind, hooks } = fakeKind();
-			const setup = vi.fn();
-			hooks.setup = setup;
-			const injection = harness.spawn('d', kind, 'a');
-			// A start() during cleanup (e.g. a restart inside an unmount hook) is registered as a deferred start
-			hooks.cleanups = [() => injection.start()];
-
-			injection.start();
-			injection.stop();
-
-			await vi.waitFor(() => expect(setup).toHaveBeenCalledTimes(2));
-			expect(setup).toHaveBeenCalledTimes(2);
+			expect(caught).toMatchObject({
+				code: 'MAKOO_CALL_INSIDE_SCOPE_CALLBACK',
+				category: 'control',
+				details: { call }
+			});
 			expect(injection.status).toBe('waiting');
+			injection.stop();
+			await vi.waitFor(() => expect(injection.status).toBe('idle'));
 		});
 
-		it('drops a deferred start when the injection is removed during teardown', async () => {
+		it.each([
+			'start',
+			'stop',
+			'remove'
+		] as const)('rejects %s called from its own cleanup', async (call) => {
 			const harness = createHarness();
 			const { kind, hooks } = fakeKind();
-			const setup = vi.fn();
-			hooks.setup = setup;
 			const injection = harness.spawn('d', kind, 'a');
+			let caught: unknown;
 			hooks.cleanups = [
 				() => {
-					injection.start();
-					injection.remove();
+					try {
+						injection[call]();
+					} catch (error) {
+						caught = error;
+					}
 				}
 			];
 
 			injection.start();
 			injection.stop();
+			await vi.waitFor(() => expect(injection.status).toBe('idle'));
 
-			await vi.waitFor(() => expect(harness.removed).toEqual([injection]));
-			expect(setup).toHaveBeenCalledTimes(1);
-			expect(harness.removed).toEqual([injection]);
-			expect(injection.status).toBe('idle');
-		});
-
-		it('voids a deferred start when the teardown failed, staying failed', async () => {
-			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-			const harness = createHarness();
-			const { kind, hooks } = fakeKind();
-			const injection = harness.spawn('d', kind, 'a');
-			hooks.cleanups = [
-				() => injection.start(),
-				() => {
-					throw new Error('cleanup boom');
-				}
-			];
-
-			injection.start();
-			injection.stop();
-
-			await vi.waitFor(() => expect(injection.status).toBe('failed'));
-			expect(injection.status).toBe('failed');
-			expect(injection.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
+			expect(caught).toMatchObject({
+				code: 'MAKOO_CALL_INSIDE_SCOPE_CALLBACK',
+				category: 'control',
+				details: { call }
+			});
 		});
 
 		it('runs a subscriber-issued command immediately as a new outermost operation', () => {
@@ -381,67 +295,7 @@ describe('injection', () => {
 
 			a.start();
 
-			// Subscribers run at depth 0: their commands are new outermost operations that run immediately, with merged notifications following as usual
 			expect(order).toEqual(['a-notify', 'b-setup', 'b-notify']);
-		});
-	});
-
-	describe('teardown reentrancy', () => {
-		it('does not consume the in-flight outcome when stop() is reentered mid-teardown', async () => {
-			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-			const harness = createHarness();
-			const { kind, hooks } = fakeKind();
-			const injection = harness.spawn('d', kind, 'a');
-			hooks.cleanups = [
-				() => injection.stop(),
-				() => {
-					throw new Error('cleanup boom');
-				}
-			];
-
-			injection.start();
-			injection.stop();
-
-			// The reentered stop() is a no-op; the in-flight teardown settles to failed on its own
-			await vi.waitFor(() => expect(injection.status).toBe('failed'));
-			expect(injection.status).toBe('failed');
-			expect(injection.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
-		});
-
-		it('settles a mid-teardown remove() once the in-flight end completes', async () => {
-			const harness = createHarness();
-			const { kind, hooks } = fakeKind();
-			const injection = harness.spawn('d', kind, 'a');
-			hooks.cleanups = [() => injection.remove()];
-
-			injection.start();
-			injection.stop();
-
-			await vi.waitFor(() => expect(harness.removed).toEqual([injection]));
-			expect(harness.removed).toEqual([injection]);
-			expect(injection.status).toBe('idle');
-		});
-
-		it('removes immediately mid-teardown and still settles the cleanup failure', async () => {
-			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-			const harness = createHarness();
-			const { kind, hooks } = fakeKind();
-			const injection = harness.spawn('d', kind, 'a');
-			hooks.cleanups = [
-				() => injection.remove(),
-				() => {
-					throw new Error('cleanup boom');
-				}
-			];
-
-			injection.start();
-			injection.stop();
-
-			// remove() is terminal at once and frees the name; the in-flight end still reports
-			await vi.waitFor(() => expect(injection.status).toBe('failed'));
-			expect(harness.removed).toEqual([injection]);
-			expect(injection.status).toBe('failed');
-			expect(injection.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 		});
 
 		it('unregisters even when remove() teardown fails, reporting failed', async () => {
@@ -457,7 +311,6 @@ describe('injection', () => {
 
 			injection.start();
 			injection.remove();
-
 			await vi.waitFor(() => expect(injection.status).toBe('failed'));
 			expect(harness.removed).toEqual([injection]);
 			expect(injection.status).toBe('failed');

@@ -40,6 +40,9 @@ export type InjectionHost = {
 	// Instance services
 	/** Throws `MAKOO_INSTANCE_DISPOSED` when the instance is closed; guards every launch (start and deferred start). */
 	assertOpen(): void;
+	readonly scopeCallbacks: { depth: number };
+	/** Throws `MAKOO_CALL_INSIDE_SCOPE_CALLBACK` while any scope callback of this instance (setup, cleanup, seal reporting) is on the stack. */
+	assertOutsideScopeCallback(call: 'start' | 'stop' | 'remove' | 'dispose'): void;
 	diagnostic(error: MakooError, name?: string, child?: string): void;
 	getLocks(key: string | readonly string[]): LockView;
 	/** Mounts a component into the target Appearance with the adapter from its declaration. */
@@ -140,12 +143,11 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 	const launch = () => root.run(contribution.setup, injection);
 	const flushStart = () => {
 		if (!hasDeferredStart) return true;
-		// The previous round is still unmounting: wait for a flush after it settles.
+		// The previous round is still unmounting: start once it settles.
 		if (root.isStopping) return false;
 		hasDeferredStart = false;
-		// A deferred start is dropped when the injection was removed, is already running, or its
-		// run ended with errors (status stays failed until start() is called again).
-		if (removed || root.isRunning || root.hasErrors) return true;
+		// A deferred start is dropped only when the injection was removed or is already running.
+		if (removed || root.isRunning) return true;
 		host.assertOpen();
 		launch();
 		return true;
@@ -156,11 +158,11 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 		start() {
 			// A disposed instance answers MAKOO_INSTANCE_DISPOSED even for the injections it just removed.
 			host.assertOpen();
+			host.assertOutsideScopeCallback('start');
 			if (removed)
 				throw coreErrors.createThrowable('MAKOO_INJECTION_REMOVED', { details: { name } });
-			if (root.isTransitioning || root.isStopping) {
-				// This injection is mid setup/teardown or still unmounting: only set the flag, the
-				// start runs at flush time
+			if (root.isStopping) {
+				// This injection is still unmounting: start once it settles.
 				if (!hasDeferredStart) {
 					hasDeferredStart = true;
 					host.defer(flushStart);
@@ -174,26 +176,23 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 			});
 		},
 		stop() {
+			host.assertOutsideScopeCallback('stop');
 			host.operation(() => {
 				// Removed injections are terminal: there is nothing left to stop.
 				if (removed) return;
 				hasDeferredStart = false;
 				if (root.scope?.outcome !== undefined) {
-					// Consume the settled outcome: failed → idle, lastError is kept. Mid-transition
-					// the consume is skipped: the scope reference is the only way to read
-					// isTransitioning, and dropping it now would blind the start() guard.
-					if (!root.isTransitioning) {
-						root.consume();
-						host.dirty(injection);
-					}
+					// Consume the settled outcome: failed → idle, lastError is kept.
+					root.consume();
+					host.dirty(injection);
 					return;
 				}
-				// Live: end it now. Mid-teardown (isEnded without outcome): stop() is a no-op and
-				// the in-flight end delivers its outcome, including any cleanup failure, through ended.
+				// Live: end it now. While stopping, the in-flight end delivers its outcome through ended.
 				root.scope?.stop();
 			});
 		},
 		remove() {
+			host.assertOutsideScopeCallback('remove');
 			host.operation(() => {
 				if (removed) return;
 				removed = true;

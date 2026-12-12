@@ -10,7 +10,6 @@ export type RootStateNode = {
 	readonly isRunning: boolean;
 	/** The root scope has started ending but has not sealed yet. */
 	readonly isStopping: boolean;
-	readonly isTransitioning: boolean;
 	readonly scope: Scope | undefined;
 	/** Drops a settled root scope: status becomes idle, lastError is kept. */
 	consume(): void;
@@ -129,9 +128,6 @@ export function createStateTree(options: {
 				get isStopping() {
 					return scope?.isEnded === true && !scope.outcome;
 				},
-				get isTransitioning() {
-					return scope?.isTransitioning ?? false;
-				},
 				get scope() {
 					return scope;
 				},
@@ -150,11 +146,10 @@ export function createStateTree(options: {
 					};
 					createScope({
 						changed,
+						scopeCallbacks: host.scopeCallbacks,
 						operation: host.operation,
 						setup: (rootScope) => {
-							// Assign before setup so stop()/remove() called inside setup can reach it.
-							// This is the only assignment: reassigning from the createScope return value
-							// after setup completes would clobber any round launched reentrantly during setup.
+							// Assign before setup so status reads during setup reflect this round.
 							scope = rootScope;
 							const previous = currentFrame;
 							currentFrame = { injection, round, scope: rootScope };
@@ -370,6 +365,7 @@ export function createStateTree(options: {
 				changed();
 			},
 			stop() {
+				host.assertOutsideScopeCallback('stop');
 				host.operation(() => {
 					if (!source) return;
 					if (source.kind === 'bound') source.appearance.scope.stop();

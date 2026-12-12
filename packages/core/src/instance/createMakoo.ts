@@ -29,6 +29,7 @@ export function createMakoo(): MakooRuntime {
 	const injections = new Map<string, Injection>();
 	const observers = new Set<ObservationHandler>();
 	let disposed = false;
+	const scopeCallbacks = { depth: 0 };
 	// Set while a dispose awaits its final flush; collects this disposal's cleanup failures
 	let disposeErrors: MakooError[] | undefined;
 
@@ -47,6 +48,12 @@ export function createMakoo(): MakooRuntime {
 
 	const assertOpen = (): void => {
 		if (disposed) throw coreErrors.createThrowable('MAKOO_INSTANCE_DISPOSED');
+	};
+	const assertOutsideScopeCallback = (call: 'start' | 'stop' | 'remove' | 'dispose'): void => {
+		if (scopeCallbacks.depth > 0)
+			throw coreErrors.createThrowable('MAKOO_CALL_INSIDE_SCOPE_CALLBACK', {
+				details: { call }
+			});
 	};
 
 	const operations = createOperationContext(
@@ -85,6 +92,8 @@ export function createMakoo(): MakooRuntime {
 		removed: operations.removed,
 		track: operations.track,
 		assertOpen,
+		scopeCallbacks,
+		assertOutsideScopeCallback,
 		diagnostic: (error, name, child) =>
 			emit({
 				type: 'diagnostic',
@@ -205,6 +214,7 @@ export function createMakoo(): MakooRuntime {
 	}
 
 	function disposeInstance(): void {
+		assertOutsideScopeCallback('dispose');
 		if (disposed) return;
 		disposed = true;
 		disposeErrors = [];

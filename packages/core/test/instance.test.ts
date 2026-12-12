@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MountAdapter, ObservationNotice } from '../src';
-import { createMakoo, inject, injectEach, listen } from '../src';
+import { createMakoo, inject, listen } from '../src';
 
 describe('core instance', () => {
 	beforeEach(() => {
@@ -422,71 +422,6 @@ describe('core instance', () => {
 				expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' })
 			);
 		});
-
-		it('records a child unmount failure on the group and instance-disposed when unmount calls dispose and throws', async () => {
-			const item = document.createElement('div');
-			item.className = 'card';
-			document.body.append(item);
-			const core = createMakoo();
-			const plainAdapter = adapter(
-				() => 'handle',
-				async () => {
-					core.dispose();
-					throw new Error('unmount boom');
-				}
-			);
-			core.apply([
-				injectEach({
-					name: 'cards',
-					injectAt: '.card',
-					adapter: plainAdapter,
-					component: {}
-				})
-			]);
-			const group = core.injection('cards');
-			if (group.kind !== 'component-each') throw new Error('expected component-each');
-			const notices: ObservationNotice[] = [];
-			core.observe((notice) => notices.push(notice));
-			group.children[0].stop();
-			await vi.waitFor(() => expect(group.status).toBe('failed'), { interval: 1 });
-			await vi.waitFor(() => expect(notices.at(-1)?.type).toBe('instance-disposed'), {
-				interval: 1
-			});
-			expect(group.status).toBe('failed');
-			expect(group.lastError).toMatchObject({ code: 'MAKOO_INJECTION_CLEANUP_FAILED' });
-			expect(notices.at(-1)).toMatchObject({
-				type: 'instance-disposed',
-				error: expect.objectContaining({ code: 'MAKOO_INSTANCE_CLEANUP_FAILED' })
-			});
-		});
-
-		it('records a late unmount failure on the group when a dynamically matched child stops it during mount', async () => {
-			const core = createMakoo();
-			const plainAdapter = adapter(
-				() => {
-					core.injection('cards').stop();
-					return 'handle';
-				},
-				async () => {
-					throw new Error('late unmount boom');
-				}
-			);
-			core.apply([
-				injectEach({
-					name: 'cards',
-					injectAt: '.card',
-					adapter: plainAdapter,
-					component: {}
-				})
-			]);
-			const group = core.injection('cards');
-			const item = document.createElement('div');
-			item.className = 'card';
-			document.body.append(item);
-			await vi.waitFor(() => expect(group.status).toBe('failed'), { interval: 1 });
-			expect(group.status).toBe('failed');
-			expect(group.lastError).toMatchObject({ code: 'MAKOO_INJECTION_CLEANUP_FAILED' });
-		});
 	});
 
 	describe('residue locks', () => {
@@ -623,43 +558,6 @@ describe('core instance', () => {
 			click.stop();
 			expect(statuses).toEqual(['idle']);
 			expect(click.lastError).toBeDefined();
-		});
-
-		it('records a late unmount failure as cleanup failure after a self-stop during mount', async () => {
-			const host = document.createElement('section');
-			host.id = 'host';
-			document.body.append(host);
-			let mounts = 0;
-			const selfStopping = adapter(
-				(params) => {
-					mounts++;
-					params.injection.stop();
-					return 'handle';
-				},
-				async () => {
-					throw new Error('unmount boom');
-				}
-			);
-			const core = createMakoo();
-			core.apply([
-				inject({ name: 'panel', injectAt: '#host', adapter: selfStopping, component: {} })
-			]);
-			const panel = core.injection('panel');
-			await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
-			expect(panel.status).toBe('failed');
-			expect(panel.lastError).toMatchObject({ code: 'MAKOO_INJECTION_CLEANUP_FAILED' });
-			panel.remove();
-			await vi.waitFor(
-				() =>
-					expect(() => core.injection('panel')).toThrow(
-						expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
-					),
-				{ interval: 1 }
-			);
-			core.apply([
-				inject({ name: 'panel', injectAt: '#host', adapter: selfStopping, component: {} })
-			]);
-			expect(mounts).toBe(1);
 		});
 
 		it('notifies in registration order when several listeners change in one delivery', async () => {

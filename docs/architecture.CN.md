@@ -113,7 +113,7 @@ Scope 是整个框架的生命周期骨架，独立于 DOM 与状态存在。
   - `escalate`：子 Scope 带有失败原因或清理错误时，会令活着的父 Scope 以 `failed` 结束。若存在失败原因，可在上报时映射为上层错误（例如附属监听失败映射为 `MAKOO_ATTACHED_LISTENER_FAILED`），子 Scope 自身结局仍保留原始错误；纯清理错误上报时不经过映射。
   - `isolate`：子 Scope 独自结束，不影响活着的父 Scope。
   - 两种策略有一个共同不变量：**只要是父 Scope 主动结束引发的子级拆除，所有子 Scope 的清理错误都会汇入父 Scope 的结局**。
-- **过渡中（transitioning）**：同一棵 Scope 树内只要有任意 Scope 正在执行 `setup` 或上报封口，整棵树即处于过渡中。拆除中被等待的各步不算过渡，由结束中 Scope 的状态（`stopping`）表示。此时调用 `start()` 不会打断当前过程，而是推迟到 flush 阶段执行。
+- **mount、unmount 里禁止调用控制方法**：adapter 的 mount、unmount 正在执行时，调用任何注入的 `start()`/`stop()`/`remove()` 或 `dispose()`，都会抛出 `MAKOO_CALL_INSIDE_SCOPE_CALLBACK`。async unmount 里 `await` 之后的代码不受限制。
 
 ### 3.2 三种注入的 Scope 层级
 
@@ -187,9 +187,9 @@ flowchart TD
 
 命令与 `lastError` 的交互规则：
 
-- **`start()`**：新一轮启动时清空 `lastError`。如果注入正在运行则无操作；如果 Scope 树正处于过渡中，则记为推迟启动，待 flush 时再决定是否执行；如果注入已移除抛 `MAKOO_INJECTION_REMOVED`；如果实例已关闭抛 `MAKOO_INSTANCE_DISPOSED`。
-- **`stop()`**：若当前轮正在运行，则停止根 Scope；若当前处于已结束的 `failed` 态，则消费该结局使状态回到 `idle`，同时**保留 `lastError`**；若正处于拆除途中，不重复触发，由进行中的拆除自然结算。调用 `stop()` 也会取消尚未执行的推迟启动。
-- **`remove()`**：幂等。标记注入已移除，取消推迟启动；活着的轮次立刻停止，已结算的结局直接消费；随后在 flush 阶段从注册表注销并触发 `injection-removed`。即使正在拆除途中，`remove()` 也会立刻生效，不等待拆除完成。
+- **`start()`**：新一轮启动时清空 `lastError`。如果注入正在运行则无操作；根 Scope 正在停止时，等待该轮结算后再启动，即使上一轮失败也会启动。仅当注入已移除或已经运行时才放弃推迟启动。如果注入已移除则抛 `MAKOO_INJECTION_REMOVED`；如果实例已关闭则抛 `MAKOO_INSTANCE_DISPOSED`。
+- **`stop()`**：若当前轮正在运行，则停止根 Scope；若根 Scope 已结算为 `failed`，则消费该结局使状态回到 `idle`，同时**保留 `lastError`**；若拆除仍在进行，则让该轮自然结算。调用 `stop()` 也会取消尚未执行的推迟启动。
+- **`remove()`**：幂等。标记注入已移除并取消推迟启动；停止仍存活的轮次或消费已结算的结局；随后在 flush 阶段从注册表注销并触发 `injection-removed`，不等待拆除完成。
 
 ### 5.2 组件
 
@@ -208,7 +208,7 @@ stateDiagram-v2
     failed --> waiting: start()，清空 lastError
 ```
 
-组件进入 `mounted` 表示自身挂载完成且附属监听均已启动，但附属监听此时可能仍在等待各自的目标；若附属监听随后超时或绑定失败，组件会转为 `failed`。目标离开并开启 `reinject` 时，重扫发生在同一操作内：如果新目标已在页面上，订阅者只会看到最终的 `mounted`，不会看到瞬时的 `waiting`。清理失败后允许再次 `start()`，新一轮会自动跳过被残留锁锁住的元素。
+组件进入 `mounted` 表示自身挂载完成且附属监听均已启动，但附属监听此时可能仍在等待各自的目标；若附属监听随后超时或绑定失败，组件会转为 `failed`。清理失败后允许再次 `start()`，新一轮会自动跳过被残留锁锁住的元素。
 
 ### 5.3 独立监听与附属监听
 
@@ -284,7 +284,7 @@ sequenceDiagram
     F->>Obs: 若本次为 dispose，发送 instance-disposed
 ```
 
-- **阶段 ① 推迟的 start**：执行在过渡期间被延后的 `start()`，每个启动运行在自己的操作内。若执行时该注入已移除、已在运行，或上一轮以错误结束，则放弃本次推迟启动。
+- **阶段 ① 推迟的 start**：根 Scope 停止期间被延后的 `start()`，会在该轮结算后各自在独立操作中执行。仅当注入已移除或已经运行时才放弃推迟启动。
 - **阶段 ② 注销与移除通知**：从注册表删除对应注入，仅当注册表中仍是该对象本身时才删除，以免误删同一操作内新 `apply` 的同名替换注入；随后同步发出 `injection-removed`。被移除的注入在阶段 ③ 仍会收到最后一次状态通知，之后才从通知表移除。
 - **阶段 ③ 状态通知**：按注入注册顺序遍历被标脏的注入。每个注入先通知根状态单元，再按创建顺序通知其附属监听或 Child 的状态单元。每个状态单元仅在 `(status, lastError)` 与上次投递不同时才调用订阅者。已退役的 Child 完成此次投递后被丢弃。
 
@@ -306,7 +306,7 @@ sequenceDiagram
 | 分类 | 触发场景 | 去向 | Core 错误码 |
 |---|---|---|---|
 | `configuration` | 声明批量校验失败，或注入种类在 setup 上下文外误用内部原语 | 同步抛给调用方；若发生在某个 Scope 的 `setup` 内，也会导致该 Scope 失败 | `MAKOO_DECLARATION_INVALID`、`MAKOO_INJECTION_NAME_CONFLICT`、`MAKOO_CALL_OUTSIDE_SETUP`、`MAKOO_CALL_OUTSIDE_MATCH`、`MAKOO_STATE_NODE_ALREADY_BOUND` |
-| `control` | 外部查询或控制调用的名称或状态无效 | 同步抛给调用方 | `MAKOO_ATTACHED_LISTENER_NOT_FOUND`、`MAKOO_INJECTION_NOT_FOUND`、`MAKOO_INJECTION_REMOVED`、`MAKOO_INSTANCE_DISPOSED` |
+| `control` | 外部查询或控制调用的名称或状态无效，或在 mount、unmount 中调用控制方法 | 同步抛给调用方 | `MAKOO_ATTACHED_LISTENER_NOT_FOUND`、`MAKOO_CALL_INSIDE_SCOPE_CALLBACK`、`MAKOO_INJECTION_NOT_FOUND`、`MAKOO_INJECTION_REMOVED`、`MAKOO_INSTANCE_DISPOSED` |
 | `execution` | 导致一轮运行或一次 Child 挂载失败 | 写入 `lastError`，状态转为 `failed`，打印到控制台；Child 独立失败额外发 `diagnostic`，不影响组 | `MAKOO_TARGET_WAIT_TIMEOUT`、`MAKOO_TARGET_DETACHED`、`MAKOO_MOUNT_FAILED`、`MAKOO_LISTENER_BIND_FAILED`、`MAKOO_ATTACHED_LISTENER_FAILED` |
 | `cleanup` | 拆除步骤抛错，无法确认页面无残留 | 对元素加残留锁；连同失败原因汇总为 `MAKOO_INJECTION_CLEANUP_FAILED` 写入 `lastError`；`dispose` 时进一步汇总为 `MAKOO_INSTANCE_CLEANUP_FAILED` | `MAKOO_UNMOUNT_FAILED`、`MAKOO_CONTAINER_REMOVE_FAILED`、`MAKOO_LISTENER_UNBIND_FAILED`、`MAKOO_MOUNT_CLEANUP_FAILED` 及两个汇总码 |
 | `callback` | 外部回调抛错：事件处理函数（含返回的 Promise 被拒绝）、状态订阅者、实例观察者 | 打印到控制台并发 `diagnostic`；不改变状态，不中断后续订阅者 | `MAKOO_LISTENER_CALLBACK_FAILED`、`MAKOO_STATE_SUBSCRIBER_FAILED`、`MAKOO_INSTANCE_OBSERVER_FAILED` |

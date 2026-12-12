@@ -6,8 +6,17 @@ const boom = (label: string) => () => {
 	throw new Error(label);
 };
 
-const createRootScope = (options: Omit<ScopeOptions, 'setup'> = {}) =>
-	createScope({ ...options, changed: () => {}, operation: (run) => run(), setup: () => {} });
+const createRootScope = (
+	options: Omit<ScopeOptions, 'setup'> = {},
+	scopeCallbacks = { depth: 0 }
+) =>
+	createScope({
+		...options,
+		changed: () => {},
+		scopeCallbacks,
+		operation: (run) => run(),
+		setup: () => {}
+	});
 
 describe('scope', () => {
 	describe('stop order and aggregation', () => {
@@ -377,24 +386,29 @@ describe('scope', () => {
 	});
 
 	describe('in-operation tracking', () => {
-		it('reports the tree as busy during setup but not during asynchronous cleanup', async () => {
-			const seen: boolean[] = [];
-			const scope = createRootScope();
+		it('counts scope callbacks during setup, cleanup invocation, and seal reporting', async () => {
+			const scopeCallbacks = { depth: 0 };
+			const seen: number[] = [];
+			const scope = createRootScope(
+				{ ended: () => seen.push(scopeCallbacks.depth) },
+				scopeCallbacks
+			);
 			scope.spawn({
 				setup: (s) => {
-					seen.push(scope.isTransitioning);
-					s.onCleanup(() => {
-						seen.push(scope.isTransitioning);
+					seen.push(scopeCallbacks.depth);
+					s.onCleanup(async () => {
+						seen.push(scopeCallbacks.depth);
+						await Promise.resolve();
+						seen.push(scopeCallbacks.depth);
 					});
 				}
 			});
-			seen.push(scope.isTransitioning);
+			expect(scopeCallbacks.depth).toBe(0);
 			scope.stop();
-			seen.push(scope.isTransitioning);
 			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
 
-			// Order: inside setup → after spawn → during async cleanup → after stop
-			expect(seen).toEqual([true, false, false, false]);
+			expect(seen).toEqual([1, 1, 0, 1]);
+			expect(scopeCallbacks.depth).toBe(0);
 		});
 	});
 });

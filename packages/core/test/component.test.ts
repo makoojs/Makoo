@@ -510,68 +510,6 @@ describe('single component injection', () => {
 		expect(fresh.querySelector('div')).toBeInstanceOf(HTMLElement);
 	});
 
-	it.each([
-		false,
-		true
-	])('continues a batch after an earlier mount removes a later feature, replacement=%s', async (replace) => {
-		const host = document.createElement('button');
-		host.id = 'host';
-		document.body.append(host);
-		const removedCallback = vi.fn();
-		const replacementCallback = vi.fn();
-		const thirdCallback = vi.fn();
-		let removed: ListenerInjection | undefined;
-		const core = createMakoo();
-		const plainAdapter = adapter(() => {
-			removed = core.listener('second');
-			removed.remove();
-			if (replace) {
-				core.apply([
-					listen({
-						name: 'second',
-						listenAt: '#host',
-						type: 'click',
-						callback: replacementCallback
-					})
-				]);
-				const replacement = core.listener('second');
-				handles.push(replacement);
-				replacement.stop();
-			}
-			return 'handle';
-		});
-		expect(() =>
-			core.apply([
-				inject({ name: 'first', injectAt: '#host', adapter: plainAdapter, component: {} }),
-				listen({
-					name: 'second',
-					listenAt: '#host',
-					type: 'click',
-					callback: removedCallback
-				}),
-				listen({ name: 'third', listenAt: '#host', type: 'click', callback: thirdCallback })
-			])
-		).not.toThrow();
-		handles.push(componentOf(core, 'first'), core.listener('third'));
-		expect(() => removed?.start()).toThrow(/was removed/);
-		expect(core.listener('third').status).toBe('bound');
-		if (replace) {
-			expect(core.listener('second')).not.toBe(removed);
-			await vi.waitFor(() => expect(core.listener('second').status).toBe('idle'), {
-				interval: 1
-			});
-			expect(core.listener('second').status).toBe('idle');
-		} else {
-			expect(() => core.listener('second')).toThrow(
-				expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
-			);
-		}
-		host.click();
-		expect(removedCallback).not.toHaveBeenCalled();
-		expect(replacementCallback).not.toHaveBeenCalled();
-		expect(thirdCallback).toHaveBeenCalledOnce();
-	});
-
 	it('shares the feature namespace and leaves a mount failure inside its own feature', async () => {
 		const button = document.createElement('button');
 		button.className = 'play';

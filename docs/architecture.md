@@ -113,7 +113,7 @@ Scope is the lifecycle backbone of the runtime, independent of both the DOM and 
   - `escalate`: if a child ends with an error or cleanup errors while its parent is still live, the parent ends as `failed`. An execution error may be mapped during escalation (for example, an Attached Listener failure maps to `MAKOO_ATTACHED_LISTENER_FAILED`), while the child's own outcome keeps the original error; cleanup-only escalation is not mapped.
   - `isolate`: a child ending on its own does not affect a live parent.
   - One invariant holds under both policies: **whenever a parent ends and tears down its children, every child's cleanup errors fold into the parent's outcome**.
-- **Transitioning**: while any Scope in the tree is running `setup` or reporting a seal, the whole tree is transitioning. The awaited steps of a teardown are not part of a transition; the ending Scope's status (`stopping`) covers them. Calling `start()` during a transition does not interrupt it; the start is deferred to flush.
+- **No control calls inside mount or unmount**: while an adapter's mount or unmount is running, calling `start()`/`stop()`/`remove()` on any injection, or `dispose()`, throws `MAKOO_CALL_INSIDE_SCOPE_CALLBACK`. Code after an `await` inside an async unmount is not restricted.
 
 ### 3.2 Scope Hierarchy by Injection Kind
 
@@ -187,9 +187,9 @@ Status is never stored separately; every read derives it from the Scope:
 
 How controls interact with `lastError`:
 
-- **`start()`**: clears `lastError` when starting a new round. No-op if already running; defers to flush if the Scope tree is transitioning; throws `MAKOO_INJECTION_REMOVED` if removed; throws `MAKOO_INSTANCE_DISPOSED` if the instance is disposed.
-- **`stop()`**: stops the root Scope if live; if the root Scope is already settled in `failed`, consumes that outcome so status returns to `idle` while **keeping `lastError`**; if mid-teardown, acts as a no-op and lets the in-flight teardown settle naturally. Also cancels any pending deferred start.
-- **`remove()`**: idempotent. Marks the injection removed and cancels any deferred start; stops a live round or consumes a settled outcome; queues registry removal and `injection-removed` for flush. Even mid-teardown, `remove()` takes effect immediately without waiting for teardown to finish.
+- **`start()`**: clears `lastError` when starting a new round. No-op if already running; while the root Scope is stopping, waits for that round to settle and then launches, even if it failed. The deferred start is dropped only if the injection was removed or is already running. Throws `MAKOO_INJECTION_REMOVED` if removed and `MAKOO_INSTANCE_DISPOSED` if the instance is disposed.
+- **`stop()`**: stops the root Scope if live; if the root Scope has settled in `failed`, consumes that outcome so status returns to `idle` while **keeping `lastError`**. While teardown is in progress, lets the round settle naturally. Also cancels any pending deferred start.
+- **`remove()`**: idempotent. Marks the injection removed and cancels any deferred start; stops a live round or consumes a settled outcome; queues registry removal and `injection-removed` for flush without waiting for teardown to finish.
 
 ### 5.2 Component
 
@@ -208,7 +208,7 @@ stateDiagram-v2
     failed --> waiting: start(), lastError cleared
 ```
 
-`mounted` means the component is mounted and every Attached Listener has started, though an Attached Listener may still be waiting for its own target; if it later times out or fails to bind, the Component becomes `failed`. On a clean leave with `reinject`, the rescan runs inside the same operation: if another target is already present, subscribers see only `mounted` and never the transient `waiting`. After a cleanup failure, `start()` is still allowed and the new round skips residue-locked elements.
+`mounted` means the component is mounted and every Attached Listener has started, though an Attached Listener may still be waiting for its own target; if it later times out or fails to bind, the Component becomes `failed`. After a cleanup failure, `start()` is still allowed and the new round skips residue-locked elements.
 
 ### 5.3 Standalone Listener and Attached Listener
 
@@ -284,7 +284,7 @@ sequenceDiagram
     F->>Obs: on dispose: emit instance-disposed
 ```
 
-- **Phase ① Deferred starts**: runs starts that were deferred while a Scope tree was transitioning, each inside its own operation. A deferred start is dropped if the injection has since been removed, is already running, or ended its previous round with errors.
+- **Phase ① Deferred starts**: runs starts deferred while the root Scope was stopping, each inside its own operation after that round settles. A deferred start is dropped only if the injection has since been removed or is already running.
 - **Phase ② Unregister and removal notices**: removes the injection from the registry only if the registry still holds that exact object (protecting a same-named replacement applied in the same operation), then synchronously emits `injection-removed`. Removed injections stay tracked through Phase ③ so they still receive their final state notification before being untracked.
 - **Phase ③ State notifications**: iterates dirty injections in registration order. For each injection, the root state unit delivers first, followed by its nested units (attached listeners or Children) in creation order. A unit notifies its subscribers only when `(status, lastError)` differs from the last delivered snapshot. Retired Children are dropped after their final delivery.
 
@@ -306,7 +306,7 @@ All errors are `MakooError` instances carrying `code`, `category`, and `details`
 | Category | When | Destination | Core Error Codes |
 |---|---|---|---|
 | `configuration` | Batch declaration validation fails, or an injection kind misuses internal setup primitives | Thrown synchronously to caller; if thrown inside a Scope's `setup`, that Scope also fails | `MAKOO_DECLARATION_INVALID`, `MAKOO_INJECTION_NAME_CONFLICT`, `MAKOO_CALL_OUTSIDE_SETUP`, `MAKOO_CALL_OUTSIDE_MATCH`, `MAKOO_STATE_NODE_ALREADY_BOUND` |
-| `control` | External lookup or control call is invalid for the name or state | Thrown synchronously to caller | `MAKOO_ATTACHED_LISTENER_NOT_FOUND`, `MAKOO_INJECTION_NOT_FOUND`, `MAKOO_INJECTION_REMOVED`, `MAKOO_INSTANCE_DISPOSED` |
+| `control` | External lookup or control call is invalid for the name or state, or a control call is made inside mount or unmount | Thrown synchronously to caller | `MAKOO_ATTACHED_LISTENER_NOT_FOUND`, `MAKOO_CALL_INSIDE_SCOPE_CALLBACK`, `MAKOO_INJECTION_NOT_FOUND`, `MAKOO_INJECTION_REMOVED`, `MAKOO_INSTANCE_DISPOSED` |
 | `execution` | Ends a round or a Child mount | Written to `lastError`, status becomes `failed`, logged to console; standalone Child failure also emits `diagnostic` without affecting its group | `MAKOO_TARGET_WAIT_TIMEOUT`, `MAKOO_TARGET_DETACHED`, `MAKOO_MOUNT_FAILED`, `MAKOO_LISTENER_BIND_FAILED`, `MAKOO_ATTACHED_LISTENER_FAILED` |
 | `cleanup` | A teardown step throws, leaving Core unable to confirm no residue remains | Residue-locks the element; aggregated with any execution error into `MAKOO_INJECTION_CLEANUP_FAILED` on `lastError`; further aggregated into `MAKOO_INSTANCE_CLEANUP_FAILED` on `dispose` | `MAKOO_UNMOUNT_FAILED`, `MAKOO_CONTAINER_REMOVE_FAILED`, `MAKOO_LISTENER_UNBIND_FAILED`, `MAKOO_MOUNT_CLEANUP_FAILED`, plus the two aggregate codes |
 | `callback` | External code called by Core throws: event handlers (sync throw or rejected Promise), state subscribers, instance observers | Logged to console and emitted as `diagnostic`; status stays unchanged and remaining subscribers still run | `MAKOO_LISTENER_CALLBACK_FAILED`, `MAKOO_STATE_SUBSCRIBER_FAILED`, `MAKOO_INSTANCE_OBSERVER_FAILED` |

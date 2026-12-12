@@ -12,7 +12,13 @@ import { createScope, type Scope, type ScopeOptions } from '../../src/runtime/sc
 const live: Scope[] = [];
 
 const createRootScope = (options: Omit<ScopeOptions, 'setup'> = {}) =>
-	createScope({ ...options, changed: () => {}, operation: (run) => run(), setup: () => {} });
+	createScope({
+		...options,
+		changed: () => {},
+		scopeCallbacks: { depth: 0 },
+		operation: (run) => run(),
+		setup: () => {}
+	});
 
 function createTestBed() {
 	const operation = <T>(run: () => T): T => run();

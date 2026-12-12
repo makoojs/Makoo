@@ -190,6 +190,33 @@ describe('injectEach', () => {
 		expect(badges.children[1]?.status).toBe('mounted');
 	});
 
+	it('rejects Child.stop inside its mount', () => {
+		addBadge('a');
+		let caught: unknown;
+		const core = createMakoo();
+		const plainAdapter = adapter(({ injection }) => {
+			if (injection.kind !== 'component-child') throw new Error('Expected a Child');
+			try {
+				injection.stop();
+			} catch (error) {
+				caught = error;
+			}
+			return 'handle';
+		});
+		core.apply([
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
+		]);
+		const badges = eachInjection(core, 'badges');
+		handles.push(badges);
+
+		expect(caught).toMatchObject({
+			code: 'MAKOO_CALL_INSIDE_SCOPE_CALLBACK',
+			category: 'control',
+			details: { call: 'stop' }
+		});
+		expect(badges.children[0]?.status).toBe('mounted');
+	});
+
 	it('omits children on single-match component injections', () => {
 		const host = document.createElement('section');
 		host.id = 'host';

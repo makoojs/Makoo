@@ -21,6 +21,7 @@ function createHarness() {
 	);
 	const diagnostics: { error: MakooError; name?: string; child?: string }[] = [];
 	const mounts: MountTarget[] = [];
+	const scopeCallbacks = { depth: 0 };
 	const host: InjectionHost = {
 		defer: ops.defer,
 		dirty: ops.dirty,
@@ -28,6 +29,13 @@ function createHarness() {
 		removed: ops.removed,
 		track: ops.track,
 		assertOpen: () => {},
+		scopeCallbacks,
+		assertOutsideScopeCallback: (call) => {
+			if (scopeCallbacks.depth > 0)
+				throw coreErrors.createThrowable('MAKOO_CALL_INSIDE_SCOPE_CALLBACK', {
+					details: { call }
+				});
+		},
 		diagnostic: (error, name, child) => diagnostics.push({ error, name, child }),
 		getLocks: () => ({ isLocked: () => false, lock: () => {} }),
 		mount: (target) => mounts.push(target),
@@ -275,25 +283,6 @@ describe('state node', () => {
 		group.stop();
 		await vi.waitFor(() => expect(group.children[1].status).toBe('idle'));
 		expect(diagnostics).toHaveLength(1);
-	});
-
-	it('skips launch when the current scope has already ended', async () => {
-		const { spawn } = createHarness();
-		const round = vi.fn();
-		const injection: BaseInjection = spawn((_r, injectionContext) => {
-			const node = injectionContext.stateNode({ name: 'inner', active: 'bound' });
-			return {
-				expose: {},
-				setup() {
-					injection.stop();
-					node.launch(round, (cause) => cause as MakooError);
-				}
-			};
-		});
-		injection.start();
-		await vi.waitFor(() => expect(injection.status).toBe('idle'));
-		expect(round).not.toHaveBeenCalled();
-		expect(injection.status).toBe('idle');
 	});
 
 	it('rejects a setup context from another round even while a different setup is running', () => {

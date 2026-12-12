@@ -98,10 +98,7 @@ export function mount(target: MountTarget, options: MountOptions): void {
 		});
 	});
 
-	if (
-		!scope.isEnded &&
-		(!element.isConnected || !container.isConnected || !element.contains(container))
-	) {
+	if (!element.isConnected || !container.isConnected || !element.contains(container)) {
 		appearance.leave();
 	}
 }
