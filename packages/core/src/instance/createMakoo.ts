@@ -107,7 +107,6 @@ export function createMakoo(): MakooRuntime {
 				// Only component kinds mount; their declarations carry a MountAdapter.
 				adapter: declaration.adapter as MountAdapter,
 				component: declaration.component,
-				diagnostic: (error) => host.diagnostic(error, target.name),
 				listener: (name) => getListenerInjection(name),
 				observer,
 				props: declaration.props

@@ -124,9 +124,7 @@ const coreErrorTable = {
 	},
 	MAKOO_UNMOUNT_FAILED: {
 		category: 'cleanup',
-		message: (d: { name: string; timeout?: number }) =>
-			`Failed to unmount "${d.name}"` +
-			(d.timeout === undefined ? '' : ` (not settled within ${d.timeout} ms)`)
+		message: (d: { name: string }) => `Failed to unmount "${d.name}"`
 	},
 
 	// callback：订阅者、观察者、事件处理函数错误，只发 diagnostic
