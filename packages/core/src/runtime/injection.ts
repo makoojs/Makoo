@@ -32,7 +32,7 @@ export type InjectionHost = {
 	/** Marks an injection as possibly changed; recomputed once at flush via its registered delivery function. */
 	dirty(injection: BaseInjection): void;
 	operation<T>(run: () => T): T;
-	/** Queues a removed injection for registry removal at flush (`injection-removed`). */
+	/** Marks an injection removed until it settles, then unregisters it and emits `injection-removed`. */
 	removed(injection: BaseInjection): void;
 	/** Registers an injection and its deliver function; flush notifies in registration order. */
 	track(injection: BaseInjection, deliver: () => void): void;
@@ -216,13 +216,13 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 /**
  * The instance operation machinery: every command/mutation/timer enters through
  * `operation`, and only the outermost one flushes — deferred starts first, then
- * removals, then merged notifications in registration order.
+ * settled removals, then merged notifications in registration order.
  */
 export function createOperationContext(
 	onRemoved: (injection: BaseInjection) => void,
 	onFlushed: () => void
 ): OperationContext {
-	// Pending queues drained at the outermost operation: starts, removals, then notifications.
+	// Ready work runs at the outermost operation: starts, settled removals, then notifications.
 	const deferredTasks: (() => boolean)[] = [];
 	const dirtyInjections = new Set<BaseInjection>();
 	let isFlushing = false;
@@ -250,7 +250,7 @@ export function createOperationContext(
 			}
 		},
 		removed(injection: BaseInjection) {
-			// This injection was removed: unregister it in flush phase ② and emit injection-removed.
+			// Handled in flush phase ② once it settles.
 			removedInjections.add(injection);
 		},
 		track(injection: BaseInjection, deliver: () => void) {
@@ -272,7 +272,7 @@ export function createOperationContext(
 			let currentTasksLen = 0;
 			while (
 				deferredTasks.length > currentTasksLen ||
-				removedInjections.size ||
+				[...removedInjections].some((injection) => injection.status !== 'stopping') ||
 				dirtyInjections.size
 			) {
 				// Flush phase ①: deferred starts run inside their own operations; kept ones stay in order.
@@ -281,9 +281,10 @@ export function createOperationContext(
 					else index++;
 				}
 				currentTasksLen = deferredTasks.length;
-				// Flush phase ②: notify the instance of removals; they stay tracked until notified below.
+				// Flush phase ②: notify only settled removals; they stay tracked through phase ③.
 				const unregistered: BaseInjection[] = [];
 				for (const injection of removedInjections) {
+					if (injection.status === 'stopping') continue;
 					removedInjections.delete(injection);
 					unregistered.push(injection);
 					onRemoved(injection);
@@ -299,7 +300,7 @@ export function createOperationContext(
 					if (!tracked.has(injection)) dirtyInjections.delete(injection);
 				}
 			}
-			onFlushed();
+			if (removedInjections.size === 0) onFlushed();
 		} finally {
 			isFlushing = false;
 		}

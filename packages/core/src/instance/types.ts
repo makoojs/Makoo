@@ -7,10 +7,13 @@ import type { ListenerInjection } from '../injections/listen/listen';
 /**
  * An instance-level notice, delivered after the fact it reports has been committed.
  *
- * - `injection-removed`: a top-level injection finished cleanup and left the instance;
- *   `injection` is the injection object that left.
- * - `instance-disposed`: {@link MakooRuntime.dispose} finished tearing down every injection;
- *   `error` is the aggregate cleanup failure when one or more removals failed.
+ * - `injection-removed`: a top-level injection finished cleanup and left the instance; its
+ *   name stops resolving as soon as `remove()` is called, but this notice waits for its
+ *   unmount to finish, so notices follow the order teardowns finish. `injection` is the
+ *   injection object that left.
+ * - `instance-disposed`: {@link MakooRuntime.dispose} finished tearing down every injection,
+ *   including ones removed earlier that were still unmounting; `error` is the aggregate
+ *   cleanup failure when one or more of them failed.
  * - `diagnostic`: a failure reported outside the caller's control flow: a throwing status
  *   subscriber, event handler or observer handler, or a Child Injection that failed on its own
  *   (its status becomes `failed`); `name` is the owning injection (omitted when there is none),
@@ -72,8 +75,9 @@ export interface MakooRuntime {
 	observe(handler: ObservationHandler): () => void;
 	/**
 	 * Closes the instance and removes every injection in registration order in one outermost
-	 * operation. Cleanup failures are reported via `console.error` and the `instance-disposed`
-	 * notice's `error` (`MAKOO_INSTANCE_CLEANUP_FAILED`). Idempotent once disposed.
+	 * operation. The `instance-disposed` notice arrives after every removal settles. Cleanup
+	 * failures are reported via `console.error` and the notice's `error`
+	 * (`MAKOO_INSTANCE_CLEANUP_FAILED`). Idempotent once disposed.
 	 */
 	dispose(): void;
 }

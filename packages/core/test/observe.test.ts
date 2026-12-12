@@ -43,6 +43,41 @@ describe('instance observation', () => {
 		expect(notices).toEqual([{ type: 'injection-removed', name: 'panel', injection: panel }]);
 	});
 
+	it('holds injection-removed until a pending unmount settles', async () => {
+		const host = document.createElement('section');
+		host.id = 'host';
+		document.body.append(host);
+		let resolveUnmount: () => void = () => {};
+		const pendingUnmount = new Promise<void>((resolve) => {
+			resolveUnmount = resolve;
+		});
+		const core = createMakoo();
+		const plainAdapter = adapter(
+			() => 'handle',
+			() => pendingUnmount
+		);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
+		const notices: ObservationNotice[] = [];
+		core.observe((notice) => {
+			notices.push(notice);
+		});
+		const panel = core.injection('panel');
+		if (panel.kind !== 'component') throw new Error('Expected component');
+
+		panel.remove();
+		expect(panel.status).toBe('stopping');
+		expect(notices).toEqual([]);
+		expect(() => core.injection('panel')).toThrow(
+			expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
+		);
+
+		resolveUnmount();
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
+		expect(notices).toEqual([{ type: 'injection-removed', name: 'panel', injection: panel }]);
+	});
+
 	it('notifies injection-removed even when remove cleanup fails and locks the element', async () => {
 		const host = document.createElement('section');
 		host.id = 'host';
@@ -61,6 +96,8 @@ describe('instance observation', () => {
 		});
 		const panel = core.injection('panel');
 		if (panel.kind !== 'component') throw new Error('Expected component');
+		const statuses: string[] = [];
+		panel.subscribe(() => statuses.push(panel.status));
 		panel.remove();
 		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
 		expect(panel.status).toBe('failed');
@@ -69,6 +106,7 @@ describe('instance observation', () => {
 			expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
 		);
 		expect(notices).toEqual([{ type: 'injection-removed', name: 'panel', injection: panel }]);
+		expect(statuses).toEqual(['stopping', 'failed']);
 	});
 
 	it('does not notify after unsubscribe', async () => {
@@ -157,8 +195,8 @@ describe('instance observation', () => {
 			interval: 1
 		});
 		expect(notices).toEqual([
-			{ type: 'injection-removed', name: 'panel', injection: panel },
 			{ type: 'injection-removed', name: 'click', injection: click },
+			{ type: 'injection-removed', name: 'panel', injection: panel },
 			{ type: 'instance-disposed' }
 		]);
 		expect(() => core.observe(() => {})).toThrow(

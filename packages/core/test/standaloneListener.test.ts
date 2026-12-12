@@ -246,6 +246,7 @@ describe('standalone host listeners', () => {
 		await Promise.resolve();
 		expect(core.listener('play')).toBe(replacement);
 		expect(replacement.lastError).toBeUndefined();
+		await vi.waitFor(() => expect(replacement.status).toBe('bound'), { interval: 1 });
 		document.querySelector<HTMLButtonElement>('.host')?.click();
 		expect(callback).toHaveBeenCalledOnce();
 		replacement.remove();
@@ -273,7 +274,10 @@ describe('standalone host listeners', () => {
 		handle.remove();
 		await vi.waitFor(() => expect(handle.status).toBe('idle'), { interval: 1 });
 		expect(statuses).toEqual(['stopping', 'idle']);
-		expect(diagnostics).toEqual([{ code: 'MAKOO_STATE_SUBSCRIBER_FAILED', cause }]);
+		expect(diagnostics).toEqual([
+			{ code: 'MAKOO_STATE_SUBSCRIBER_FAILED', cause },
+			{ code: 'MAKOO_STATE_SUBSCRIBER_FAILED', cause }
+		]);
 		expect(reported).toHaveBeenCalledWith(
 			expect.objectContaining({ code: 'MAKOO_STATE_SUBSCRIBER_FAILED' })
 		);

@@ -299,9 +299,39 @@ describe('core disposal', () => {
 			'unmount:first',
 			'unmount:second',
 			'removed:first',
-			'removed:second',
 			'sub:first:idle',
+			'removed:second',
 			'sub:second:idle',
+			'instance-disposed'
+		]);
+	});
+
+	it('delivers diagnostics raised during teardown before instance-disposed', async () => {
+		const host = document.createElement('section');
+		host.id = 'host';
+		document.body.append(host);
+		const core = createMakoo();
+		const plainAdapter = adapter(() => 'handle');
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
+		const panel = componentOf(core, 'panel');
+		panel.subscribe(() => {
+			throw new Error('subscriber failed');
+		});
+		const order: string[] = [];
+		core.observe((notice) => {
+			order.push(
+				notice.type === 'diagnostic' ? `diagnostic:${notice.error.code}` : notice.type
+			);
+		});
+
+		core.dispose();
+		await vi.waitFor(() => expect(order).toContain('instance-disposed'), { interval: 1 });
+		expect(order).toEqual([
+			'diagnostic:MAKOO_STATE_SUBSCRIBER_FAILED',
+			'injection-removed',
+			'diagnostic:MAKOO_STATE_SUBSCRIBER_FAILED',
 			'instance-disposed'
 		]);
 	});

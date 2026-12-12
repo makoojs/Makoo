@@ -193,7 +193,7 @@ describe('injection', () => {
 			expect(injection.lastError).toBeUndefined();
 		});
 
-		it('makes remove idempotent and rejects start after removal', () => {
+		it('makes remove idempotent and rejects start after removal', async () => {
 			const harness = createHarness();
 			const { kind } = fakeKind();
 			const injection = harness.spawn('d', kind, 'a');
@@ -202,7 +202,7 @@ describe('injection', () => {
 			injection.remove();
 			injection.remove();
 
-			expect(harness.removed).toEqual([injection]);
+			await vi.waitFor(() => expect(harness.removed).toEqual([injection]));
 			expect(() => injection.start()).toThrow(
 				expect.objectContaining({ code: 'MAKOO_INJECTION_REMOVED' })
 			);

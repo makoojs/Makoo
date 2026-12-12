@@ -178,6 +178,7 @@ export function createMakoo(): MakooRuntime {
 	}
 
 	function registerDeclaration(routedDecl: RoutedDeclaration): { start(): void } {
+		const previous = injections.get(routedDecl.name);
 		const injection = createInjection(
 			routedDecl.resolved,
 			routedDecl.kind,
@@ -185,28 +186,36 @@ export function createMakoo(): MakooRuntime {
 			host
 		) as Injection;
 		injections.set(routedDecl.name, injection);
-		return {
-			start() {
-				// An earlier start in this batch may have removed or replaced this registration.
-				if (
-					injections.get(routedDecl.name) === injection &&
-					!operations.isRemoved(injection)
-				)
-					injection.start();
+		function start(): void {
+			if (previous?.status === 'stopping') {
+				// A same-name injection starts only after the removed one settles.
+				operations.defer(() => {
+					if (previous.status === 'stopping') return false;
+					start();
+					return true;
+				});
+				return;
 			}
-		};
+			// An earlier start in this batch may have removed or replaced this registration.
+			if (injections.get(routedDecl.name) === injection && !operations.isRemoved(injection))
+				injection.start();
+		}
+		return { start };
 	}
 
 	function getComponentInjection(name: string): ComponentInjection | ComponentEachInjection {
 		const injection = injections.get(name);
-		if (injection?.kind === 'component' || injection?.kind === 'component-each')
+		if (
+			(injection?.kind === 'component' || injection?.kind === 'component-each') &&
+			!operations.isRemoved(injection)
+		)
 			return injection;
 		throw coreErrors.createThrowable('MAKOO_INJECTION_NOT_FOUND', { details: { name } });
 	}
 
 	function getListenerInjection(name: string): ListenerInjection {
 		const injection = injections.get(name);
-		if (injection?.kind !== 'listener') {
+		if (injection?.kind !== 'listener' || operations.isRemoved(injection)) {
 			throw coreErrors.createThrowable('MAKOO_INJECTION_NOT_FOUND', { details: { name } });
 		}
 		return injection;
@@ -218,7 +227,7 @@ export function createMakoo(): MakooRuntime {
 		disposed = true;
 		disposeErrors = [];
 		operations.operation(() => {
-			// Tear down in registration order so injection-removed notices stay deterministic.
+			// Teardown starts in registration order; removal notices follow settlement order.
 			for (const injection of [...injections.values()]) injection.remove();
 		});
 	}
