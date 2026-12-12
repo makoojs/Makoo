@@ -6,7 +6,6 @@ import { createScope, type Scope, type ScopeOutcome } from './scope';
 
 /** The top-level injection's unit: it owns the root scope that `start` and `stop` drive. */
 export type RootStateNode = {
-	readonly hasErrors: boolean;
 	readonly isRunning: boolean;
 	/** The root scope has started ending but has not sealed yet. */
 	readonly isStopping: boolean;
@@ -119,9 +118,6 @@ export function createStateTree(options: {
 		return {
 			deliver: () => notifier.deliver(diagnostic),
 			node: {
-				get hasErrors() {
-					return hasScopeErrors(scope?.outcome);
-				},
 				get isRunning() {
 					return scope !== undefined && !scope.isEnded;
 				},

@@ -15,6 +15,7 @@ function createHarness() {
 	const diagnostics: MakooError[] = [];
 	const open = { value: true };
 	const scopeCallbacks = { depth: 0 };
+	const removingInjections = new Set<BaseInjection>();
 	const ops = createOperationContext(
 		(injection) => removed.push(injection),
 		() => {}
@@ -24,8 +25,17 @@ function createHarness() {
 		defer: ops.defer,
 		dirty: ops.dirty,
 		operation: ops.operation,
-		removed: ops.removed,
 		track: ops.track,
+		removal: {
+			add: (injection) => {
+				removingInjections.add(injection);
+			},
+			delete: (injection) => {
+				removingInjections.delete(injection);
+				ops.removed(injection);
+			},
+			has: (name) => [...removingInjections].some((injection) => injection.name === name)
+		},
 		observer: createDomObserver(ops.operation),
 		scopeCallbacks,
 		assertOpen: () => {

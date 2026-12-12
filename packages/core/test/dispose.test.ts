@@ -336,6 +336,93 @@ describe('core disposal', () => {
 		]);
 	});
 
+	it('waits for a removed injection that is still unmounting before instance-disposed', async () => {
+		const host = document.createElement('section');
+		host.id = 'host';
+		document.body.append(host);
+		let resolveUnmount: () => void = () => {};
+		const pendingUnmount = new Promise<void>((resolve) => {
+			resolveUnmount = resolve;
+		});
+		const mount = vi.fn(() => 'handle');
+		const core = createMakoo();
+		const plainAdapter = adapter(mount, () => pendingUnmount);
+		const declaration = inject({
+			name: 'panel',
+			injectAt: '#host',
+			adapter: plainAdapter,
+			component: {}
+		});
+		core.apply([declaration]);
+		const previous = componentOf(core, 'panel');
+		previous.remove();
+		core.apply([declaration]);
+		const replacement = componentOf(core, 'panel');
+		expect(replacement.status).toBe('idle');
+
+		const notices: ObservationNotice[] = [];
+		core.observe((notice) => {
+			notices.push(notice);
+		});
+		core.dispose();
+		expect(notices).toEqual([
+			{ type: 'injection-removed', name: 'panel', injection: replacement }
+		]);
+
+		resolveUnmount();
+		await vi.waitFor(() => expect(notices).toHaveLength(3), { interval: 1 });
+		expect(notices).toEqual([
+			{ type: 'injection-removed', name: 'panel', injection: replacement },
+			{ type: 'injection-removed', name: 'panel', injection: previous },
+			{ type: 'instance-disposed' }
+		]);
+		expect(mount).toHaveBeenCalledOnce();
+	});
+
+	it('aggregates the cleanup failure of an injection removed before dispose', async () => {
+		const host = document.createElement('section');
+		host.id = 'host';
+		document.body.append(host);
+		let rejectUnmount: (cause: Error) => void = () => {};
+		const pendingUnmount = new Promise<void>((_resolve, reject) => {
+			rejectUnmount = reject;
+		});
+		const core = createMakoo();
+		const plainAdapter = adapter(
+			() => 'handle',
+			() => pendingUnmount
+		);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
+		const panel = componentOf(core, 'panel');
+		const notices: ObservationNotice[] = [];
+		core.observe((notice) => {
+			notices.push(notice);
+		});
+
+		panel.remove();
+		core.dispose();
+		expect(notices.some((notice) => notice.type === 'instance-disposed')).toBe(false);
+
+		rejectUnmount(new Error('unmount failed'));
+		await vi.waitFor(
+			() => expect(notices.some((notice) => notice.type === 'instance-disposed')).toBe(true),
+			{ interval: 1 }
+		);
+		expect(panel.status).toBe('failed');
+		const disposedNotice = notices.at(-1);
+		expect(disposedNotice).toMatchObject({
+			type: 'instance-disposed',
+			error: expect.objectContaining({
+				code: 'MAKOO_INSTANCE_CLEANUP_FAILED'
+			})
+		});
+		expect(
+			disposedNotice?.type === 'instance-disposed' && disposedNotice.error?.errors
+		).toContain(panel.lastError);
+	});
+
 	it('rejects dispose inside adapter.mount and allows top-level disposal', async () => {
 		const host = document.createElement('section');
 		host.id = 'host';

@@ -27,6 +27,7 @@ type RoutedDeclaration = {
 /** Creates an independent Core Instance with no injections. */
 export function createMakoo(): MakooRuntime {
 	const injections = new Map<string, Injection>();
+	const removingInjections = new Set<Injection>();
 	const observers = new Set<ObservationHandler>();
 	let disposed = false;
 	const scopeCallbacks = { depth: 0 };
@@ -58,10 +59,6 @@ export function createMakoo(): MakooRuntime {
 
 	const operations = createOperationContext(
 		(injection) => {
-			// Unregister only this injection — a later same-name replacement must stay; the
-			// removal notice still fires since the removed injection did leave the registry.
-			if (injections.get(injection.name) === injection) injections.delete(injection.name);
-			// Teardown has settled by phase ②; failed here means this removal's cleanup failed
 			if (disposeErrors && injection.status === 'failed')
 				disposeErrors.push(injection.lastError as MakooError);
 			emit({
@@ -71,7 +68,7 @@ export function createMakoo(): MakooRuntime {
 			});
 		},
 		() => {
-			if (!disposeErrors) return;
+			if (!disposeErrors || removingInjections.size) return;
 			const aggregate = disposeErrors.length
 				? coreErrors.createRecorded('MAKOO_INSTANCE_CLEANUP_FAILED', {
 						errors: disposeErrors
@@ -89,11 +86,21 @@ export function createMakoo(): MakooRuntime {
 		defer: operations.defer,
 		dirty: operations.dirty,
 		operation: operations.operation,
-		removed: operations.removed,
 		track: operations.track,
+		removal: {
+			add: (injection) => {
+				injections.delete(injection.name);
+				removingInjections.add(injection as Injection);
+			},
+			delete: (injection) => {
+				removingInjections.delete(injection as Injection);
+				operations.removed(injection);
+			},
+			has: (name) => [...removingInjections].some((injection) => injection.name === name)
+		},
 		assertOpen,
-		scopeCallbacks,
 		assertOutsideScopeCallback,
+		scopeCallbacks,
 		diagnostic: (error, name, child) =>
 			emit({
 				type: 'diagnostic',
@@ -146,11 +153,7 @@ export function createMakoo(): MakooRuntime {
 			});
 		}
 		const routedDecls = declarations.map(routeDeclaration);
-		// A removed injection's name is free even before the flush unregisters it — its
-		// replacement may already be applied inside the same outermost operation.
-		const injectionNames = new Set<string>();
-		for (const [key, injection] of injections)
-			if (!operations.isRemoved(injection)) injectionNames.add(key);
+		const injectionNames = new Set(injections.keys());
 		for (const declEntry of routedDecls) {
 			if (injectionNames.has(declEntry.name)) {
 				throw coreErrors.createThrowable('MAKOO_INJECTION_NAME_CONFLICT', {
@@ -178,7 +181,6 @@ export function createMakoo(): MakooRuntime {
 	}
 
 	function registerDeclaration(routedDecl: RoutedDeclaration): { start(): void } {
-		const previous = injections.get(routedDecl.name);
 		const injection = createInjection(
 			routedDecl.resolved,
 			routedDecl.kind,
@@ -186,36 +188,24 @@ export function createMakoo(): MakooRuntime {
 			host
 		) as Injection;
 		injections.set(routedDecl.name, injection);
-		function start(): void {
-			if (previous?.status === 'stopping') {
-				// A same-name injection starts only after the removed one settles.
-				operations.defer(() => {
-					if (previous.status === 'stopping') return false;
-					start();
-					return true;
-				});
-				return;
+		return {
+			start() {
+				// An earlier start in this batch may have removed or replaced this registration.
+				if (injections.get(routedDecl.name) === injection) injection.start();
 			}
-			// An earlier start in this batch may have removed or replaced this registration.
-			if (injections.get(routedDecl.name) === injection && !operations.isRemoved(injection))
-				injection.start();
-		}
-		return { start };
+		};
 	}
 
 	function getComponentInjection(name: string): ComponentInjection | ComponentEachInjection {
 		const injection = injections.get(name);
-		if (
-			(injection?.kind === 'component' || injection?.kind === 'component-each') &&
-			!operations.isRemoved(injection)
-		)
+		if (injection?.kind === 'component' || injection?.kind === 'component-each')
 			return injection;
 		throw coreErrors.createThrowable('MAKOO_INJECTION_NOT_FOUND', { details: { name } });
 	}
 
 	function getListenerInjection(name: string): ListenerInjection {
 		const injection = injections.get(name);
-		if (injection?.kind !== 'listener' || operations.isRemoved(injection)) {
+		if (injection?.kind !== 'listener') {
 			throw coreErrors.createThrowable('MAKOO_INJECTION_NOT_FOUND', { details: { name } });
 		}
 		return injection;

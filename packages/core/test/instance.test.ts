@@ -240,6 +240,83 @@ describe('core instance', () => {
 			await vi.waitFor(() => expect(replacement.status).toBe('idle'), { interval: 1 });
 		});
 
+		it('waits for every removed same-name generation before starting', async () => {
+			const host = document.createElement('section');
+			host.id = 'host';
+			document.body.append(host);
+			let resolveUnmount: () => void = () => {};
+			const pendingUnmount = new Promise<void>((resolve) => {
+				resolveUnmount = resolve;
+			});
+			const mount = vi.fn(() => 'handle');
+			const plainAdapter = adapter(mount, () => pendingUnmount);
+			const core = createMakoo();
+			const declaration = inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: plainAdapter,
+				component: {}
+			});
+			core.apply([declaration]);
+			const a1 = core.injection('panel');
+			const a1Container = host.querySelector('div');
+
+			a1.remove();
+			core.apply([declaration]);
+			const a2 = core.injection('panel');
+			a2.remove();
+			core.apply([declaration]);
+			const a3 = core.injection('panel');
+			expect(a3.status).toBe('idle');
+			expect(mount).toHaveBeenCalledOnce();
+			expect(host.querySelectorAll('div')).toHaveLength(1);
+			expect(host.querySelector('div')).toBe(a1Container);
+
+			resolveUnmount();
+			await vi.waitFor(() => expect(a3.status).toBe('mounted'), { interval: 1 });
+			expect(mount).toHaveBeenCalledTimes(2);
+			expect(host.querySelectorAll('div')).toHaveLength(1);
+			expect(host.querySelector('div')).not.toBe(a1Container);
+			a3.stop();
+			await vi.waitFor(() => expect(a3.status).toBe('idle'), { interval: 1 });
+		});
+
+		it('defers a manual start on a waiting replacement until the old one finishes', async () => {
+			const host = document.createElement('section');
+			host.id = 'host';
+			document.body.append(host);
+			let resolveUnmount: () => void = () => {};
+			const pendingUnmount = new Promise<void>((resolve) => {
+				resolveUnmount = resolve;
+			});
+			const mount = vi.fn(() => 'handle');
+			const plainAdapter = adapter(mount, () => pendingUnmount);
+			const core = createMakoo();
+			const declaration = inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: plainAdapter,
+				component: {}
+			});
+			core.apply([declaration]);
+			const previous = core.injection('panel');
+
+			previous.remove();
+			core.apply([declaration]);
+			const replacement = core.injection('panel');
+			expect(replacement.status).toBe('idle');
+			replacement.start();
+			expect(replacement.status).toBe('idle');
+			expect(mount).toHaveBeenCalledOnce();
+			expect(host.querySelectorAll('div')).toHaveLength(1);
+
+			resolveUnmount();
+			await vi.waitFor(() => expect(replacement.status).toBe('mounted'), { interval: 1 });
+			expect(mount).toHaveBeenCalledTimes(2);
+			replacement.stop();
+			await vi.waitFor(() => expect(replacement.status).toBe('idle'), { interval: 1 });
+		});
+
 		it('starts a same-name replacement after old unmount failure and skips the locked host', async () => {
 			const host = document.createElement('section');
 			host.id = 'host';
@@ -275,7 +352,7 @@ describe('core instance', () => {
 			await vi.waitFor(() => expect(replacement.status).toBe('idle'), { interval: 1 });
 		});
 
-		it('does not cancel a waiting same-name replacement when stopped', async () => {
+		it('cancels a waiting same-name start when the replacement is stopped', async () => {
 			const host = document.createElement('section');
 			host.id = 'host';
 			document.body.append(host);
@@ -303,10 +380,10 @@ describe('core instance', () => {
 			expect(replacement.status).toBe('idle');
 
 			resolveUnmount();
-			await vi.waitFor(() => expect(replacement.status).toBe('mounted'), { interval: 1 });
-			expect(mount).toHaveBeenCalledTimes(2);
-			replacement.stop();
-			await vi.waitFor(() => expect(replacement.status).toBe('idle'), { interval: 1 });
+			await vi.waitFor(() => expect(previous.status).toBe('idle'), { interval: 1 });
+			expect(replacement.status).toBe('idle');
+			expect(mount).toHaveBeenCalledOnce();
+			expect(host.querySelectorAll('div')).toHaveLength(0);
 		});
 
 		it('starts a same-name replacement immediately when the previous injection has settled', async () => {

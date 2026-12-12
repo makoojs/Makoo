@@ -22,12 +22,22 @@ function createHarness() {
 	const diagnostics: { error: MakooError; name?: string; child?: string }[] = [];
 	const mounts: MountTarget[] = [];
 	const scopeCallbacks = { depth: 0 };
+	const removingInjections = new Set<BaseInjection>();
 	const host: InjectionHost = {
 		defer: ops.defer,
 		dirty: ops.dirty,
 		operation: ops.operation,
-		removed: ops.removed,
 		track: ops.track,
+		removal: {
+			add: (injection) => {
+				removingInjections.add(injection);
+			},
+			delete: (injection) => {
+				removingInjections.delete(injection);
+				ops.removed(injection);
+			},
+			has: (name) => [...removingInjections].some((injection) => injection.name === name)
+		},
 		assertOpen: () => {},
 		scopeCallbacks,
 		assertOutsideScopeCallback: (call) => {

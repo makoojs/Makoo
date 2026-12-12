@@ -32,12 +32,19 @@ export type InjectionHost = {
 	/** Marks an injection as possibly changed; recomputed once at flush via its registered delivery function. */
 	dirty(injection: BaseInjection): void;
 	operation<T>(run: () => T): T;
-	/** Marks an injection removed until it settles, then unregisters it and emits `injection-removed`. */
-	removed(injection: BaseInjection): void;
 	/** Registers an injection and its deliver function; flush notifies in registration order. */
 	track(injection: BaseInjection, deliver: () => void): void;
 
 	// Instance services
+	/** Removed injections that have not finished tearing down. */
+	readonly removal: {
+		/** At `remove()`: releases the name now. */
+		add(injection: BaseInjection): void;
+		/** When teardown finished: `injection-removed` is announced at flush. */
+		delete(injection: BaseInjection): void;
+		/** Whether a removed injection with this name is still tearing down. */
+		has(name: string): boolean;
+	};
 	/** Throws `MAKOO_INSTANCE_DISPOSED` when the instance is closed; guards every launch (start and deferred start). */
 	assertOpen(): void;
 	readonly scopeCallbacks: { depth: number };
@@ -101,11 +108,9 @@ export type MountTarget = {
 	readonly name: string;
 };
 
-export type OperationContext = Pick<
-	InjectionHost,
-	'defer' | 'dirty' | 'operation' | 'removed' | 'track'
-> & {
-	isRemoved(injection: BaseInjection): boolean;
+export type OperationContext = Pick<InjectionHost, 'defer' | 'dirty' | 'operation' | 'track'> & {
+	/** Announces a finished removal with `injection-removed` at flush, then stops tracking it. */
+	removed(injection: BaseInjection): void;
 };
 
 /** One setup round's capabilities; `match`, `mount` and `onCleanup` act on the current scope. */
@@ -133,7 +138,10 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 
 	const tree = createStateTree({
 		active: injectionkind.active,
-		changed: () => host.dirty(injection),
+		changed: () => {
+			host.dirty(injection);
+			if (removed && !root.isStopping) host.removal.delete(injection);
+		},
 		host,
 		name
 	});
@@ -143,8 +151,7 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 	const launch = () => root.run(contribution.setup, injection);
 	const flushStart = () => {
 		if (!hasDeferredStart) return true;
-		// The previous round is still unmounting: start once it settles.
-		if (root.isStopping) return false;
+		if (root.isStopping || host.removal.has(name)) return false;
 		hasDeferredStart = false;
 		// A deferred start is dropped only when the injection was removed or is already running.
 		if (removed || root.isRunning) return true;
@@ -161,8 +168,8 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 			host.assertOutsideScopeCallback('start');
 			if (removed)
 				throw coreErrors.createThrowable('MAKOO_INJECTION_REMOVED', { details: { name } });
-			if (root.isStopping) {
-				// This injection is still unmounting: start once it settles.
+			if (root.isStopping || host.removal.has(name)) {
+				// Wait for this injection's previous round or a removed same-name injection to finish.
 				if (!hasDeferredStart) {
 					hasDeferredStart = true;
 					host.defer(flushStart);
@@ -181,14 +188,12 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 				// Removed injections are terminal: there is nothing left to stop.
 				if (removed) return;
 				hasDeferredStart = false;
-				if (root.scope?.outcome !== undefined) {
+				if (root.isRunning) root.scope?.stop();
+				else if (!root.isStopping) {
 					// Consume the settled outcome: failed → idle, lastError is kept.
 					root.consume();
 					host.dirty(injection);
-					return;
 				}
-				// Live: end it now. While stopping, the in-flight end delivers its outcome through ended.
-				root.scope?.stop();
 			});
 		},
 		remove() {
@@ -197,13 +202,13 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 				if (removed) return;
 				removed = true;
 				hasDeferredStart = false;
-				// Settled: consume it like stop(). Live: end it now. Mid-teardown: stop() is a
-				// no-op and the in-flight end settles the outcome; removal never waits for it.
-				if (root.scope?.outcome !== undefined) {
+				host.removal.add(injection);
+				if (root.isRunning) root.scope?.stop();
+				else if (!root.isStopping) {
 					root.consume();
 					host.dirty(injection);
-				} else root.scope?.stop();
-				host.removed(injection);
+					host.removal.delete(injection);
+				}
 			});
 		}
 	};
@@ -216,13 +221,13 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 /**
  * The instance operation machinery: every command/mutation/timer enters through
  * `operation`, and only the outermost one flushes — deferred starts first, then
- * settled removals, then merged notifications in registration order.
+ * removals, then merged notifications in registration order.
  */
 export function createOperationContext(
 	onRemoved: (injection: BaseInjection) => void,
 	onFlushed: () => void
 ): OperationContext {
-	// Ready work runs at the outermost operation: starts, settled removals, then notifications.
+	// Ready work runs at the outermost operation: starts, removals, then notifications.
 	const deferredTasks: (() => boolean)[] = [];
 	const dirtyInjections = new Set<BaseInjection>();
 	let isFlushing = false;
@@ -250,15 +255,12 @@ export function createOperationContext(
 			}
 		},
 		removed(injection: BaseInjection) {
-			// Handled in flush phase ② once it settles.
+			// Announced in flush phase ②; untracked after phase ③.
 			removedInjections.add(injection);
 		},
 		track(injection: BaseInjection, deliver: () => void) {
 			// Retain registration order for notification delivery.
 			tracked.set(injection, deliver);
-		},
-		isRemoved(injection: BaseInjection) {
-			return removedInjections.has(injection);
 		}
 	};
 
@@ -272,7 +274,7 @@ export function createOperationContext(
 			let currentTasksLen = 0;
 			while (
 				deferredTasks.length > currentTasksLen ||
-				[...removedInjections].some((injection) => injection.status !== 'stopping') ||
+				removedInjections.size ||
 				dirtyInjections.size
 			) {
 				// Flush phase ①: deferred starts run inside their own operations; kept ones stay in order.
@@ -281,26 +283,20 @@ export function createOperationContext(
 					else index++;
 				}
 				currentTasksLen = deferredTasks.length;
-				// Flush phase ②: notify only settled removals; they stay tracked through phase ③.
-				const unregistered: BaseInjection[] = [];
+				// Flush phase ②: announce finished removals; they stay tracked through phase ③.
+				const announced: BaseInjection[] = [];
 				for (const injection of removedInjections) {
-					if (injection.status === 'stopping') continue;
 					removedInjections.delete(injection);
-					unregistered.push(injection);
+					announced.push(injection);
 					onRemoved(injection);
 				}
 				// Flush phase ③: notify in registration order, including injections removed this round.
 				for (const [injection, deliver] of tracked) {
 					if (dirtyInjections.delete(injection)) deliver();
 				}
-				for (const injection of unregistered) tracked.delete(injection);
-				// Marks added mid-delivery survive to the next loop round while their injection is
-				// still tracked; only marks of untracked injections are dropped.
-				for (const injection of dirtyInjections) {
-					if (!tracked.has(injection)) dirtyInjections.delete(injection);
-				}
+				for (const injection of announced) tracked.delete(injection);
 			}
-			if (removedInjections.size === 0) onFlushed();
+			onFlushed();
 		} finally {
 			isFlushing = false;
 		}
