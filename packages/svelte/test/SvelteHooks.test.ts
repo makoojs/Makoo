@@ -374,7 +374,7 @@ describe('Svelte hook API', () => {
 		vi.restoreAllMocks();
 	});
 
-	it('returns kind, name, stop, and remove for a top-level component and removes it from inside Svelte', () => {
+	it('returns kind, name, stop, and remove for a top-level component and removes it from inside Svelte', async () => {
 		const core = createMakoo();
 		let received: MountedInjection | undefined;
 		core.apply([
@@ -399,10 +399,13 @@ describe('Svelte hook API', () => {
 		expect(() => injection.start()).toThrow(
 			expect.objectContaining({ code: 'MAKOO_INJECTION_REMOVED' })
 		);
-		expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0);
+		await vi.waitFor(
+			() => expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0),
+			{ interval: 1 }
+		);
 	});
 
-	it('returns only the Child stop command and stops that Child from inside Svelte', () => {
+	it('returns only the Child stop command and stops that Child from inside Svelte', async () => {
 		const core = createMakoo();
 		let received: MountedInjection | undefined;
 		core.apply([
@@ -421,10 +424,10 @@ describe('Svelte hook API', () => {
 		expect(received).toMatchObject({ kind: 'component-child', name: 'badges#0' });
 		expect(Object.keys(received ?? {}).sort()).toEqual(['kind', 'name', 'stop']);
 		document.querySelector<HTMLButtonElement>('#host button')?.click();
-		expect(each.children).toHaveLength(0);
+		await vi.waitFor(() => expect(each.children).toHaveLength(0), { interval: 1 });
 	});
 
-	it('rejects a missing attached listener in a component with Core details', () => {
+	it('rejects a missing attached listener in a component with Core details', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		const core = createMakoo();
 		core.apply([
@@ -439,13 +442,14 @@ describe('Svelte hook API', () => {
 		const missing = core.injection('missing-panel');
 		controls.push(missing);
 
+		await vi.waitFor(() => expect(missing.status).toBe('failed'), { interval: 1 });
 		expect(missing.lastError?.cause).toMatchObject({
 			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
 			details: { name: 'missing-panel', listener: 'missing' }
 		});
 	});
 
-	it('rejects attached listener lookup from an Each Child with a diagnostic', () => {
+	it('rejects attached listener lookup from an Each Child with a diagnostic', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		const core = createMakoo();
 		const notices: ObservationNotice[] = [];
@@ -463,24 +467,28 @@ describe('Svelte hook API', () => {
 		if (each.kind !== 'component-each') throw new Error('Expected a component-each');
 		controls.push(each);
 
-		expect(notices).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					type: 'diagnostic',
-					name: 'badges',
-					child: 'badges#0',
-					error: expect.objectContaining({
-						cause: expect.objectContaining({
-							code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
-							details: { name: 'badges#0', listener: 'play' }
+		await vi.waitFor(
+			() =>
+				expect(notices).toEqual(
+					expect.arrayContaining([
+						expect.objectContaining({
+							type: 'diagnostic',
+							name: 'badges',
+							child: 'badges#0',
+							error: expect.objectContaining({
+								cause: expect.objectContaining({
+									code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+									details: { name: 'badges#0', listener: 'play' }
+								})
+							})
 						})
-					})
-				})
-			])
+					])
+				),
+			{ interval: 1 }
 		);
 	});
 
-	it('rejects a standalone listener name through the attached listener hook', () => {
+	it('rejects a standalone listener name through the attached listener hook', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		const core = createMakoo();
 		core.apply([
@@ -501,6 +509,7 @@ describe('Svelte hook API', () => {
 		const externalPanel = core.injection('external-panel');
 		controls.push(core.listener('external'), externalPanel);
 
+		await vi.waitFor(() => expect(externalPanel.status).toBe('failed'), { interval: 1 });
 		expect(externalPanel.lastError?.cause).toMatchObject({
 			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
 			details: { name: 'external-panel', listener: 'external' }
@@ -595,7 +604,10 @@ describe('Svelte hook API', () => {
 		expect(document.querySelector('#host #attached')?.textContent).toBe('waiting');
 
 		component.stop();
-		expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0);
+		await vi.waitFor(
+			() => expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0),
+			{ interval: 1 }
+		);
 		addButton('play');
 		addButton('late');
 		await vi.waitFor(() => expect(standalone.status).toBe('bound'));
@@ -611,7 +623,7 @@ describe('Svelte hook API', () => {
 		'panel',
 		'play',
 		'missing'
-	])('does not resolve %s through the standalone listener hook', (name) => {
+	])('does not resolve %s through the standalone listener hook', async (name) => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		const core = createMakoo();
 		core.apply([
@@ -630,6 +642,7 @@ describe('Svelte hook API', () => {
 		const injection = core.injection('panel');
 		controls.push(core.listener('save'), injection);
 
+		await vi.waitFor(() => expect(injection.status).toBe('failed'), { interval: 1 });
 		expect(injection.lastError?.cause).toMatchObject({
 			code: 'MAKOO_INJECTION_NOT_FOUND',
 			details: { name }
@@ -661,7 +674,7 @@ describe('Svelte hook API', () => {
 	] as const)('propagates Svelte getContext errors when %s is called outside component initialization', (_name, useHook) => {
 		expect(useHook).toThrow(
 			expect.objectContaining({
-				message: expect.stringMatching(/^lifecycle_outside_component\n/)
+				message: expect.stringContaining('lifecycle_outside_component')
 			})
 		);
 	});

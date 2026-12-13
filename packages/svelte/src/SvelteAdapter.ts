@@ -6,9 +6,10 @@ import { makooContextKey } from './hooks';
  * The Svelte component adapter. Each mount renders the component into its own container,
  * where the Makoo hooks `useInjection()`, `useAttachedListener()`, and `useListener()` are available.
  *
- * Svelte runs component teardown asynchronously: an error thrown by an `$effect` teardown or
- * `onDestroy` rejects the promise returned by Svelte's `unmount`, which this adapter does not
- * await, so Core treats the unmount as successful.
+ * An error from an `$effect` teardown or `onDestroy` rejects the promise returned by Svelte's
+ * `unmount`; Core records it as `MAKOO_UNMOUNT_FAILED`, which fails that mount (the Component or
+ * the Each Child) and locks its host. After one throwing `onDestroy`, later ones do not run, as
+ * with Svelte directly. `outro` transitions are not used.
  *
  * @example
  * ```ts
@@ -24,7 +25,7 @@ export const svelteAdapter: SvelteMountAdapter = {
 		});
 	},
 	unmount(handle) {
-		void unmount(handle);
+		return unmount(handle);
 	}
 };
 

@@ -55,8 +55,8 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "test": "vitest run",
-    "test:adapters:dev": "cross-env NODE_ENV=development vitest run --project vue --project react --project preact",
-    "test:adapters:prod": "cross-env NODE_ENV=production vitest run --project vue --project react --project preact",
+    "test:adapters:dev": "cross-env NODE_ENV=development vitest run --project vue --project react --project preact --project svelte",
+    "test:adapters:prod": "cross-env NODE_ENV=production vitest run --project vue --project react --project preact --project svelte",
     "test:coverage": "vitest run --coverage",
     "test:mutation": "stryker run",
     "test:watch": "vitest"

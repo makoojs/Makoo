@@ -84,11 +84,13 @@ describe('Svelte components mounted by Core', () => {
 		const oldPanel = panelInjection();
 		expect(element('#host #attached').textContent).toBe('bound');
 		oldPanel.remove();
-		await Promise.resolve();
+		await vi.waitFor(() => expect(oldPanel.status).toBe('idle'), { interval: 1 });
 
 		await applyPanel({ attachedName: 'play' });
 		const replacement = panelInjection();
-		expect(element('#host #attached').textContent).toBe('bound');
+		await vi.waitFor(() => expect(element('#host #attached').textContent).toBe('bound'), {
+			interval: 1
+		});
 
 		expect(() => oldPanel.start()).toThrow(
 			expect.objectContaining({ code: 'MAKOO_INJECTION_REMOVED' })
@@ -98,8 +100,13 @@ describe('Svelte components mounted by Core', () => {
 		expect(element('#host #attached').textContent).toBe('bound');
 
 		element('#host button').click();
-		expect(replacement.status).toBe('idle');
-		expect(element('#host').childElementCount).toBe(0);
+		await vi.waitFor(
+			() => {
+				expect(replacement.status).toBe('idle');
+				expect(element('#host').childElementCount).toBe(0);
+			},
+			{ interval: 1 }
+		);
 	});
 
 	it('updates attached listener status through waiting, binding, and recovery', async () => {
@@ -136,7 +143,6 @@ describe('Svelte components mounted by Core', () => {
 		expect(element('#host #title').textContent).toBe('badge');
 
 		badges.remove();
-		expect(badges.children).toHaveLength(0);
-		await Promise.resolve();
+		await vi.waitFor(() => expect(badges.children).toHaveLength(0), { interval: 1 });
 	});
 });
