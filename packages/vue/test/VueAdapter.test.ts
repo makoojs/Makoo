@@ -182,6 +182,43 @@ describe('VueAdapter', () => {
 		await expect(vueAdapter.unmount(app)).rejects.toBe(cause);
 	});
 
+	it('routes later Vue errors to the plugin handler after a synchronous unmount failure', async () => {
+		document.body.innerHTML = '<section id="host"></section>';
+		const syncError = new Error('synchronous unmount failed');
+		const lateError = new Error('late Vue error');
+		const handler = vi.fn();
+		let mountedApp: App<Element> | undefined;
+		VuePlugin.use({
+			install(app) {
+				mountedApp = app;
+				app.config.errorHandler = handler;
+			}
+		});
+		const core = createMakoo();
+		cores.push(core);
+		core.apply([
+			inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: vueAdapter,
+				component: defineComponent({
+					setup() {
+						return () => h('p', 'panel');
+					}
+				})
+			})
+		]);
+		const app = mountedApp;
+		if (!app) throw new Error('Expected the Vue plugin to receive an app');
+		vi.spyOn(app, 'unmount').mockImplementationOnce(() => {
+			throw syncError;
+		});
+
+		await expect(vueAdapter.unmount(app)).rejects.toBe(syncError);
+		app.config.errorHandler?.(lateError, null, 'test');
+		expect(handler).toHaveBeenCalledWith(lateError, null, 'test');
+	});
+
 	it('routes late Vue unmount errors to the plugin handler after stop', async () => {
 		document.body.innerHTML = '<section id="host"></section>';
 		const lateError = new Error('late unmount error');
