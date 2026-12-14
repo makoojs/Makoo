@@ -74,12 +74,20 @@ export function useAttachedListener(name: string): PreactAttachedListener {
 /**
  * Returns a standalone listener with reactive status and lastError and its core commands.
  *
- * @throws `MAKOO_INJECTION_NOT_FOUND` when no standalone listener has that name.
+ * The lookup happens on the first call and again only when `name` changes. After removal, the view
+ * keeps following that registration: its `start()` throws `MAKOO_INJECTION_REMOVED`.
+ *
+ * @throws `MAKOO_INJECTION_NOT_FOUND` when no standalone listener has that name at lookup.
  * @throws `MAKOO_PREACT_HOOK_OUTSIDE_COMPONENT` without a Makoo Preact adapter context.
  */
 export function useListener(name: string): PreactListener {
 	const { listener } = useComponentContext();
-	const found = listener(name);
+	const [resolved, setResolved] = useState(() => ({ name, found: listener(name) }));
+	let found = resolved.found;
+	if (resolved.name !== name) {
+		found = listener(name);
+		setResolved({ name, found });
+	}
 	const status = useSnapshot(found.subscribe, () => found.status);
 	const lastError = useSnapshot(found.subscribe, () => found.lastError);
 	return useMemo(

@@ -582,7 +582,8 @@ describe('React hook API', () => {
 		expect(document.querySelector('#host p')?.textContent).toBe('bound/bound');
 	});
 
-	it('reads the replacement standalone listener on the next render', async () => {
+	it('keeps following the removed standalone listener after a same-name replacement', async () => {
+		const uncaught = listenForUncaughtErrors();
 		const core = createMakoo();
 		function Panel() {
 			const [, render] = useState(0);
@@ -626,12 +627,53 @@ describe('React hook API', () => {
 		controls.push(core.listener('save'));
 		document.querySelector<HTMLButtonElement>('#host #refresh')?.click();
 		await vi.waitFor(() =>
-			expect(document.querySelector('#host p')?.textContent).toBe('bound')
+			expect(document.querySelector('#host p')?.textContent).toBe('idle')
 		);
 
 		document.querySelector<HTMLButtonElement>('#host #stop')?.click();
-		await vi.waitFor(() => expect(core.listener('save').status).toBe('idle'));
-		expect(document.querySelector('#host p')?.textContent).toBe('idle');
+		expect(core.listener('save').status).toBe('bound');
+		expect(uncaught.errors).toEqual([]);
+		uncaught.stop();
+	});
+
+	it('looks up the standalone listener again when the name changes', async () => {
+		const core = createMakoo();
+		function Panel() {
+			const [name, setName] = useState('save');
+			const listener = useListener(name);
+			return createElement(
+				'div',
+				null,
+				createElement('p', null, listener.status),
+				createElement('button', {
+					id: 'switch',
+					type: 'button',
+					onClick: () => setName('load')
+				})
+			);
+		}
+		const saveTarget = document.createElement('button');
+		saveTarget.id = 'save';
+		document.body.append(saveTarget);
+		core.apply([
+			listen({ name: 'save', listenAt: '#save', type: 'click', callback: vi.fn() }),
+			listen({ name: 'load', listenAt: '#load', type: 'click', callback: vi.fn() }),
+			inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: reactAdapter,
+				component: Panel
+			})
+		]);
+		controls.push(core.injection('panel'), core.listener('save'), core.listener('load'));
+		await vi.waitFor(() =>
+			expect(document.querySelector('#host p')?.textContent).toBe('bound')
+		);
+
+		document.querySelector<HTMLButtonElement>('#host #switch')?.click();
+		await vi.waitFor(() =>
+			expect(document.querySelector('#host p')?.textContent).toBe('waiting')
+		);
 	});
 
 	it.each([

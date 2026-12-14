@@ -557,7 +557,7 @@ describe('Preact hook API', () => {
 		);
 	});
 
-	it('stops the replacement standalone listener through the updated hook', async () => {
+	it('keeps following the removed standalone listener after a same-name replacement', async () => {
 		const core = createMakoo();
 		let saveStop: (() => void) | undefined;
 		function Panel() {
@@ -601,8 +601,60 @@ describe('Preact hook API', () => {
 		});
 		await act(async () => document.querySelector<HTMLButtonElement>('#host button')?.click());
 		await act(async () => saveStop?.());
-		expect(core.listener('save').status).toBe('idle');
+		expect(core.listener('save').status).toBe('bound');
 		expect(document.querySelector<HTMLElement>('#host')?.textContent).toBe('idle');
+	});
+
+	it('looks up the standalone listener again when the name changes', async () => {
+		const core = createMakoo();
+		function Panel() {
+			const [name, setName] = useState('save');
+			const listener = useListener(name);
+			return h(
+				'div',
+				null,
+				h('p', null, listener.status),
+				h('button', { id: 'switch', type: 'button', onClick: () => setName('load') })
+			);
+		}
+		const save = listen({
+			name: 'save',
+			listenAt: '#save',
+			type: 'click',
+			callback: vi.fn()
+		});
+		const load = listen({
+			name: 'load',
+			listenAt: '#load',
+			type: 'click',
+			callback: vi.fn()
+		});
+		await act(async () => {
+			core.apply([
+				save,
+				load,
+				inject({
+					name: 'panel',
+					injectAt: '#host',
+					adapter: preactAdapter,
+					component: Panel
+				})
+			]);
+		});
+		controls.push(core.injection('panel'), core.listener('save'), core.listener('load'));
+		await act(async () => {
+			const target = document.createElement('button');
+			target.id = 'save';
+			document.body.append(target);
+		});
+		await vi.waitFor(() =>
+			expect(document.querySelector('#host p')?.textContent).toBe('bound')
+		);
+
+		await act(async () => document.querySelector<HTMLButtonElement>('#host #switch')?.click());
+		await vi.waitFor(() =>
+			expect(document.querySelector('#host p')?.textContent).toBe('waiting')
+		);
 	});
 
 	it.each([

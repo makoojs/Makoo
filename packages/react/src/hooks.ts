@@ -6,7 +6,7 @@ import {
 	type ListenerStatus,
 	type MountedInjection
 } from '@makoojs/core';
-import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
+import { createContext, useContext, useMemo, useState, useSyncExternalStore } from 'react';
 import { reactErrors } from './error';
 
 type MakooComponentContextValue = {
@@ -77,12 +77,20 @@ export function useAttachedListener(name: string): ReactAttachedListener {
 /**
  * Returns a standalone listener with reactive status and lastError and its core commands.
  *
- * @throws `MAKOO_INJECTION_NOT_FOUND` when no standalone listener has that name.
+ * The lookup happens on the first call and again only when `name` changes. After removal, the view
+ * keeps following that registration: its `start()` throws `MAKOO_INJECTION_REMOVED`.
+ *
+ * @throws `MAKOO_INJECTION_NOT_FOUND` when no standalone listener has that name at lookup.
  * @throws `MAKOO_REACT_HOOK_OUTSIDE_COMPONENT` without a Makoo React adapter context.
  */
 export function useListener(name: string): ReactListener {
 	const { listener } = useComponentContext();
-	const found = listener(name);
+	const [resolved, setResolved] = useState(() => ({ name, found: listener(name) }));
+	let found = resolved.found;
+	if (resolved.name !== name) {
+		found = listener(name);
+		setResolved({ name, found });
+	}
 	const status = useSyncExternalStore(
 		found.subscribe,
 		() => found.status,
