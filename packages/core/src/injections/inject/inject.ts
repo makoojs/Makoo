@@ -10,11 +10,14 @@ import type { ComponentDeclaration } from './declaration';
 /**
  * The run phase of a component.
  *
- * - `idle`: not started yet, or stopped.
+ * - `idle`: not started yet, or stopped. A `start()` (including the one `apply` issues)
+ *   leaves it here while a removed injection with the same name is still tearing down;
+ *   it starts once that one settles.
  * - `waiting`: looking for the mount target, mounting into it, or waiting for the previous
  *   mount to finish unmounting.
  * - `mounted`: mounted, with every attached listener started.
  * - `stopping`: stopped, and its cleanup (the adapter's unmount) has not settled yet.
+ *   A `start()` issued now runs once the cleanup settles.
  * - `failed`: the last run ended in an execution failure or a cleanup failure; see
  *   `lastError`.
  */

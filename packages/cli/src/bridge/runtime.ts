@@ -280,7 +280,7 @@ export function instrument(
 							kind === 'listener' ? runtime.listener(name) : runtime.injection(name)
 						);
 					} catch {
-						// Starting this batch may already have removed it (e.g. a component calling remove()).
+						// A status subscriber in this apply's flush may already have removed it.
 					}
 				}
 				submit();

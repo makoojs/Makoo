@@ -74,10 +74,11 @@ export interface MakooRuntime {
 	 */
 	observe(handler: ObservationHandler): () => void;
 	/**
-	 * Closes the instance and removes every injection in registration order in one outermost
-	 * operation. The `instance-disposed` notice arrives after every removal settles. Cleanup
-	 * failures are reported via `console.error` and the notice's `error`
-	 * (`MAKOO_INSTANCE_CLEANUP_FAILED`). Idempotent once disposed.
+	 * Closes the instance and starts removing every injection, in registration order, in one
+	 * outermost operation. `injection-removed` notices follow the order teardowns settle;
+	 * `instance-disposed` arrives after every removal settles. Cleanup failures are reported via
+	 * `console.error` and the notice's `error` (`MAKOO_INSTANCE_CLEANUP_FAILED`). Idempotent once
+	 * disposed.
 	 */
 	dispose(): void;
 }

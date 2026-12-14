@@ -89,7 +89,8 @@ export function useAttachedListener(name: string | (() => string)): SvelteAttach
  *
  * Pass a getter such as `() => name` to follow name changes. The listener is looked up again when
  * the name changes; reading a field throws `MAKOO_INJECTION_NOT_FOUND` if the new name does not
- * exist.
+ * exist. After removal, the view keeps following that registration: its `start()` throws
+ * `MAKOO_INJECTION_REMOVED`.
  *
  * @throws `MAKOO_INJECTION_NOT_FOUND` when no standalone listener has that name.
  * @throws `MAKOO_SVELTE_HOOK_OUTSIDE_COMPONENT` without a Makoo Svelte adapter context.

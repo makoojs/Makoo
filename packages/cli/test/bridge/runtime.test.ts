@@ -302,44 +302,49 @@ describe('instrument', () => {
 		expect(last()?.[0]?.injections?.[0]?.status).toBe('mounted');
 	});
 
-	it('keeps the replacement row when a same-name injection is re-applied inside one operation', async () => {
+	it('keeps the replacement row when a same-name injection is re-applied before the old one settles', async () => {
 		const { reporter, last } = fakeReporter();
 		const wrapped = instrument(createMakoo, endpoint, reporter);
 		const runtime = wrapped();
 		document.body.innerHTML = '<div id="app"></div>';
 
-		// The hook runs inside a core operation: remove() does not flush there, so the
-		// replacement is already registered when the old injection's removal notice fires.
-		const replacerAdapter: MountAdapter = {
+		let resolveOldUnmount = () => {};
+		let oldUnmountStarted = false;
+		const oldAdapter: MountAdapter = {
 			mount: () => {
-				runtime.injection('panel').remove();
-				runtime.apply([
-					inject({ name: 'panel', injectAt: '#app', adapter: fakeAdapter, component: {} })
-				]);
 				return {};
 			},
-			unmount: async () => {}
+			unmount: () =>
+				new Promise<void>((resolve) => {
+					oldUnmountStarted = true;
+					resolveOldUnmount = resolve;
+				})
 		};
-		// The replacement must happen inside an operation that is not itself an apply carrying
-		// a same-name declaration — otherwise the outer wrapper re-adds the row after the delete.
+		runtime.apply([
+			inject({ name: 'panel', injectAt: '#app', adapter: oldAdapter, component: {} })
+		]);
+		await vi.waitFor(() => expect(last()?.[0]?.injections).toHaveLength(1));
+		const previous = runtime.injection('panel');
+		let previousRemoved = false;
+		const unobserve = runtime.observe((notice) => {
+			if (notice.type === 'injection-removed' && notice.injection === previous) {
+				previousRemoved = true;
+			}
+		});
+
+		previous.remove();
 		runtime.apply([
 			inject({ name: 'panel', injectAt: '#app', adapter: fakeAdapter, component: {} })
 		]);
-		await vi.waitFor(() => expect(last()?.[0]?.injections).toHaveLength(1));
+		await vi.waitFor(() => expect(oldUnmountStarted).toBe(true), { interval: 1 });
+		resolveOldUnmount();
+		await vi.waitFor(() => expect(previousRemoved).toBe(true), { interval: 1 });
+		unobserve();
 
-		runtime.apply([
-			inject({ name: 'replacer', injectAt: '#app', adapter: replacerAdapter, component: {} })
-		]);
-
-		await vi.waitFor(() => {
-			expect(
-				last()?.[0]
-					?.injections.map((injection) => injection.name)
-					.sort()
-			).toEqual(['panel', 'replacer']);
-			expect(
-				last()?.[0]?.injections.find((injection) => injection.name === 'panel')?.status
-			).toBe('mounted');
+		const injections = last()?.[0]?.injections ?? [];
+		expect(injections.map(({ name }) => name)).toEqual(['panel']);
+		await vi.waitFor(() => expect(last()?.[0]?.injections[0]?.status).toBe('mounted'), {
+			interval: 1
 		});
 	});
 

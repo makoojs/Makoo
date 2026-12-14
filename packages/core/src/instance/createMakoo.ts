@@ -164,7 +164,7 @@ export function createMakoo(): MakooRuntime {
 			}
 			injectionNames.add(declEntry.name);
 		}
-		for (const entry of routedDecls.map(registerDeclaration)) entry.start();
+		for (const injection of routedDecls.map(registerDeclaration)) injection.start();
 	}
 
 	function routeDeclaration(input: InjectionDeclaration): RoutedDeclaration {
@@ -180,7 +180,7 @@ export function createMakoo(): MakooRuntime {
 		return { kind: injectionKind, resolved, name: input.name };
 	}
 
-	function registerDeclaration(routedDecl: RoutedDeclaration): { start(): void } {
+	function registerDeclaration(routedDecl: RoutedDeclaration): Injection {
 		const injection = createInjection(
 			routedDecl.resolved,
 			routedDecl.kind,
@@ -188,12 +188,7 @@ export function createMakoo(): MakooRuntime {
 			host
 		) as Injection;
 		injections.set(routedDecl.name, injection);
-		return {
-			start() {
-				// An earlier start in this batch may have removed or replaced this registration.
-				if (injections.get(routedDecl.name) === injection) injection.start();
-			}
-		};
+		return injection;
 	}
 
 	function getComponentInjection(name: string): ComponentInjection | ComponentEachInjection {

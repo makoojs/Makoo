@@ -6,10 +6,13 @@ import type { ComponentEachDeclaration } from './declaration';
 /**
  * The run phase of an Each Injection.
  *
- * - `idle`: not started yet, or stopped.
+ * - `idle`: not started yet, or stopped. A `start()` (including the one `apply` issues)
+ *   leaves it here while a removed injection with the same name is still tearing down; it
+ *   starts once that one settles.
  * - `collecting`: started; mounting current matches and waiting for later ones. Zero matches
  *   stay here without a target-wait timeout.
  * - `stopping`: stopped, and its cleanup (some Child's unmount) has not settled yet.
+ *   A `start()` issued now runs once the cleanup settles.
  * - `failed`: a group-level orchestration or cleanup failure; see `lastError`.
  */
 export type ComponentEachStatus = 'idle' | 'collecting' | 'stopping' | 'failed';

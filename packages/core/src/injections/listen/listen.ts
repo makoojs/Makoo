@@ -7,10 +7,13 @@ import type { ListenerDeclaration } from './declaration';
 /**
  * The availability of a host listener.
  *
- * - `idle`: not started yet, or stopped.
+ * - `idle`: not started yet, or stopped. A standalone listener's `start()` (including the one
+ *   `apply` issues) leaves it here while a removed injection with the same name is still tearing
+ *   down; it starts once that one settles.
  * - `waiting`: looking for the listener target.
  * - `bound`: the event listener is attached to the target.
- * - `stopping`: stopped, and its cleanup has not settled yet.
+ * - `stopping`: stopped, and its cleanup has not settled yet. A `start()` issued now runs once the
+ *   cleanup settles.
  * - `failed`: the last run ended in an execution failure or a cleanup failure; see
  *   `lastError`. A standalone listener may start again after a cleanup failure; the
  *   affected element stays residue-locked.
