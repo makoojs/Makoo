@@ -3,7 +3,6 @@ import {
 	createMakoo,
 	inject,
 	injectEach,
-	type ListenerInjection,
 	type ListenerStatus,
 	listen,
 	type MakooRuntime
@@ -19,6 +18,7 @@ import {
 	useAttachedListener,
 	useInjection
 } from '../src';
+import { disposeAndWait } from './utils/disposeAndWait';
 
 const playListener = () =>
 	listen({ name: 'play', listenAt: '#play', type: 'click', callback: vi.fn() });
@@ -36,7 +36,7 @@ function element(selector: string): HTMLElement {
 }
 
 describe('Preact components mounted by core', () => {
-	const controls: Array<ComponentInjection | ListenerInjection> = [];
+	const cores: MakooRuntime[] = [];
 	let core: MakooRuntime;
 
 	function panelInjection(): ComponentInjection {
@@ -61,20 +61,17 @@ describe('Preact components mounted by core', () => {
 					listeners: [playListener()]
 				})
 			]);
-			controls.push(panelInjection());
 		});
 	}
 
 	beforeEach(() => {
 		document.body.innerHTML = '<section id="host"></section>';
 		core = createMakoo();
+		cores.push(core);
 	});
 
 	afterEach(async () => {
-		await act(async () => {
-			for (const control of controls.splice(0))
-				await Promise.resolve(control.remove()).catch(() => {});
-		});
+		await Promise.all(cores.splice(0).map(disposeAndWait));
 		vi.restoreAllMocks();
 		document.body.replaceChildren();
 	});
@@ -94,7 +91,6 @@ describe('Preact components mounted by core', () => {
 				})
 			]);
 		});
-		controls.push(panelInjection());
 
 		expect(element('#host').textContent).toBe('hello');
 	});
@@ -112,7 +108,9 @@ describe('Preact components mounted by core', () => {
 
 		await applyPanel(Panel);
 		const replacement = panelInjection();
-		expect(element('#host').textContent).toBe('bound');
+		await vi.waitFor(() => expect(element('#host').textContent).toBe('bound'), {
+			interval: 1
+		});
 
 		expect(() => oldPanel.start()).toThrow(
 			expect.objectContaining({ code: 'MAKOO_INJECTION_REMOVED' })
@@ -122,8 +120,13 @@ describe('Preact components mounted by core', () => {
 		expect(element('#host').textContent).toBe('bound');
 
 		await act(async () => element('#host button').click());
-		expect(replacement.status).toBe('idle');
-		expect(element('#host').childElementCount).toBe(0);
+		await vi.waitFor(
+			() => {
+				expect(replacement.status).toBe('idle');
+				expect(element('#host').childElementCount).toBe(0);
+			},
+			{ interval: 1 }
+		);
 	});
 
 	it('renders waiting, binding and local recovery with stable snapshots and no remount', async () => {
@@ -178,6 +181,6 @@ describe('Preact components mounted by core', () => {
 		await act(async () => {
 			badges.remove();
 		});
-		expect(badges.children).toHaveLength(0);
+		await vi.waitFor(() => expect(badges.children).toHaveLength(0), { interval: 1 });
 	});
 });

@@ -66,7 +66,7 @@ export const vueAdapter: VueMountAdapter = {
 		}
 		throw mountErrors[0];
 	},
-	unmount(app) {
+	async unmount(app) {
 		const unmountErrors: unknown[] = [];
 		lifecycleErrorsByApp.set(app, unmountErrors);
 		app.unmount();

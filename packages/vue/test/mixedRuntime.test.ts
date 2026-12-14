@@ -187,15 +187,18 @@ describe('mixed Vue, React, and listener runtime', () => {
 		expect(componentOf(core, 'vue-panel').status).toBe('mounted');
 
 		componentOf(core, 'vue-panel').stop();
-		await nextTick();
-		expect(element('#vue-host').childElementCount).toBe(0);
+		await vi.waitFor(() => expect(element('#vue-host').childElementCount).toBe(0), {
+			interval: 1
+		});
 		expect(element('#react-host').textContent).toBe('react-panel:bound');
 		element('#standalone').click();
 		expect(standalone).toHaveBeenCalledTimes(2);
 
 		core.dispose();
-		await nextTick();
-		expect(document.body.querySelector('#vue-host p, #react-host p')).toBeNull();
+		await vi.waitFor(
+			() => expect(document.body.querySelector('#vue-host p, #react-host p')).toBeNull(),
+			{ interval: 1 }
+		);
 		element('#standalone').click();
 		expect(standalone).toHaveBeenCalledTimes(2);
 		expect(() => core.listener('standalone')).toThrow(

@@ -4,7 +4,8 @@ import {
 	inject,
 	type ListenerInjection,
 	type ListenerView,
-	MakooError
+	MakooError,
+	type MakooRuntime
 } from '@makoojs/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -23,6 +24,7 @@ import {
 import { useAttachedListener } from '../src';
 import { vueAdapter } from '../src/VueAdapter';
 import { VuePlugin } from '../src/VuePlugin';
+import { disposeAndWait } from './utils/disposeAndWait';
 
 const nodeEnv = (globalThis as typeof globalThis & { process: { env: { NODE_ENV?: string } } })
 	.process.env.NODE_ENV;
@@ -93,7 +95,10 @@ function collectErrorOutput(events: ErrorEvent[], consoleError: ReturnType<typeo
 }
 
 describe('VueAdapter', () => {
-	afterEach(() => {
+	const cores: MakooRuntime[] = [];
+
+	afterEach(async () => {
+		await Promise.all(cores.splice(0).map(disposeAndWait));
 		document.body.innerHTML = '';
 		vi.restoreAllMocks();
 		VuePlugin.clear();
@@ -166,7 +171,7 @@ describe('VueAdapter', () => {
 		expect(aggregate.errors).toEqual([releaseCause]);
 	});
 
-	it('rethrows an unmount failure unchanged', () => {
+	it('rejects with an unmount failure unchanged', async () => {
 		const cause = new Error('unmount failed');
 		const app = {
 			unmount() {
@@ -174,7 +179,7 @@ describe('VueAdapter', () => {
 			}
 		} as unknown as App;
 
-		expect(() => vueAdapter.unmount(app)).toThrow(cause);
+		await expect(vueAdapter.unmount(app)).rejects.toBe(cause);
 	});
 
 	it('routes late Vue unmount errors to the plugin handler after stop', async () => {
@@ -196,6 +201,7 @@ describe('VueAdapter', () => {
 			}
 		});
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
 		]);
@@ -204,7 +210,7 @@ describe('VueAdapter', () => {
 
 		panel.stop();
 
-		expect(panel.status).toBe('idle');
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 		await vi.waitFor(() =>
 			expect(handler).toHaveBeenCalledWith(lateError, expect.anything(), expect.any(String))
 		);
@@ -212,7 +218,7 @@ describe('VueAdapter', () => {
 		panel.remove();
 	});
 
-	it('reports a throwing Vue unmount as cleanup failure through core', () => {
+	it('reports a throwing Vue unmount as cleanup failure through core', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
 		document.body.innerHTML = '<section id="host"></section>';
@@ -226,6 +232,7 @@ describe('VueAdapter', () => {
 			}
 		});
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
 		]);
@@ -233,20 +240,20 @@ describe('VueAdapter', () => {
 		if (panel.kind !== 'component') throw new Error('Expected a component injection');
 
 		panel.stop();
-		expect(panel.status).toBe('failed');
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
 		expect(panel.lastError).toMatchObject({
 			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
 			errors: [expect.objectContaining({ code: 'MAKOO_UNMOUNT_FAILED', cause })]
 		});
 		panel.start();
-		expect(panel.status).toBe('waiting');
+		await vi.waitFor(() => expect(panel.status).toBe('waiting'), { interval: 1 });
 		panel.remove();
 	});
 
 	it.each([
 		'setup',
 		'mounted'
-	] as const)('reports a %s lifecycle error to Core and permits a clean restart', (phase) => {
+	] as const)('reports a %s lifecycle error to Core and permits a clean restart', async (phase) => {
 		document.body.innerHTML = '<section id="host"></section>';
 		const cause = new Error(`${phase} failed`);
 		let shouldFail = true;
@@ -262,24 +269,25 @@ describe('VueAdapter', () => {
 			}
 		});
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
 		]);
 		const panel = core.injection('panel');
 		if (panel.kind !== 'component') throw new Error('Expected a component injection');
 
-		expect(panel.status).toBe('failed');
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
 		expect(panel.lastError).toMatchObject({ code: 'MAKOO_MOUNT_FAILED', cause });
 		expect(document.querySelector('#host')?.childElementCount).toBe(0);
 		shouldFail = false;
 		panel.start();
-		expect(panel.status).toBe('mounted');
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		panel.stop();
-		expect(panel.status).toBe('idle');
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 		panel.remove();
 	});
 
-	it('keeps only the first Vue mount error in Core and sends later errors to the plugin handler', () => {
+	it('keeps only the first Vue mount error in Core and sends later errors to the plugin handler', async () => {
 		document.body.innerHTML = '<section id="host"></section>';
 		const first = new Error('first mount error');
 		const second = new Error('second mount error');
@@ -304,13 +312,14 @@ describe('VueAdapter', () => {
 			}
 		});
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
 		]);
 		const panel = core.injection('panel');
 		if (panel.kind !== 'component') throw new Error('Expected a component injection');
 
-		expect(panel.status).toBe('failed');
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
 		expect(panel.lastError).toMatchObject({ code: 'MAKOO_MOUNT_FAILED', cause: first });
 		expect((panel.lastError as MakooError).errors).toBeUndefined();
 		expect(handler).toHaveBeenCalledOnce();
@@ -320,7 +329,7 @@ describe('VueAdapter', () => {
 		panel.remove();
 	});
 
-	it('keeps the first mount error and cleanup error while residue-locking the host', () => {
+	it('keeps the first mount error and cleanup error while residue-locking the host', async () => {
 		document.body.innerHTML = '<section id="host"></section>';
 		const first = new Error('first mount error');
 		const second = new Error('second mount error');
@@ -351,13 +360,14 @@ describe('VueAdapter', () => {
 			}
 		});
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
 		]);
 		const panel = core.injection('panel');
 		if (panel.kind !== 'component') throw new Error('Expected a component injection');
 
-		expect(panel.status).toBe('failed');
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
 		expect(panel.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 		expect(panel.lastError?.errors?.[0]).toMatchObject({
 			code: 'MAKOO_MOUNT_FAILED',
@@ -368,11 +378,11 @@ describe('VueAdapter', () => {
 		expect(handler).not.toHaveBeenCalledWith(first, expect.anything(), expect.any(String));
 		expect(document.querySelector('#host')?.childElementCount).toBe(0);
 		panel.start();
-		expect(panel.status).toBe('waiting');
+		await vi.waitFor(() => expect(panel.status).toBe('waiting'), { interval: 1 });
 		panel.remove();
 	});
 
-	it('keeps the first Vue unmount error in Core and sends later errors to the plugin handler', () => {
+	it('keeps the first Vue unmount error in Core and sends later errors to the plugin handler', async () => {
 		document.body.innerHTML = '<section id="host"></section>';
 		const first = new Error('first unmount error');
 		const second = new Error('second unmount error');
@@ -394,6 +404,7 @@ describe('VueAdapter', () => {
 			}
 		});
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
 		]);
@@ -401,7 +412,7 @@ describe('VueAdapter', () => {
 		if (panel.kind !== 'component') throw new Error('Expected a component injection');
 
 		panel.stop();
-		expect(panel.status).toBe('failed');
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
 		expect(panel.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 		expect(panel.lastError?.errors?.[0]).toMatchObject({
 			code: 'MAKOO_UNMOUNT_FAILED',
@@ -412,7 +423,7 @@ describe('VueAdapter', () => {
 		expect(handler).not.toHaveBeenCalledWith(first, expect.anything(), expect.any(String));
 		expect(document.querySelector('#host')?.childElementCount).toBe(0);
 		panel.start();
-		expect(panel.status).toBe('waiting');
+		await vi.waitFor(() => expect(panel.status).toBe('waiting'), { interval: 1 });
 		panel.remove();
 	});
 
@@ -457,6 +468,7 @@ describe('VueAdapter', () => {
 			}
 		});
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
 		]);
@@ -471,11 +483,11 @@ describe('VueAdapter', () => {
 		expect(panel.lastError).toBeUndefined();
 		if (phase === 'unmounted') {
 			panel.stop();
-			expect(panel.status).toBe('idle');
+			await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 			expect(panel.lastError).toBeUndefined();
 		} else {
 			panel.stop();
-			expect(panel.status).toBe('idle');
+			await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 		}
 		expect(capturedErrors).toContain(cause);
 		panel.remove();
@@ -514,6 +526,7 @@ describe('VueAdapter', () => {
 			}
 		});
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
 		]);
@@ -532,7 +545,7 @@ describe('VueAdapter', () => {
 		expect(panel.status).toBe('mounted');
 		expect(panel.lastError).toBeUndefined();
 		panel.stop();
-		expect(panel.status).toBe('idle');
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 		panel.remove();
 	});
 
@@ -562,6 +575,7 @@ describe('VueAdapter', () => {
 			}
 		});
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
 		]);
@@ -592,7 +606,7 @@ describe('VueAdapter', () => {
 		expect(panel.status).toBe('mounted');
 		secondApp.unmount();
 		panel.stop();
-		expect(panel.status).toBe('idle');
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 		panel.remove();
 	});
 
@@ -624,6 +638,7 @@ describe('VueAdapter', () => {
 		host.id = 'host';
 		document.body.append(host);
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
 		]);
@@ -639,12 +654,12 @@ describe('VueAdapter', () => {
 		expect(panel.lastError).toBeUndefined();
 		directApp.unmount();
 		panel.stop();
-		expect(panel.status).toBe('idle');
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 		panel.remove();
 		events.stop();
 	});
 
-	it('matches direct Vue event-error output in production', () => {
+	it('matches direct Vue event-error output in production', async () => {
 		if (nodeEnv !== 'production') return;
 		const cause = new Error('event handler failed');
 		const Panel = defineComponent({
@@ -676,6 +691,7 @@ describe('VueAdapter', () => {
 		host.id = 'host';
 		document.body.append(host);
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
 		]);
@@ -689,7 +705,7 @@ describe('VueAdapter', () => {
 		expect(panel.lastError).toBeUndefined();
 		directApp.unmount();
 		panel.stop();
-		expect(panel.status).toBe('idle');
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 		panel.remove();
 		events.stop();
 	});
@@ -719,6 +735,7 @@ describe('VueAdapter', () => {
 		host.id = 'host';
 		document.body.append(host);
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
 		]);
@@ -735,7 +752,7 @@ describe('VueAdapter', () => {
 		panel.remove();
 	});
 
-	it('treats an app.use plugin error as a retryable mount failure', () => {
+	it('treats an app.use plugin error as a retryable mount failure', async () => {
 		document.body.innerHTML = '<section id="host"></section>';
 		const cause = new Error('plugin install failed');
 		let shouldFail = true;
@@ -745,6 +762,7 @@ describe('VueAdapter', () => {
 			}
 		});
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({
 				name: 'panel',
@@ -755,11 +773,11 @@ describe('VueAdapter', () => {
 		]);
 		const panel = core.injection('panel');
 		if (panel.kind !== 'component') throw new Error('Expected a component injection');
-		expect(panel.status).toBe('failed');
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
 		expect(panel.lastError).toMatchObject({ code: 'MAKOO_MOUNT_FAILED', cause });
 		shouldFail = false;
 		panel.start();
-		expect(panel.status).toBe('mounted');
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		panel.stop();
 		panel.remove();
 	});

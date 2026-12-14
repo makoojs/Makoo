@@ -8,6 +8,7 @@ import {
 	type ListenerStatus,
 	type ListenerView,
 	listen,
+	type MakooRuntime,
 	type MountedInjection,
 	type ObservationNotice
 } from '@makoojs/core';
@@ -22,6 +23,7 @@ import {
 	useInjection,
 	useListener
 } from '../src';
+import { disposeAndWait } from './utils/disposeAndWait';
 
 type InjectionView = {
 	kind: string;
@@ -139,7 +141,7 @@ describe('Preact hook subscriptions at the adapter boundary', () => {
 	});
 	afterEach(async () => {
 		await act(async () => {
-			for (const root of roots.splice(0)) adapter.unmount(root);
+			for (const root of roots.splice(0)) await adapter.unmount(root);
 		});
 		container.remove();
 	});
@@ -242,24 +244,20 @@ describe('Preact hook subscriptions at the adapter boundary', () => {
 });
 
 describe('Preact hook API', () => {
-	const controls: Array<{ remove(): void }> = [];
+	const cores: MakooRuntime[] = [];
 
 	beforeEach(() => {
 		document.body.innerHTML = '<section id="host"></section>';
 	});
 	afterEach(async () => {
-		await act(async () => {
-			for (const control of controls.splice(0))
-				try {
-					control.remove();
-				} catch {}
-		});
+		await Promise.all(cores.splice(0).map(disposeAndWait));
 		document.body.replaceChildren();
 		vi.restoreAllMocks();
 	});
 
 	it('removes a top-level component from inside Preact', async () => {
 		const core = createMakoo();
+		cores.push(core);
 		let received: InjectionView | undefined;
 		function Panel() {
 			const view = useInjection() as InjectionView;
@@ -275,7 +273,6 @@ describe('Preact hook API', () => {
 					component: Panel
 				})
 			]);
-			controls.push(core.injection('panel'));
 		});
 		const injection = core.injection('panel');
 		if (injection.kind !== 'component') throw new Error('Expected a component injection');
@@ -289,11 +286,15 @@ describe('Preact hook API', () => {
 		expect(() => injection.start()).toThrow(
 			expect.objectContaining({ code: 'MAKOO_INJECTION_REMOVED' })
 		);
-		expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0);
+		await vi.waitFor(
+			() => expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0),
+			{ interval: 1 }
+		);
 	});
 
 	it('returns only the Child stop command and stops that Child from inside Preact', async () => {
 		const core = createMakoo();
+		cores.push(core);
 		let received:
 			| (Pick<InjectionView, 'kind' | 'name' | 'stop'> & { remove?: never })
 			| undefined;
@@ -311,7 +312,6 @@ describe('Preact hook API', () => {
 					component: Badge
 				})
 			]);
-			controls.push(core.injection('badges'));
 		});
 		const each = core.injection('badges');
 		if (each.kind !== 'component-each') throw new Error('Expected a component-each');
@@ -324,12 +324,13 @@ describe('Preact hook API', () => {
 		await act(async () => {
 			document.querySelector<HTMLButtonElement>('#host button')?.click();
 		});
-		expect(each.children).toHaveLength(0);
+		await vi.waitFor(() => expect(each.children).toHaveLength(0), { interval: 1 });
 	});
 
 	it('rejects a missing attached listener in a component', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		const missingCore = createMakoo();
+		cores.push(missingCore);
 		function MissingListener() {
 			useAttachedListener('missing');
 			return null;
@@ -345,16 +346,20 @@ describe('Preact hook API', () => {
 			]);
 		});
 		const missing = missingCore.injection('missing-panel');
-		expect(missing.lastError?.cause).toMatchObject({
-			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
-			details: { name: 'missing-panel', listener: 'missing' }
-		});
-		controls.push(missing);
+		await vi.waitFor(
+			() =>
+				expect(missing.lastError?.cause).toMatchObject({
+					code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+					details: { name: 'missing-panel', listener: 'missing' }
+				}),
+			{ interval: 1 }
+		);
 	});
 
 	it('rejects attached listener lookup from an Each Child', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		const childCore = createMakoo();
+		cores.push(childCore);
 		const notices: ObservationNotice[] = [];
 		childCore.observe((notice) => notices.push(notice));
 		function Child() {
@@ -373,27 +378,31 @@ describe('Preact hook API', () => {
 		});
 		const each = childCore.injection('badges');
 		if (each.kind !== 'component-each') throw new Error('Expected a component-each');
-		expect(notices).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					type: 'diagnostic',
-					name: 'badges',
-					child: 'badges#0',
-					error: expect.objectContaining({
-						cause: expect.objectContaining({
-							code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
-							details: { name: 'badges#0', listener: 'play' }
+		await vi.waitFor(
+			() =>
+				expect(notices).toEqual(
+					expect.arrayContaining([
+						expect.objectContaining({
+							type: 'diagnostic',
+							name: 'badges',
+							child: 'badges#0',
+							error: expect.objectContaining({
+								cause: expect.objectContaining({
+									code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+									details: { name: 'badges#0', listener: 'play' }
+								})
+							})
 						})
-					})
-				})
-			])
+					])
+				),
+			{ interval: 1 }
 		);
-		controls.push(each);
 	});
 
 	it('rejects a standalone listener name through the attached listener hook', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		const standaloneCore = createMakoo();
+		cores.push(standaloneCore);
 		standaloneCore.apply([
 			listen({
 				name: 'external',
@@ -417,15 +426,19 @@ describe('Preact hook API', () => {
 			]);
 		});
 		const externalPanel = standaloneCore.injection('external-panel');
-		expect(externalPanel.lastError?.cause).toMatchObject({
-			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
-			details: { name: 'external-panel', listener: 'external' }
-		});
-		controls.push(standaloneCore.listener('external'), externalPanel);
+		await vi.waitFor(
+			() =>
+				expect(externalPanel.lastError?.cause).toMatchObject({
+					code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+					details: { name: 'external-panel', listener: 'external' }
+				}),
+			{ interval: 1 }
+		);
 	});
 
 	it('exposes standalone listener commands and status through timeout and recovery', async () => {
 		const core = createMakoo();
+		cores.push(core);
 		let received:
 			| {
 					kind: string;
@@ -460,7 +473,6 @@ describe('Preact hook API', () => {
 			]);
 		});
 		const listener = core.listener('late');
-		controls.push(listener, core.injection('panel'));
 
 		expect(Object.keys(received ?? {}).sort()).toEqual([
 			'kind',
@@ -496,6 +508,7 @@ describe('Preact hook API', () => {
 
 	it('renders current listener statuses after a component restarts', async () => {
 		const core = createMakoo();
+		cores.push(core);
 		function Panel() {
 			const attached = useAttachedListener('play');
 			const standalone = useListener('late');
@@ -531,11 +544,13 @@ describe('Preact hook API', () => {
 		const component = core.injection('panel');
 		const standalone = core.listener('late');
 		if (component.kind !== 'component') throw new Error('Expected a component injection');
-		controls.push(standalone, component);
 		expect(document.querySelector('#host p')?.textContent).toBe('waiting/waiting');
 
 		await act(async () => component.stop());
-		expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0);
+		await vi.waitFor(
+			() => expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0),
+			{ interval: 1 }
+		);
 
 		await act(async () => {
 			const playTarget = document.createElement('button');
@@ -559,6 +574,7 @@ describe('Preact hook API', () => {
 
 	it('keeps following the removed standalone listener after a same-name replacement', async () => {
 		const core = createMakoo();
+		cores.push(core);
 		let saveStop: (() => void) | undefined;
 		function Panel() {
 			const [, render] = useState(0);
@@ -587,7 +603,6 @@ describe('Preact hook API', () => {
 				})
 			]);
 		});
-		controls.push(core.injection('panel'), core.listener('save'));
 		await act(async () => {
 			const target = document.createElement('button');
 			target.id = 'save';
@@ -597,7 +612,6 @@ describe('Preact hook API', () => {
 		await act(async () => {
 			core.listener('save').remove();
 			core.apply([declaration]);
-			controls.push(core.listener('save'));
 		});
 		await act(async () => document.querySelector<HTMLButtonElement>('#host button')?.click());
 		await act(async () => saveStop?.());
@@ -607,6 +621,7 @@ describe('Preact hook API', () => {
 
 	it('looks up the standalone listener again when the name changes', async () => {
 		const core = createMakoo();
+		cores.push(core);
 		function Panel() {
 			const [name, setName] = useState('save');
 			const listener = useListener(name);
@@ -641,7 +656,6 @@ describe('Preact hook API', () => {
 				})
 			]);
 		});
-		controls.push(core.injection('panel'), core.listener('save'), core.listener('load'));
 		await act(async () => {
 			const target = document.createElement('button');
 			target.id = 'save';
@@ -664,6 +678,7 @@ describe('Preact hook API', () => {
 	])('does not resolve %s through the standalone listener hook', async (name) => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		const core = createMakoo();
+		cores.push(core);
 		function Panel() {
 			const save = useListener(name);
 			return h('p', null, save.status);
@@ -688,11 +703,14 @@ describe('Preact hook API', () => {
 			]);
 		});
 		const injection = core.injection('panel');
-		expect(injection.lastError?.cause).toMatchObject({
-			code: 'MAKOO_INJECTION_NOT_FOUND',
-			details: { name }
-		});
-		controls.push(core.listener('save'), injection);
+		await vi.waitFor(
+			() =>
+				expect(injection.lastError?.cause).toMatchObject({
+					code: 'MAKOO_INJECTION_NOT_FOUND',
+					details: { name }
+				}),
+			{ interval: 1 }
+		);
 	});
 
 	it.each([

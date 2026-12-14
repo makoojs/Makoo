@@ -3,13 +3,13 @@ import {
 	createMakoo,
 	inject,
 	injectEach,
-	type ListenerInjection,
 	listen,
 	type MakooRuntime
 } from '@makoojs/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick, reactive, watchEffect } from 'vue';
 import { useAttachedListener, vueAdapter } from '../src';
+import { disposeAndWait } from './utils/disposeAndWait';
 
 function element(selector: string): HTMLElement {
 	const target = document.querySelector<HTMLElement>(selector);
@@ -30,7 +30,7 @@ async function flush(): Promise<void> {
 }
 
 describe('Vue components mounted by core', () => {
-	const controls: Array<ComponentInjection | ListenerInjection> = [];
+	const cores: MakooRuntime[] = [];
 	let core: MakooRuntime;
 
 	function panelInjection(): ComponentInjection {
@@ -44,11 +44,11 @@ describe('Vue components mounted by core', () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
 		core = createMakoo();
+		cores.push(core);
 	});
 
 	afterEach(async () => {
-		for (const control of controls.splice(0))
-			await Promise.resolve(control.remove()).catch(() => {});
+		await Promise.all(cores.splice(0).map(disposeAndWait));
 		vi.restoreAllMocks();
 		document.body.replaceChildren();
 	});
@@ -74,8 +74,6 @@ describe('Vue components mounted by core', () => {
 				props: { title: 'Count', store }
 			})
 		]);
-		controls.push(panelInjection());
-
 		const container = element('#host').firstElementChild;
 		expect(container?.textContent).toBe('Count:1');
 		expect(panelInjection().status).toBe('mounted');
@@ -92,7 +90,7 @@ describe('Vue components mounted by core', () => {
 			setup() {
 				setups += 1;
 				const play = useAttachedListener('play');
-				return () => h('p', `${panelInjection().status}/${play.status.value}`);
+				return () => h('p', play.status.value);
 			}
 		});
 
@@ -108,22 +106,25 @@ describe('Vue components mounted by core', () => {
 				]
 			})
 		]);
-		controls.push(panelInjection());
 		await nextTick();
 		const text = () => element('#host').textContent;
-		expect(text()).toBe('mounted/waiting');
+		expect(text()).toBe('waiting');
+		expect(panelInjection().status).toBe('mounted');
 
 		addButton('play');
 		await flush();
-		expect(text()).toBe('mounted/bound');
+		expect(text()).toBe('bound');
+		expect(panelInjection().status).toBe('mounted');
 
 		element('#play').remove();
 		await flush();
-		expect(text()).toBe('mounted/waiting');
+		expect(text()).toBe('waiting');
+		expect(panelInjection().status).toBe('mounted');
 
 		addButton('play');
 		await flush();
-		expect(text()).toBe('mounted/bound');
+		expect(text()).toBe('bound');
+		expect(panelInjection().status).toBe('mounted');
 		expect(setups).toBe(1);
 	});
 
@@ -151,7 +152,6 @@ describe('Vue components mounted by core', () => {
 				inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
 			]);
 			const panel = panelInjection();
-			controls.push(panel);
 			await vi.waitFor(() => expect(panel.status).toBe('failed'));
 
 			expect(panel.lastError).toMatchObject({ code: 'MAKOO_MOUNT_FAILED', cause });
@@ -166,7 +166,7 @@ describe('Vue components mounted by core', () => {
 			expect(element('#host').textContent).toBe('child');
 			expect(effect).toHaveBeenCalledTimes(2);
 			panel.stop();
-			expect(panel.status).toBe('idle');
+			await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 			expect(element('#host').childElementCount).toBe(0);
 		} finally {
 			// Safety net so a cleanup regression cannot leak effects into later tests.
@@ -193,7 +193,7 @@ describe('Vue components mounted by core', () => {
 		const child = badges.children[0];
 		if (!child) throw new Error('Expected a Child injection');
 		child.stop();
-		expect(child.status).toBe('idle');
+		await vi.waitFor(() => expect(child.status).toBe('idle'), { interval: 1 });
 		expect(badges.children).toHaveLength(0);
 		badges.remove();
 	});

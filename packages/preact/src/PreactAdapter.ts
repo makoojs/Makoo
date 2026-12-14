@@ -52,7 +52,7 @@ export const preactAdapter: PreactMountAdapter = {
 		}
 		throw mountErrors[0];
 	},
-	unmount(container) {
+	async unmount(container) {
 		const unmountErrors: unknown[] = [];
 		lifecycleErrorsByContainer.set(container, unmountErrors);
 		try {

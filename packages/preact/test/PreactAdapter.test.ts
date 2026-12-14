@@ -2,12 +2,14 @@ import {
 	type ComponentInjection,
 	createMakoo,
 	inject,
-	type ListenerInjection
+	type ListenerInjection,
+	type MakooRuntime
 } from '@makoojs/core';
 import { Component, type ComponentChildren, h, options } from 'preact';
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { preactAdapter } from '../src/PreactAdapter';
+import { disposeAndWait } from './utils/disposeAndWait';
 
 const preactMock = vi.hoisted(() => ({
 	render: vi.fn(),
@@ -61,6 +63,8 @@ function listenForErrors() {
 }
 
 describe('PreactAdapter', () => {
+	const cores: MakooRuntime[] = [];
+
 	beforeEach(() => {
 		document.body.innerHTML =
 			'<section id="host"></section><section id="direct-host"></section>';
@@ -68,7 +72,8 @@ describe('PreactAdapter', () => {
 		preactMock.render.mockImplementation(preactMock.actualRender);
 	});
 
-	afterEach(() => {
+	afterEach(async () => {
+		await Promise.all(cores.splice(0).map(disposeAndWait));
 		vi.restoreAllMocks();
 		preactMock.render.mockReset();
 	});
@@ -79,8 +84,9 @@ describe('PreactAdapter', () => {
 		return found;
 	}
 
-	it('renders into the core container and unmounts that container on stop', () => {
+	it('renders into the core container and unmounts that container on stop', async () => {
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'badge', injectAt: '#host', adapter: preactAdapter, component: Badge })
 		]);
@@ -91,7 +97,10 @@ describe('PreactAdapter', () => {
 		expect(badge.status).toBe('mounted');
 
 		badge.stop();
-		expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0);
+		await vi.waitFor(
+			() => expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0),
+			{ interval: 1 }
+		);
 	});
 
 	it('propagates a synchronous mount render failure without cleanup', () => {
@@ -169,36 +178,39 @@ describe('PreactAdapter', () => {
 		);
 	});
 
-	it('rethrows an unmount failure unchanged', () => {
+	it('rejects with an unmount failure unchanged', async () => {
 		const cause = new Error('cleanup failed');
 		const container = document.createElement('div');
 		preactMock.render.mockImplementationOnce(() => {
 			throw cause;
 		});
 
-		expect(() => preactAdapter.unmount(container)).toThrow(cause);
+		await expect(preactAdapter.unmount(container)).rejects.toBe(cause);
 	});
 
-	it('reports a render failure through Core with the original cause', () => {
+	it('reports a render failure through Core with the original cause', async () => {
 		const cause = new Error('render failed');
 		preactMock.render.mockImplementationOnce(() => {
 			throw cause;
 		});
 		const core = createMakoo();
+		cores.push(core);
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		core.apply([
 			inject({ name: 'badge', injectAt: '#host', adapter: preactAdapter, component: Badge })
 		]);
 
-		expect(badgeOf(core).status).toBe('failed');
-		expect(badgeOf(core).lastError).toMatchObject({
+		const badge = badgeOf(core);
+		await vi.waitFor(() => expect(badge.status).toBe('failed'), { interval: 1 });
+		expect(badge.lastError).toMatchObject({
 			code: 'MAKOO_MOUNT_FAILED',
 			cause
 		});
 	});
 
-	it('reports a throwing container cleanup as a Core cleanup failure', () => {
+	it('reports a throwing container cleanup as a Core cleanup failure', async () => {
 		const core = createMakoo();
+		cores.push(core);
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		core.apply([
 			inject({ name: 'badge', injectAt: '#host', adapter: preactAdapter, component: Badge })
@@ -209,7 +221,7 @@ describe('PreactAdapter', () => {
 		const badge = badgeOf(core);
 
 		badge.stop();
-		expect(badge.status).toBe('failed');
+		await vi.waitFor(() => expect(badge.status).toBe('failed'), { interval: 1 });
 		expect(badge.lastError).toMatchObject({
 			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
 			errors: [expect.objectContaining({ code: 'MAKOO_UNMOUNT_FAILED' })]
@@ -238,12 +250,13 @@ describe('PreactAdapter', () => {
 			return h('div', null, h(First, null), h(Second, null));
 		}
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'badge', injectAt: '#host', adapter: preactAdapter, component: Panel })
 		]);
 		const badge = badgeOf(core);
 
-		expect(badge.status).toBe('failed');
+		await vi.waitFor(() => expect(badge.status).toBe('failed'), { interval: 1 });
 		expect(badge.lastError).toMatchObject({ code: 'MAKOO_MOUNT_FAILED', cause: first });
 		expect(badge.lastError).not.toHaveProperty('errors');
 		expect(consoleError).not.toHaveBeenCalledWith(second);
@@ -254,10 +267,10 @@ describe('PreactAdapter', () => {
 		expect(badge.status).toBe('mounted');
 		expect(document.querySelector('#host')?.textContent).toBe('firstsecond');
 		badge.stop();
-		expect(badge.status).toBe('idle');
+		await vi.waitFor(() => expect(badge.status).toBe('idle'), { interval: 1 });
 	});
 
-	it('keeps only the first unmount lifecycle error in Core and locks residue', () => {
+	it('keeps only the first unmount lifecycle error in Core and locks residue', async () => {
 		const first = new Error('first layout cleanup failed');
 		const second = new Error('second layout cleanup failed');
 		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -283,13 +296,14 @@ describe('PreactAdapter', () => {
 			return h('div', null, h(First, null), h(Second, null));
 		}
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'badge', injectAt: '#host', adapter: preactAdapter, component: Panel })
 		]);
 		const badge = badgeOf(core);
 		badge.stop();
 
-		expect(badge.status).toBe('failed');
+		await vi.waitFor(() => expect(badge.status).toBe('failed'), { interval: 1 });
 		expect(badge.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 		expect(badge.lastError?.errors?.[0]).toMatchObject({
 			code: 'MAKOO_UNMOUNT_FAILED',
@@ -299,11 +313,11 @@ describe('PreactAdapter', () => {
 		expect(consoleError).not.toHaveBeenCalledWith(second);
 		expect(document.querySelector('#host')?.childElementCount).toBe(0);
 		badge.start();
-		expect(badge.status).toBe('waiting');
+		await vi.waitFor(() => expect(badge.status).toBe('waiting'), { interval: 1 });
 		badge.remove();
 	});
 
-	it('pins Preact partial unmount when the first child cleanup throws', () => {
+	it('pins Preact partial unmount when the first child cleanup throws', async () => {
 		const cause = new Error('first child unmount failed');
 		const createPanel = (cleanupLog: string[]) => {
 			class First extends Component {
@@ -347,6 +361,7 @@ describe('PreactAdapter', () => {
 
 		const adapterCleanupLog: string[] = [];
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({
 				name: 'badge',
@@ -361,15 +376,15 @@ describe('PreactAdapter', () => {
 
 		badge.stop();
 
+		await vi.waitFor(() => expect(badge.status).toBe('failed'), { interval: 1 });
 		expect(adapterCleanupLog).toEqual(directCleanupLog);
 		expect(adapterContainer.innerHTML).toBe(directHtml);
-		expect(badge.status).toBe('failed');
 		expect(badge.lastError).toMatchObject({
 			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
 			errors: [expect.objectContaining({ code: 'MAKOO_UNMOUNT_FAILED', cause })]
 		});
 		badge.start();
-		expect(badge.status).toBe('waiting');
+		await vi.waitFor(() => expect(badge.status).toBe('waiting'), { interval: 1 });
 		badge.remove();
 	});
 
@@ -416,6 +431,7 @@ describe('PreactAdapter', () => {
 
 		const adapterCapture = listenForErrors();
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'badge', injectAt: '#host', adapter: preactAdapter, component: Panel })
 		]);
@@ -441,7 +457,7 @@ describe('PreactAdapter', () => {
 		expect(badge.status).toBe('mounted');
 		expect(badge.lastError).toBeUndefined();
 		badge.stop();
-		expect(badge.status).toBe('idle');
+		await vi.waitFor(() => expect(badge.status).toBe('idle'), { interval: 1 });
 		directCapture.stop();
 		adapterCapture.stop();
 	});
@@ -477,6 +493,7 @@ describe('PreactAdapter', () => {
 
 		const adapterCapture = listenForErrors();
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({ name: 'badge', injectAt: '#host', adapter: preactAdapter, component: Panel })
 		]);
@@ -527,6 +544,7 @@ describe('PreactAdapter', () => {
 			return h(UserBoundary, null, h(Throwing, { cause: caughtError }));
 		}
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({
 				name: 'caught',
@@ -544,7 +562,7 @@ describe('PreactAdapter', () => {
 		caught.remove();
 	});
 
-	it('routes a user-boundary rethrow to the adapter boundary', () => {
+	it('routes a user-boundary rethrow to the adapter boundary', async () => {
 		const rethrownError = new Error('rethrow by user');
 		class UserBoundary extends Component<
 			{ children?: ComponentChildren },
@@ -567,6 +585,7 @@ describe('PreactAdapter', () => {
 			return h(UserBoundary, null, h(Throwing, null));
 		}
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({
 				name: 'badge',
@@ -576,7 +595,7 @@ describe('PreactAdapter', () => {
 			})
 		]);
 		const badge = badgeOf(core);
-		expect(badge.status).toBe('failed');
+		await vi.waitFor(() => expect(badge.status).toBe('failed'), { interval: 1 });
 		expect(badge.lastError).toMatchObject({
 			code: 'MAKOO_MOUNT_FAILED',
 			cause: rethrownError
@@ -624,6 +643,7 @@ describe('PreactAdapter', () => {
 
 		const adapterCapture = listenForErrors();
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({
 				name: 'badge',
@@ -651,7 +671,7 @@ describe('PreactAdapter', () => {
 			html: document.querySelector('#host')?.innerHTML ?? ''
 		};
 
-		expect(badge.status).toBe('idle');
+		await vi.waitFor(() => expect(badge.status).toBe('idle'), { interval: 1 });
 		expect(badge.lastError).toBeUndefined();
 		expect(adapterOutput).toEqual(directOutput);
 		expect(cleanups).toHaveBeenCalledTimes(2);

@@ -29,6 +29,7 @@ import {
 	useInjection,
 	useListener
 } from '../src';
+import { disposeAndWait } from './utils/disposeAndWait';
 
 type InjectionView = {
 	kind: string;
@@ -285,17 +286,7 @@ describe('React hook API', () => {
 		document.body.innerHTML = '<section id="host"></section>';
 	});
 	afterEach(async () => {
-		await Promise.all(
-			cores.splice(0).map(
-				(core) =>
-					new Promise<void>((resolve) => {
-						core.observe((notice) => {
-							if (notice.type === 'instance-disposed') resolve();
-						});
-						core.dispose();
-					})
-			)
-		);
+		await Promise.all(cores.splice(0).map(disposeAndWait));
 		document.body.replaceChildren();
 	});
 
