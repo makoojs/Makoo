@@ -264,7 +264,7 @@ describe('ReactAdapter', () => {
 			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
 			errors: [expect.objectContaining({ code: 'MAKOO_UNMOUNT_FAILED' })]
 		});
-		expect(badge.lastError?.errors?.[0]?.cause).toBe(cleanupError);
+		expect((badge.lastError?.errors?.[0] as MakooError | undefined)?.cause).toBe(cleanupError);
 		expect(errors).toEqual([]);
 		badge.start();
 		await vi.waitFor(() => expect(badge.status).toBe('waiting'), { interval: 1 });

@@ -165,7 +165,8 @@ describe('control races and cleanup failure', () => {
 	it.each([
 		'restart',
 		'cancel',
-		'fail'
+		'fail',
+		'remove'
 	] as const)('defers a start issued while an asynchronous unmount is pending: %s', async (mode) => {
 		const host = hostElement();
 		host.className = 'mount-target';
@@ -197,6 +198,12 @@ describe('control races and cleanup failure', () => {
 		panel.stop();
 		panel.start();
 		if (mode === 'cancel') panel.stop();
+		if (mode === 'remove') {
+			panel.remove();
+			expect(() => core.injection('panel')).toThrow(
+				expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
+			);
+		}
 		expect(panel.status).toBe('stopping');
 		expect(mount).toHaveBeenCalledOnce();
 		await vi.advanceTimersByTimeAsync(0);
@@ -209,12 +216,17 @@ describe('control races and cleanup failure', () => {
 			settleUnmount.reject(new Error('unmount failed'));
 		} else settleUnmount.resolve();
 		await vi.advanceTimersByTimeAsync(0);
-		const expected = { restart: 'mounted', cancel: 'idle', fail: 'mounted' } as const;
+		const expected = {
+			restart: 'mounted',
+			cancel: 'idle',
+			fail: 'mounted',
+			remove: 'idle'
+		} as const;
 		expect(panel.status).toBe(expected[mode]);
 		expect(statuses).toEqual(['stopping', expected[mode]]);
-		expect(mount).toHaveBeenCalledTimes(mode === 'cancel' ? 1 : 2);
+		expect(mount).toHaveBeenCalledTimes(mode === 'cancel' || mode === 'remove' ? 1 : 2);
 		expect(document.querySelectorAll('.mount-target div')).toHaveLength(
-			mode === 'cancel' ? 0 : 1
+			mode === 'cancel' || mode === 'remove' ? 0 : 1
 		);
 	});
 

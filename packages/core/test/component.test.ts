@@ -306,6 +306,39 @@ describe('single component injection', () => {
 		expect(mount).toHaveBeenCalledOnce();
 	});
 
+	it('treats a synchronous unmount throw like a rejection: stopping, then failed and locked', async () => {
+		const host = document.createElement('section');
+		host.id = 'host';
+		document.body.append(host);
+		const cause = new Error('unmount threw');
+		const mount = vi.fn(() => 'handle');
+		const core = createMakoo();
+		const plainAdapter = adapter(mount, () => {
+			throw cause;
+		});
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
+		const panel = componentOf(core, 'panel');
+		handles.push(panel);
+		const statuses: string[] = [];
+		panel.subscribe(() => statuses.push(panel.status));
+
+		panel.stop();
+		expect(panel.status).toBe('stopping');
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
+		expect(statuses).toEqual(['stopping', 'failed']);
+		expect(panel.lastError).toMatchObject({
+			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
+			errors: [expect.objectContaining({ code: 'MAKOO_UNMOUNT_FAILED', cause })]
+		});
+
+		panel.stop();
+		panel.start();
+		expect(panel.status).toBe('waiting');
+		expect(mount).toHaveBeenCalledOnce();
+	});
+
 	it.each([
 		undefined,
 		50
