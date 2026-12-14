@@ -8,6 +8,7 @@ import {
 	type ListenerStatus,
 	type ListenerView,
 	listen,
+	type MakooRuntime,
 	type MountedInjection
 } from '@makoojs/core';
 import {
@@ -153,8 +154,8 @@ describe('React hook subscriptions at the adapter boundary', () => {
 			subscribe: componentState.view.subscribe
 		};
 	});
-	afterEach(() => {
-		for (const root of roots.splice(0)) adapter.unmount(root);
+	afterEach(async () => {
+		for (const root of roots.splice(0)) await adapter.unmount(root);
 		expect(componentState.subscriptions).toBe(0);
 		expect(playState.subscriptions).toBe(0);
 		expect(muteState.subscriptions).toBe(0);
@@ -278,21 +279,29 @@ describe('React hook subscriptions at the adapter boundary', () => {
 });
 
 describe('React hook API', () => {
-	const controls: Array<{ remove(): void }> = [];
+	const cores: MakooRuntime[] = [];
 
 	beforeEach(() => {
 		document.body.innerHTML = '<section id="host"></section>';
 	});
-	afterEach(() => {
-		for (const control of controls.splice(0))
-			try {
-				control.remove();
-			} catch {}
+	afterEach(async () => {
+		await Promise.all(
+			cores.splice(0).map(
+				(core) =>
+					new Promise<void>((resolve) => {
+						core.observe((notice) => {
+							if (notice.type === 'instance-disposed') resolve();
+						});
+						core.dispose();
+					})
+			)
+		);
 		document.body.replaceChildren();
 	});
 
 	it('returns top-level component commands and stops the component from inside React', async () => {
 		const core = createMakoo();
+		cores.push(core);
 		let received: InjectionView | undefined;
 		function Panel() {
 			const view = useInjection() as InjectionView;
@@ -307,7 +316,6 @@ describe('React hook API', () => {
 				component: Panel
 			})
 		]);
-		controls.push(core.injection('panel'));
 		const injection = core.injection('panel');
 		if (injection.kind !== 'component') throw new Error('Expected a component injection');
 		await vi.waitFor(() => expect(received).toBeDefined());
@@ -326,6 +334,7 @@ describe('React hook API', () => {
 
 	it('returns only the Child stop command and stops that Child from inside React', async () => {
 		const core = createMakoo();
+		cores.push(core);
 		let received:
 			| (Pick<InjectionView, 'kind' | 'name' | 'stop'> & { remove?: never })
 			| undefined;
@@ -342,7 +351,6 @@ describe('React hook API', () => {
 				component: Badge
 			})
 		]);
-		controls.push(core.injection('badges'));
 		const each = core.injection('badges');
 		if (each.kind !== 'component-each') throw new Error('Expected a component-each');
 		const child = each.children[0];
@@ -361,6 +369,7 @@ describe('React hook API', () => {
 	it('rejects missing attached listeners and Child lookups', async () => {
 		const uncaught = listenForUncaughtErrors();
 		const missingCore = createMakoo();
+		cores.push(missingCore);
 		function MissingListener() {
 			useAttachedListener('missing');
 			return null;
@@ -373,7 +382,6 @@ describe('React hook API', () => {
 				component: MissingListener
 			})
 		]);
-		controls.push(missingCore.injection('missing-panel'));
 		await vi.waitFor(() => expect(uncaught.errors).toHaveLength(1));
 		expect(uncaught.errors[0]).toMatchObject({
 			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
@@ -381,6 +389,7 @@ describe('React hook API', () => {
 		});
 
 		const childCore = createMakoo();
+		cores.push(childCore);
 		function Child() {
 			useAttachedListener('play');
 			return null;
@@ -393,7 +402,6 @@ describe('React hook API', () => {
 				component: Child
 			})
 		]);
-		controls.push(childCore.injection('badges'));
 		await vi.waitFor(() => expect(uncaught.errors).toHaveLength(2));
 		expect(uncaught.errors[1]).toMatchObject({
 			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
@@ -401,6 +409,7 @@ describe('React hook API', () => {
 		});
 
 		const standaloneCore = createMakoo();
+		cores.push(standaloneCore);
 		standaloneCore.apply([
 			listen({
 				name: 'external',
@@ -421,10 +430,6 @@ describe('React hook API', () => {
 				component: StandaloneListener
 			})
 		]);
-		controls.push(
-			standaloneCore.listener('external'),
-			standaloneCore.injection('external-panel')
-		);
 		await vi.waitFor(() => expect(uncaught.errors).toHaveLength(3));
 		expect(uncaught.errors[2]).toMatchObject({
 			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
@@ -435,6 +440,7 @@ describe('React hook API', () => {
 
 	it('tracks standalone listener errors through timeout and restart', async () => {
 		const core = createMakoo();
+		cores.push(core);
 		let received:
 			| {
 					kind: string;
@@ -470,7 +476,6 @@ describe('React hook API', () => {
 		]);
 		const listener = core.listener('late');
 		const component = core.injection('panel');
-		controls.push(listener, component);
 		await vi.waitFor(() => expect(received).toBeDefined());
 
 		expect(Object.keys(received ?? {}).sort()).toEqual([
@@ -511,6 +516,7 @@ describe('React hook API', () => {
 
 	it('stops updating after unmount and reconnects after restart', async () => {
 		const core = createMakoo();
+		cores.push(core);
 		let renderCount = 0;
 		let lastAttachedStatus: string | undefined;
 		let lastStandaloneStatus: string | undefined;
@@ -550,13 +556,15 @@ describe('React hook API', () => {
 		const component = core.injection('panel');
 		const standalone = core.listener('late');
 		if (component.kind !== 'component') throw new Error('Expected a component injection');
-		controls.push(standalone, component);
 		await vi.waitFor(() => expect(lastAttachedStatus).toBe('waiting'));
 		expect(lastAttachedStatus).toBe('waiting');
 		expect(lastStandaloneStatus).toBe('waiting');
 
 		component.stop();
-		expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0);
+		await vi.waitFor(
+			() => expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0),
+			{ interval: 1 }
+		);
 		const rendersAfterUnmount = renderCount;
 		const attachedStatusAfterUnmount = lastAttachedStatus;
 		const standaloneStatusAfterUnmount = lastStandaloneStatus;
@@ -585,6 +593,7 @@ describe('React hook API', () => {
 	it('keeps following the removed standalone listener after a same-name replacement', async () => {
 		const uncaught = listenForUncaughtErrors();
 		const core = createMakoo();
+		cores.push(core);
 		function Panel() {
 			const [, render] = useState(0);
 			const save = useListener('save');
@@ -615,7 +624,6 @@ describe('React hook API', () => {
 				component: Panel
 			})
 		]);
-		controls.push(core.injection('panel'), core.listener('save'));
 		const target = document.createElement('button');
 		target.id = 'save';
 		document.body.append(target);
@@ -624,11 +632,8 @@ describe('React hook API', () => {
 		);
 		core.listener('save').remove();
 		core.apply([declaration]);
-		controls.push(core.listener('save'));
 		document.querySelector<HTMLButtonElement>('#host #refresh')?.click();
-		await vi.waitFor(() =>
-			expect(document.querySelector('#host p')?.textContent).toBe('idle')
-		);
+		await vi.waitFor(() => expect(document.querySelector('#host p')?.textContent).toBe('idle'));
 
 		document.querySelector<HTMLButtonElement>('#host #stop')?.click();
 		expect(core.listener('save').status).toBe('bound');
@@ -638,6 +643,7 @@ describe('React hook API', () => {
 
 	it('looks up the standalone listener again when the name changes', async () => {
 		const core = createMakoo();
+		cores.push(core);
 		function Panel() {
 			const [name, setName] = useState('save');
 			const listener = useListener(name);
@@ -665,7 +671,6 @@ describe('React hook API', () => {
 				component: Panel
 			})
 		]);
-		controls.push(core.injection('panel'), core.listener('save'), core.listener('load'));
 		await vi.waitFor(() =>
 			expect(document.querySelector('#host p')?.textContent).toBe('bound')
 		);
@@ -683,6 +688,7 @@ describe('React hook API', () => {
 	])('does not resolve %s through the standalone listener hook', async (name) => {
 		const uncaught = listenForUncaughtErrors();
 		const core = createMakoo();
+		cores.push(core);
 		function Panel() {
 			const save = useListener(name);
 			return createElement('p', null, save.status);
@@ -704,7 +710,6 @@ describe('React hook API', () => {
 				]
 			})
 		]);
-		controls.push(core.listener('save'), core.injection('panel'));
 		await vi.waitFor(() => expect(uncaught.errors).toHaveLength(1));
 		expect(uncaught.errors[0]).toMatchObject({ code: 'MAKOO_INJECTION_NOT_FOUND' });
 		uncaught.stop();

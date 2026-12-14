@@ -57,7 +57,7 @@ export const reactAdapter: ReactMountAdapter = {
 			throw mountError;
 		}
 	},
-	unmount(root) {
+	async unmount(root) {
 		const unmountErrors: unknown[] = [];
 		lifecycleErrorsByRoot.set(root, unmountErrors);
 		root.unmount();

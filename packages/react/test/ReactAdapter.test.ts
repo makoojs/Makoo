@@ -82,7 +82,9 @@ describe('ReactAdapter', () => {
 		expect(badge.status).toBe('mounted');
 
 		badge.stop();
-		expect(document.querySelector('#host')?.childElementCount).toBe(0);
+		await vi.waitFor(() => expect(document.querySelector('#host')?.childElementCount).toBe(0), {
+			interval: 1
+		});
 	});
 
 	it('treats a returned root as mounted without waiting for React to commit', () => {
@@ -161,7 +163,7 @@ describe('ReactAdapter', () => {
 		});
 	});
 
-	it('rethrows an unmount failure unchanged', () => {
+	it('rejects with an unmount failure unchanged', async () => {
 		const cause = new Error('root unmount failed');
 		const root = {
 			unmount: vi.fn(() => {
@@ -169,7 +171,7 @@ describe('ReactAdapter', () => {
 			})
 		} as unknown as Root;
 
-		expect(() => reactAdapter.unmount(root)).toThrow(cause);
+		await expect(reactAdapter.unmount(root)).rejects.toBe(cause);
 	});
 
 	it('reports a render failure through core with the original cause', async () => {
@@ -184,7 +186,7 @@ describe('ReactAdapter', () => {
 		]);
 
 		const badge = badgeOf(core);
-		expect(badge.status).toBe('failed');
+		await vi.waitFor(() => expect(badge.status).toBe('failed'), { interval: 1 });
 		expect(badge.lastError).toMatchObject({
 			code: 'MAKOO_MOUNT_FAILED',
 			cause
@@ -193,7 +195,7 @@ describe('ReactAdapter', () => {
 		await vi.waitFor(() => expect(badge.status).toBe('mounted'));
 	});
 
-	it('reports a throwing root unmount as a cleanup failure in core', () => {
+	it('reports a throwing root unmount as a cleanup failure in core', async () => {
 		const cause = new Error('root unmount failed');
 		const core = createMakoo();
 		vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -206,19 +208,19 @@ describe('ReactAdapter', () => {
 		const badge = badgeOf(core);
 
 		badge.stop();
-		expect(badge.status).toBe('failed');
+		await vi.waitFor(() => expect(badge.status).toBe('failed'), { interval: 1 });
 		expect(badge.lastError).toMatchObject({
 			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
 			errors: [expect.objectContaining({ code: 'MAKOO_UNMOUNT_FAILED', cause })]
 		});
 		// Cleanup failure locks only the host element; restarting skips it and waits.
 		badge.start();
-		expect(badge.status).toBe('waiting');
+		await vi.waitFor(() => expect(badge.status).toBe('waiting'), { interval: 1 });
 		badge.remove();
 	});
 
-	it('reports a deferred unmount cleanup error after stop returns', async () => {
-		const lateError = new Error('deferred cleanup error');
+	it('reports a cleanup error from a stop inside another React effect through Core', async () => {
+		const cleanupError = new Error('cleanup error');
 		const errors: unknown[] = [];
 		const listener = (event: Event) => {
 			const errorEvent = event as ErrorEvent;
@@ -226,15 +228,13 @@ describe('ReactAdapter', () => {
 			errorEvent.preventDefault();
 		};
 		window.addEventListener('error', listener);
-		let cleanupRan = false;
-		let stopReturnedBeforeCleanup = false;
+		let statusAfterStop: ComponentInjection['status'] | undefined;
 		let committed = false;
 		function Panel() {
 			useEffect(() => {
 				committed = true;
 				return () => {
-					cleanupRan = true;
-					throw lateError;
+					throw cleanupError;
 				};
 			}, []);
 			return createElement('p', null, 'panel');
@@ -250,20 +250,28 @@ describe('ReactAdapter', () => {
 		await vi.waitFor(() => expect(committed).toBe(true));
 		function Stopper() {
 			useEffect(() => {
+				// Scope teardown is async: Core calls unmount after this effect returns, when React is no longer committing.
 				badge.stop();
-				stopReturnedBeforeCleanup = !cleanupRan;
+				statusAfterStop = badge.status;
 			}, []);
 			return null;
 		}
 		const triggerRoot = reactDomClientMock.actualCreateRoot(document.createElement('div'));
 		triggerRoot.render(createElement(Stopper));
-		await vi.waitFor(() => expect(stopReturnedBeforeCleanup).toBe(true));
-		await vi.waitFor(() => expect(cleanupRan).toBe(true));
-		await vi.waitFor(() => expect(errors).toContain(lateError));
-		expect(badge.status).toBe('idle');
-		expect(badge.lastError).toBeUndefined();
+		await vi.waitFor(() => expect(statusAfterStop).toBe('stopping'), { interval: 1 });
+		await vi.waitFor(() => expect(badge.status).toBe('failed'), { interval: 1 });
+		expect(badge.lastError).toMatchObject({
+			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
+			errors: [expect.objectContaining({ code: 'MAKOO_UNMOUNT_FAILED' })]
+		});
+		expect(badge.lastError?.errors?.[0]?.cause).toBe(cleanupError);
+		expect(errors).toEqual([]);
+		badge.start();
+		await vi.waitFor(() => expect(badge.status).toBe('waiting'), { interval: 1 });
+		expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0);
 		triggerRoot.unmount();
 		window.removeEventListener('error', listener);
+		badge.remove();
 	});
 
 	it.each([
@@ -325,7 +333,7 @@ describe('ReactAdapter', () => {
 		expect(badge.lastError).toBeUndefined();
 		directRoot.unmount();
 		badge.stop();
-		expect(badge.status).toBe('idle');
+		await vi.waitFor(() => expect(badge.status).toBe('idle'), { interval: 1 });
 		window.removeEventListener('error', listener);
 	});
 
@@ -402,7 +410,7 @@ describe('ReactAdapter', () => {
 		expect(badge.lastError).toBeUndefined();
 		directRoot.unmount();
 		badge.stop();
-		expect(badge.status).toBe('idle');
+		await vi.waitFor(() => expect(badge.status).toBe('idle'), { interval: 1 });
 		window.removeEventListener('error', listener);
 	});
 
@@ -465,7 +473,7 @@ describe('ReactAdapter', () => {
 		expect(badge.lastError).toBeUndefined();
 		directRoot.unmount();
 		badge.stop();
-		expect(badge.status).toBe('idle');
+		await vi.waitFor(() => expect(badge.status).toBe('idle'), { interval: 1 });
 		window.removeEventListener('error', listener);
 	});
 
@@ -502,7 +510,7 @@ describe('ReactAdapter', () => {
 
 		badge.stop();
 
-		expect(badge.status).toBe('failed');
+		await vi.waitFor(() => expect(badge.status).toBe('failed'), { interval: 1 });
 		expect(badge.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 		expect(badge.lastError?.errors?.[0]).toMatchObject({
 			code: 'MAKOO_UNMOUNT_FAILED',
@@ -513,7 +521,7 @@ describe('ReactAdapter', () => {
 		expect(reportErrorSpy).toHaveBeenCalledWith(second);
 		expect(document.querySelector('#host')?.textContent).toBe('');
 		badge.start();
-		expect(badge.status).toBe('waiting');
+		await vi.waitFor(() => expect(badge.status).toBe('waiting'), { interval: 1 });
 		badge.remove();
 	});
 
