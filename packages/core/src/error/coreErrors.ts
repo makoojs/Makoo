@@ -11,7 +11,7 @@ const coreErrorTable = {
 			const prefix = `Cannot determine the adapter for "${d.name}"`;
 			switch (d.status) {
 				case 'untagged':
-					return `${prefix}: its component was not tagged by makoo(). Export it from a .vue/.tsx/.jsx file, or set "adapter" explicitly.`;
+					return `${prefix}: its component was not tagged by makoo(). Export it from a .vue/.svelte/.tsx/.jsx file, or set "adapter" explicitly.`;
 				case 'ambiguous':
 					return `${prefix}: "${d.file}" imports both ${d.frameworks.join(' and ')}. Set "adapter" explicitly.`;
 				case 'unsupported':

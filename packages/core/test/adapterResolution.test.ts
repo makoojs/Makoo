@@ -105,7 +105,7 @@ describe('component adapter resolution', () => {
 				category: 'configuration',
 				details: { name: 'panel', status: 'untagged' },
 				message:
-					'Cannot determine the adapter for "panel": its component was not tagged by makoo(). Export it from a .vue/.tsx/.jsx file, or set "adapter" explicitly.'
+					'Cannot determine the adapter for "panel": its component was not tagged by makoo(). Export it from a .vue/.svelte/.tsx/.jsx file, or set "adapter" explicitly.'
 			})
 		);
 	});

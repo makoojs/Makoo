@@ -13,7 +13,7 @@
 
 The core package of Makoo, running in the browser. You use it to create a Core instance, declare components and page event listeners, then control them and read their status. Waiting for target elements, mounting, recovery after node replacement, and cleanup all happen here.
 
-It doesn't depend on any frontend framework; components are mounted through the adapters provided by [`@makoojs/vue`](https://www.npmjs.com/package/@makoojs/vue) or [`@makoojs/react`](https://www.npmjs.com/package/@makoojs/react).
+It doesn't depend on any frontend framework. Component mounting is handled by a framework adapter: [`@makoojs/vue`](https://www.npmjs.com/package/@makoojs/vue), [`@makoojs/react`](https://www.npmjs.com/package/@makoojs/react), [`@makoojs/preact`](https://www.npmjs.com/package/@makoojs/preact), or [`@makoojs/svelte`](https://www.npmjs.com/package/@makoojs/svelte).
 
 ## Installation
 
@@ -30,7 +30,6 @@ pnpm add @makoojs/core
 
 ```ts
 import { createMakoo, inject, listen } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import Panel from './Panel.vue';
 
 const core = createMakoo();
@@ -39,7 +38,6 @@ core.apply([
   inject({
     name: 'panel',
     injectAt: '#sidebar',
-    adapter: vueAdapter,
     component: Panel,
     // remount after the site replaces #sidebar
     reinject: true,
@@ -65,20 +63,21 @@ core.apply([
 ]);
 ```
 
+> [!NOTE]
+> When building with `makoo()` from [`@makoojs/cli`](https://www.npmjs.com/package/@makoojs/cli), exported components are wired to their framework's adapter automatically. Outside `makoo()`, or for components that can't be detected automatically, `inject()` and `injectEach()` throw `MAKOO_ADAPTER_UNRESOLVED`; pass `adapter` explicitly (for example, `adapter: vueAdapter`).
+
 ### Mount on Every Match
 
 `injectEach()` mounts the same component on every element matching `injectAt`, including elements that appear later, and keeps watching while nothing matches:
 
 ```ts
 import { injectEach } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import Badge from './Badge.vue';
 
 core.apply([
   injectEach({
     name: 'badges',
     injectAt: '.comment .author',
-    adapter: vueAdapter,
     component: Badge
   })
 ]);
@@ -101,7 +100,11 @@ panel.start();
 escape.stop();
 ```
 
-The top-level injection controls `start()`, `stop()`, and `remove()` return nothing. Read the outcome of `start()` and `stop()` from `status` and `lastError`; after `remove()`, the name is no longer registered on the instance.
+The top-level injection controls `start()`, `stop()`, and `remove()` return nothing; read the outcome of `start()` and `stop()` from `status` and `lastError`. `remove()` releases the name right away, so the same name can be passed to `apply()` again immediately.
+
+Components unmount asynchronously. After `stop()` or `remove()`, the injection stays in `stopping` until the framework adapter finishes unmounting. A `start()` called during that time runs once unmounting finishes, and an injection applied under a removed name waits for the old one to finish before it starts.
+
+When cleanup fails, for example because the component throws while unmounting, the injection enters `failed` with `MAKOO_INJECTION_CLEANUP_FAILED` in `lastError`, and the unmount error appears in its `errors` as `MAKOO_UNMOUNT_FAILED`. The host element is then locked, and later starts don't mount on it again. In an Each Injection, the Child that failed enters `failed`, and its element is skipped from then on.
 
 ## Documentation
 

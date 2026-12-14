@@ -26,19 +26,20 @@ pnpm add @makoojs/react @makoojs/core react react-dom
 
 ## 用法
 
-### 选择适配器
+### 挂载组件
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
-import { reactAdapter } from '@makoojs/react';
 import Panel from './Panel';
 
 const core = createMakoo();
 
 core.apply([
-  inject({ name: 'panel', injectAt: 'body', adapter: reactAdapter, component: Panel })
+  inject({ name: 'panel', injectAt: 'body', component: Panel })
 ]);
 ```
+
+使用 [`@makoojs/cli`](https://www.npmjs.com/package/@makoojs/cli) 的 `makoo()` 构建时，React 组件会自动关联 `reactAdapter`。如果脱离 `makoo()` 构建，或者组件不是直接导出的（如解构导出、先声明再赋值），可以手动传入 `adapter: reactAdapter`。
 
 ### 在组件中停止注入
 
@@ -56,7 +57,9 @@ export default function Panel() {
 }
 ```
 
-`useAttachedListener(name)` 会订阅附属监听的状态，`useListener(name)` 会订阅独立监听的 `status` 和 `lastError`。React 会在组件卸载时释放这两种订阅。
+`useAttachedListener(name)` 返回附属监听的 `name` 和当前 `status`。`useListener(name)` 返回独立监听的 `status`、`lastError`，以及 `start()`、`stop()`、`remove()`；它只在首次渲染和 `name` 变化时查找监听。监听被移除后，这个 hook 仍指向原来那次注册，调用 `start()` 会抛出 `MAKOO_INJECTION_REMOVED`。状态变化时两个 hook 都会让组件重新渲染，组件卸载时自动取消订阅。
+
+这些 hooks 只能在 Makoo 挂载的组件内调用，否则会抛出 `MAKOO_REACT_HOOK_OUTSIDE_COMPONENT`。
 
 ## 文档
 

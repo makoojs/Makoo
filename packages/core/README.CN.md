@@ -13,7 +13,7 @@
 
 Makoo 的核心包，运行在浏览器中。你用它创建 Core 实例，声明组件和网页事件监听，再控制它们、读取它们的状态。等待目标元素、挂载、节点被替换后恢复和清理都在这里完成。
 
-它不依赖任何前端框架，组件通过 [`@makoojs/vue`](https://www.npmjs.com/package/@makoojs/vue) 或 [`@makoojs/react`](https://www.npmjs.com/package/@makoojs/react) 提供的适配器挂载。
+它本身不绑定前端框架，组件挂载交给对应的适配器包：[`@makoojs/vue`](https://www.npmjs.com/package/@makoojs/vue)、[`@makoojs/react`](https://www.npmjs.com/package/@makoojs/react)、[`@makoojs/preact`](https://www.npmjs.com/package/@makoojs/preact) 或 [`@makoojs/svelte`](https://www.npmjs.com/package/@makoojs/svelte)。
 
 ## 安装
 
@@ -30,7 +30,6 @@ pnpm add @makoojs/core
 
 ```ts
 import { createMakoo, inject, listen } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import Panel from './Panel.vue';
 
 const core = createMakoo();
@@ -39,7 +38,6 @@ core.apply([
   inject({
     name: 'panel',
     injectAt: '#sidebar',
-    adapter: vueAdapter,
     component: Panel,
     // 网站替换掉 #sidebar 后重新挂载
     reinject: true,
@@ -65,20 +63,21 @@ core.apply([
 ]);
 ```
 
+> [!NOTE]
+> 使用 [`@makoojs/cli`](https://www.npmjs.com/package/@makoojs/cli) 的 `makoo()` 构建时，导出的组件会自动关联对应框架的适配器。脱离 `makoo()` 使用，或遇到无法自动识别的组件时，`inject()` / `injectEach()` 会抛出 `MAKOO_ADAPTER_UNRESOLVED`，手动传入 `adapter` 即可（如 `adapter: vueAdapter`）。
+
 ### 在每个匹配元素上挂载
 
 `injectEach()` 把同一个组件挂载到每个匹配 `injectAt` 的元素上，之后出现的元素也会挂载；一个都没匹配到时会持续监视：
 
 ```ts
 import { injectEach } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import Badge from './Badge.vue';
 
 core.apply([
   injectEach({
     name: 'badges',
     injectAt: '.comment .author',
-    adapter: vueAdapter,
     component: Badge
   })
 ]);
@@ -101,7 +100,11 @@ panel.start();
 escape.stop();
 ```
 
-顶层注入的 `start()`、`stop()` 和 `remove()` 都不返回结果。`start()` 和 `stop()` 的结果通过 `status` 和 `lastError` 读取；`remove()` 之后，该名称不再注册在实例上。
+顶层注入的 `start()`、`stop()` 和 `remove()` 都不返回结果，`start()` 和 `stop()` 的结果通过 `status` 和 `lastError` 读取。`remove()` 会立即释放名称，可以马上用同一个名称再次 `apply()`。
+
+组件的卸载是异步的。调用 `stop()` 或 `remove()` 后，注入会保持在 `stopping` 状态，直到框架适配器卸载完成。这期间调用的 `start()` 会等卸载完成后再执行；用已移除的名称再次 `apply()` 的注入，也会等旧注入卸载完成后才启动。
+
+清理失败时，比如组件在卸载过程中抛出错误，注入会进入 `failed` 状态，`lastError` 是 `MAKOO_INJECTION_CLEANUP_FAILED`，卸载错误以 `MAKOO_UNMOUNT_FAILED` 列在它的 `errors` 里。宿主元素随之被锁定，之后再启动也不会挂载到这个元素上。在 Each 注入中，失败的那个子注入会进入 `failed`，它所在的元素之后都会被跳过。
 
 ## 文档
 

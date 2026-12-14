@@ -21,7 +21,7 @@ pnpm dlx @makoojs/create-makoo
 
 You can also use `npx @makoojs/create-makoo` or `yarn dlx @makoojs/create-makoo`.
 
-The scaffold asks, in order, for the project name, userscript name, version, namespace, and match URLs, then lets you choose TypeScript or JavaScript and Vue or React, and finally asks whether to install dependencies right away.
+The scaffold asks, in order, for the project name, userscript name, version, namespace, and match URLs, then lets you choose TypeScript or JavaScript and a framework (Vue, React, Preact, or Svelte), and finally asks whether to install dependencies right away.
 
 After it finishes:
 

@@ -26,19 +26,20 @@ pnpm add @makoojs/vue @makoojs/core vue
 
 ## 用法
 
-### 选择适配器
+### 挂载组件
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import Panel from './Panel.vue';
 
 const core = createMakoo();
 
 core.apply([
-  inject({ name: 'panel', injectAt: 'body', adapter: vueAdapter, component: Panel })
+  inject({ name: 'panel', injectAt: 'body', component: Panel })
 ]);
 ```
+
+使用 [`@makoojs/cli`](https://www.npmjs.com/package/@makoojs/cli) 的 `makoo()` 构建时，`Panel.vue` 会自动关联 `vueAdapter`。如果脱离 `makoo()` 构建，或者组件不是直接导出的（如解构导出、先声明再赋值），可以手动传入 `adapter: vueAdapter`。
 
 ### 在组件中停止注入
 
@@ -56,7 +57,9 @@ const injection = useInjection();
 </template>
 ```
 
-`useAttachedListener(name)` 返回附属监听的 Vue 响应式状态 ref；`useListener(name)` 返回独立监听的控制方法，以及响应式 `status` 和 `lastError` refs。
+`useAttachedListener(name)` 返回附属监听的 `name`，以及响应式 ref 形式的 `status`。`useListener(name)` 返回独立监听的 `status`、`lastError`（都是响应式 ref），以及 `start()`、`stop()`、`remove()`；监听只在 `setup` 时查找一次。监听被移除后，返回的对象仍指向原来那次注册，调用 `start()` 会抛出 `MAKOO_INJECTION_REMOVED`。组件卸载时两者都会自动取消订阅。
+
+这些组合式函数要在 `setup` 中调用。在 Makoo 挂载的组件之外调用会抛出 `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT`；`useAttachedListener()` 和 `useListener()` 还需要处于活跃的 effect scope 中，否则会抛出 `MAKOO_VUE_HOOK_OUTSIDE_SCOPE`。
 
 ### 安装 Vue 插件
 

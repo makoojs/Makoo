@@ -46,6 +46,22 @@ export default defineConfig({
 });
 ```
 
+### 自动识别适配器
+
+`makoo()` 在构建时会分析每个源码模块编译后引入的框架运行时，自动为导出的组件关联对应的适配器（`@makoojs/vue`、`@makoojs/react`、`@makoojs/preact` 或 `@makoojs/svelte`），声明时直接传入组件即可：
+
+```ts
+inject({ name: 'panel', injectAt: 'body', component: Panel });
+```
+
+以下情况无法自动识别，`inject()` / `injectEach()` 会抛出 `MAKOO_ADAPTER_UNRESOLVED`，需要手动传入 `adapter`：
+
+- 同一个模块引入了多个框架的运行时
+- 对应的适配器包未安装
+- 组件不是直接导出的（如解构导出，或先声明再赋值后导出）
+
+如果希望完全手动指定，可以在 `makoo()` 中配置 `autoAdapter: false`。
+
 ### 开发与构建
 
 ```sh
