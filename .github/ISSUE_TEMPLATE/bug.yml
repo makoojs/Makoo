@@ -7,18 +7,20 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting a bug. Please provide enough detail for the owner to reproduce and verify the issue.
+        Found a bug? Share enough detail and a small reproduction so we can track it down quickly.
 
   - type: dropdown
     id: package
     attributes:
       label: Affected package
-      description: Select the package or area where the problem appears.
+      description: Which package or area does this happen in?
       options:
         - "@makoojs/core"
         - "@makoojs/cli"
         - "@makoojs/vue"
         - "@makoojs/react"
+        - "@makoojs/preact"
+        - "@makoojs/svelte"
         - "@makoojs/create-makoo"
         - docs website
         - unsure

@@ -1,4 +1,4 @@
 interface:
   display_name: "Makoo Injection Workflow"
   short_description: "Makoo injection composition and module workflow"
-  default_prompt: "Use $makoo-injection-workflow to create or revise Makoo injections, listeners, adapter choices, URL rules, reinject, and timeout."
+  default_prompt: "Use $makoo-injection-workflow to create or revise Makoo injections, listeners, adapter resolution, URL rules, reinject, and timeout."

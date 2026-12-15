@@ -13,8 +13,8 @@ Use this file when a change spans packages, adds files, or needs a check on wher
 - `packages/cli`: config types and resolution (`config/`), project commands (`commands/`), the Vite plugins (`vite/`), the dev bridge (`bridge/`: devframe server, `RuntimeStore`, protocol, and the page-side instrument `runtime.ts`), the dev terminal (`tui/`), and `monkey/` aliases over userscript manager APIs.
   - Keep `entry`, application metadata, and monkey options separate in resolved config.
   - Resolve the configured application module relative to the project root before passing it to `vite-plugin-monkey`.
-- `packages/react`, `packages/vue`: framework-specific mount and unmount, hooks or composables, framework-facing errors and type guards. Vue also owns plugin registration.
-- `packages/create-makoo`: starter templates and scaffold-time file content.
+- `packages/vue`, `packages/react`, `packages/preact`, `packages/svelte`: framework adapters (mount and unmount, in-component hooks or composables, framework-facing errors and type guards). Vue also owns plugin registration (`VuePlugin`).
+- `packages/create-makoo`: interactive project scaffold. `template/frameworks/*` holds each framework's declaration (dependencies, Vite plugin, component files, tsconfig), `template/project.ts` runs the shared file-generation pipeline, `template/index.ts` owns the framework table and `generateProject()`, and `paths.ts` resolves package assets and the workspace root for local-dependency debugging.
 
 ## Recurring File Patterns
 

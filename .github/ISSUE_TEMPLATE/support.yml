@@ -7,18 +7,20 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reaching out. Please provide enough context so the owner can understand what you are trying to do.
+        Stuck on something? Give us a bit of context on what you're building so we can help.
 
   - type: dropdown
     id: package
     attributes:
       label: Related package
-      description: Select the package or area related to your question.
+      description: Which package or area is your question about?
       options:
         - "@makoojs/core"
         - "@makoojs/cli"
         - "@makoojs/vue"
         - "@makoojs/react"
+        - "@makoojs/preact"
+        - "@makoojs/svelte"
         - "@makoojs/create-makoo"
         - docs website
         - unsure

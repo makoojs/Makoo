@@ -5,9 +5,9 @@ A userscript development framework for Tampermonkey, Violentmonkey, and ScriptCa
 ## Layout
 
 - `packages/core`: framework-agnostic runtime core. Framework-specific logic belongs in the matching adapter package.
-- `packages/vue`, `packages/react`: framework adapters.
+- `packages/vue`, `packages/react`, `packages/preact`, `packages/svelte`: framework adapters.
 - `packages/cli`: config resolution, project commands, and the Vite plugin.
-- `packages/create-makoo`: scaffold templates.
+- `packages/create-makoo`: project scaffold and templates.
 - `apps/docs-website/docs/`: public documentation site source (VitePress).
 - Root `docs/`: internal architecture docs, not published.
 - `skills/`: Makoo-specific agent skills.
