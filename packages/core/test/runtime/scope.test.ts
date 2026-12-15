@@ -411,4 +411,362 @@ describe('scope', () => {
 			expect(scopeCallbacks.depth).toBe(0);
 		});
 	});
+
+	describe('start steps', () => {
+		it('runs synchronous steps in registration order after setup and starts scopes without steps', () => {
+			const root = createRootScope();
+			const order: string[] = [];
+			let setupComplete = false;
+			const child = root.spawn({
+				setup: (scope) => {
+					scope.onStart(() => {
+						expect(setupComplete).toBe(true);
+						order.push('first');
+					});
+					scope.onStart(() => {
+						order.push('second');
+					});
+					setupComplete = true;
+				}
+			});
+			const empty = root.spawn({ setup: () => {} });
+
+			expect(order).toEqual(['first', 'second']);
+			expect(child.isStarted).toBe(true);
+			expect(empty.isStarted).toBe(true);
+		});
+
+		it('waits for an async step before continuing and marks the scope started', async () => {
+			const { promise: pending, resolve: resolveStep } = Promise.withResolvers<void>();
+			const changed = vi.fn();
+			const order: string[] = [];
+			const scopeCallbacks = { depth: 0 };
+			const scope = createScope({
+				setup: (s) => {
+					s.onStart(() => {
+						order.push('first');
+						return pending;
+					});
+					s.onStart(() => {
+						order.push('second');
+					});
+				},
+				changed,
+				scopeCallbacks,
+				operation: (run) => run()
+			});
+
+			expect(order).toEqual(['first']);
+			expect(scope.isStarted).toBe(false);
+			expect(changed).not.toHaveBeenCalled();
+			resolveStep();
+			await pending;
+
+			expect(order).toEqual(['first', 'second']);
+			expect(scope.isStarted).toBe(true);
+			expect(changed).toHaveBeenCalledTimes(1);
+		});
+
+		it('fails on a synchronous step throw and skips later steps', async () => {
+			const root = createRootScope();
+			const error = new Error('start step failed');
+			const later = vi.fn();
+			const child = root.spawn({
+				supervision: 'isolate',
+				setup: (scope) => {
+					scope.onStart(() => {
+						throw error;
+					});
+					scope.onStart(later);
+				}
+			});
+
+			await vi.waitFor(() => expect(child.outcome).toBeDefined());
+
+			expect(child.outcome).toMatchObject({ reason: 'failed', error });
+			expect(child.isStarted).toBe(false);
+			expect(later).not.toHaveBeenCalled();
+		});
+
+		it('fails on a rejected step and skips later steps', async () => {
+			const { promise: pending, reject: rejectStep } = Promise.withResolvers<void>();
+			void pending.catch(() => {});
+			const root = createRootScope();
+			const error = new Error('start step rejected');
+			const later = vi.fn();
+			const child = root.spawn({
+				supervision: 'isolate',
+				setup: (scope) => {
+					scope.onStart(() => pending);
+					scope.onStart(later);
+				}
+			});
+
+			rejectStep(error);
+			await vi.waitFor(() => expect(child.outcome).toBeDefined());
+
+			expect(child.outcome).toMatchObject({ reason: 'failed', error });
+			expect(child.isStarted).toBe(false);
+			expect(later).not.toHaveBeenCalled();
+		});
+
+		it('does not run start steps when setup throws', async () => {
+			const root = createRootScope();
+			const error = new Error('setup failed');
+			const step = vi.fn();
+			const child = root.spawn({
+				supervision: 'isolate',
+				setup: (scope) => {
+					scope.onStart(step);
+					throw error;
+				}
+			});
+
+			await vi.waitFor(() => expect(child.outcome).toBeDefined());
+
+			expect(child.outcome).toMatchObject({ reason: 'failed', error });
+			expect(child.isStarted).toBe(false);
+			expect(step).not.toHaveBeenCalled();
+		});
+
+		it('waits for an in-flight step before cleanup and skips remaining steps after stop', async () => {
+			const { promise: pending, resolve: resolveStep } = Promise.withResolvers<void>();
+			const root = createRootScope();
+			const cleanup = vi.fn();
+			const later = vi.fn();
+			const child = root.spawn({
+				supervision: 'isolate',
+				setup: (scope) => {
+					scope.onCleanup(cleanup);
+					scope.onStart(() => pending);
+					scope.onStart(later);
+				}
+			});
+
+			child.stop();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(cleanup).not.toHaveBeenCalled();
+			expect(child.outcome).toBeUndefined();
+			expect(child.isStarted).toBe(false);
+			resolveStep();
+			await vi.waitFor(() => expect(child.outcome).toBeDefined());
+
+			expect(child.outcome?.reason).toBe('stopped');
+			expect(child.isStarted).toBe(false);
+			expect(cleanup).toHaveBeenCalledOnce();
+			expect(later).not.toHaveBeenCalled();
+		});
+
+		it('upgrades stop to failure when an in-flight step rejects', async () => {
+			const { promise: pending, reject: rejectStep } = Promise.withResolvers<void>();
+			void pending.catch(() => {});
+			const root = createRootScope();
+			const error = new Error('step rejected during stop');
+			const child = root.spawn({
+				supervision: 'isolate',
+				setup: (scope) => scope.onStart(() => pending)
+			});
+
+			child.stop();
+			rejectStep(error);
+			await vi.waitFor(() => expect(child.outcome).toBeDefined());
+
+			expect(child.outcome).toMatchObject({ reason: 'failed', error });
+		});
+
+		it('counts synchronous step work before and after an await', async () => {
+			const { promise: pending, resolve: resolveStep } = Promise.withResolvers<void>();
+			const scopeCallbacks = { depth: 0 };
+			const seen: number[] = [];
+			const scope = createScope({
+				setup: (s) => {
+					s.onStart(() => {
+						seen.push(scopeCallbacks.depth);
+						return pending;
+					});
+					s.onStart(() => {
+						seen.push(scopeCallbacks.depth);
+					});
+				},
+				changed: () => {},
+				scopeCallbacks,
+				operation: (run) => run()
+			});
+
+			expect(seen).toEqual([1]);
+			expect(scopeCallbacks.depth).toBe(0);
+			resolveStep();
+			await pending;
+
+			expect(seen).toEqual([1, 1]);
+			expect(scope.isStarted).toBe(true);
+			expect(scopeCallbacks.depth).toBe(0);
+		});
+
+		it('runs start steps and their continuations inside the operation', async () => {
+			const { promise: pending, resolve: resolveStep } = Promise.withResolvers<void>();
+			let inOperation = 0;
+			const depths = { sync: 0, afterAwait: 0, changed: 0 };
+			const scope = createScope({
+				setup: (s) => {
+					s.onStart(() => {
+						depths.sync = inOperation;
+					});
+					s.onStart(() => pending);
+					s.onStart(() => {
+						depths.afterAwait = inOperation;
+					});
+				},
+				changed: () => {
+					depths.changed = inOperation;
+				},
+				scopeCallbacks: { depth: 0 },
+				operation: (run) => {
+					inOperation++;
+					try {
+						return run();
+					} finally {
+						inOperation--;
+					}
+				}
+			});
+
+			expect(depths.sync).toBeGreaterThanOrEqual(1);
+			resolveStep();
+			await pending;
+
+			expect(depths.afterAwait).toBeGreaterThanOrEqual(1);
+			expect(depths.changed).toBeGreaterThanOrEqual(1);
+			expect(scope.isStarted).toBe(true);
+		});
+
+		it('runs a rejected start continuation inside the operation', async () => {
+			const { promise: pending, reject: rejectStep } = Promise.withResolvers<void>();
+			void pending.catch(() => {});
+			let inOperation = 0;
+			const changedDepths: number[] = [];
+			const scope = createScope({
+				setup: (s) => s.onStart(() => pending),
+				changed: () => changedDepths.push(inOperation),
+				scopeCallbacks: { depth: 0 },
+				operation: (run) => {
+					inOperation++;
+					try {
+						return run();
+					} finally {
+						inOperation--;
+					}
+				}
+			});
+
+			rejectStep(new Error('start step rejected'));
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
+
+			expect(changedDepths[0]).toBeGreaterThanOrEqual(1);
+		});
+
+		it('queues steps registered by a running step after already registered steps', () => {
+			const root = createRootScope();
+			const order: string[] = [];
+			root.spawn({
+				setup: (scope) => {
+					scope.onStart(() => {
+						order.push('first');
+						scope.onStart(() => {
+							order.push('late');
+						});
+					});
+					scope.onStart(() => {
+						order.push('second');
+					});
+				}
+			});
+
+			expect(order).toEqual(['first', 'second', 'late']);
+		});
+
+		it('waits for a step promise when the step itself starts teardown', async () => {
+			const { promise: pending, resolve: resolveStep } = Promise.withResolvers<void>();
+			const root = createRootScope();
+			const cleanup = vi.fn();
+			const later = vi.fn();
+			const child = root.spawn({
+				supervision: 'isolate',
+				setup: (scope) => {
+					scope.onCleanup(cleanup);
+					scope.onStart(() => {
+						scope.stop();
+						return pending;
+					});
+					scope.onStart(later);
+				}
+			});
+
+			expect(child.isEnded).toBe(true);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(cleanup).not.toHaveBeenCalled();
+			expect(child.outcome).toBeUndefined();
+			resolveStep();
+			await vi.waitFor(() => expect(child.outcome).toBeDefined());
+
+			expect(child.outcome?.reason).toBe('stopped');
+			expect(cleanup).toHaveBeenCalledOnce();
+			expect(later).not.toHaveBeenCalled();
+		});
+
+		it('never runs a step registered after the scope has started', () => {
+			const root = createRootScope();
+			const scope = root.spawn({ setup: () => {} });
+			const step = vi.fn();
+
+			scope.onStart(step);
+
+			expect(scope.isStarted).toBe(true);
+			expect(step).not.toHaveBeenCalled();
+		});
+
+		it('is not started once the scope ends', async () => {
+			const scope = createRootScope();
+
+			expect(scope.isStarted).toBe(true);
+			scope.stop();
+
+			expect(scope.isStarted).toBe(false);
+			await vi.waitFor(() => expect(scope.outcome).toBeDefined());
+		});
+
+		it('does not run setup or start steps for a child spawned on an ending parent', async () => {
+			const parent = createRootScope();
+			const setup = vi.fn();
+			const step = vi.fn();
+
+			parent.stop();
+			const child = parent.spawn({
+				setup: (scope) => {
+					setup();
+					scope.onStart(step);
+				}
+			});
+
+			expect(child.isEnded).toBe(true);
+			expect(child.isStarted).toBe(false);
+			expect(setup).not.toHaveBeenCalled();
+			expect(step).not.toHaveBeenCalled();
+			await vi.waitFor(() => expect(parent.outcome).toBeDefined());
+		});
+
+		it('escalates a rejected child start step to its parent', async () => {
+			const { promise: pending, reject: rejectStep } = Promise.withResolvers<void>();
+			void pending.catch(() => {});
+			const root = createRootScope();
+			const error = new Error('child start step rejected');
+			const child = root.spawn({ setup: (scope) => scope.onStart(() => pending) });
+
+			rejectStep(error);
+			await vi.waitFor(() => expect(root.outcome).toBeDefined());
+
+			expect(child.outcome).toMatchObject({ reason: 'failed', error });
+			expect(root.outcome).toMatchObject({ reason: 'failed', error });
+		});
+	});
 });

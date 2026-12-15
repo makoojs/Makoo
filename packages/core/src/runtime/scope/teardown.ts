@@ -1,4 +1,4 @@
-import type { ScopeNode, ScopeOutcome } from './scope';
+import type { ScopeNode, ScopeOutcome, ScopeStep } from './scope';
 
 export function endScope(
 	node: ScopeNode,
@@ -6,9 +6,9 @@ export function endScope(
 	error: unknown
 ): Promise<void> | undefined {
 	if (node.phase.kind === 'live') {
-		node.phase = { kind: 'ending', reason, error, cleanupErrors: node.phase.cleanupErrors };
+		node.phase = { kind: 'ending', reason, error };
 		node.tree.changed();
-		node.settled = tearDown(node);
+		node.teardown.settled = tearDown(node);
 	} else if (
 		node.phase.kind === 'ending' &&
 		error !== undefined &&
@@ -18,15 +18,17 @@ export function endScope(
 		node.phase.reason = 'failed';
 		node.phase.error = error;
 	}
-	return node.settled;
+	return node.teardown.settled;
 }
 
 async function tearDown(node: ScopeNode): Promise<void> {
 	// Child scopes end in parallel; each removes itself from childScopes when it seals.
 	await Promise.all([...node.childScopes].map((child) => endScope(child, 'stopped', undefined)));
+	// Teardown can begin inside a start step, before startScope has returned its Promise.
+	await node.start.settled;
 	// Cleanups registered after ending began (e.g. by a setup still on the stack) join the queue.
-	while (node.cleanups.length > 0) {
-		const fn = node.cleanups.pop() as () => void | Promise<void>;
+	while (node.teardown.cleanups.length > 0) {
+		const fn = node.teardown.cleanups.pop() as ScopeStep;
 		try {
 			await node.tree.operation(() => {
 				node.tree.scopeCallbacks.depth++;
@@ -57,10 +59,10 @@ function seal(node: ScopeNode): void {
 	const outcome: ScopeOutcome = {
 		reason: node.phase.reason,
 		error: node.phase.error,
-		cleanupErrors: [...node.phase.cleanupErrors]
+		cleanupErrors: [...node.teardown.cleanupErrors]
 	};
 	node.phase = { kind: 'sealed', outcome };
-	node.ended?.(outcome);
+	node.teardown.ended?.(outcome);
 	node.tree.changed();
 
 	const parent = node.parent;
@@ -68,7 +70,7 @@ function seal(node: ScopeNode): void {
 	parent.childScopes.delete(node);
 
 	const escalates =
-		node.supervision === 'escalate' &&
+		node.teardown.supervision === 'escalate' &&
 		(outcome.error !== undefined || outcome.cleanupErrors.length > 0);
 	if (parent.phase.kind === 'ending' || (parent.phase.kind === 'live' && escalates)) {
 		parent.addCleanupErrors(outcome.cleanupErrors);
@@ -81,8 +83,8 @@ function seal(node: ScopeNode): void {
 				parent.phase.error === undefined))
 	) {
 		const escalated =
-			outcome.error !== undefined && node.errorHandles.escalateAs
-				? node.errorHandles.escalateAs(outcome.error)
+			outcome.error !== undefined && node.teardown.errorHandles.escalateAs
+				? node.teardown.errorHandles.escalateAs(outcome.error)
 				: outcome.error;
 		void endScope(parent, 'failed', escalated);
 	}
