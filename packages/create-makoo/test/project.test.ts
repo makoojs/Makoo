@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { recommendedMakooVersions } from '../src/template/makooVersion';
-import { resolveDependencyMode, resolveMakooDependencies } from '../src/template/util';
+import { resolveDependencyMode, resolveMakooDependencies } from '../src/template/project';
 
 describe('resolveDependencyMode', () => {
 	it('returns local when debug flag is enabled', () => {
@@ -19,7 +19,9 @@ describe('resolveMakooDependencies', () => {
 			'cli',
 			'core',
 			'create-makoo',
+			'preact',
 			'react',
+			'svelte',
 			'vue'
 		]);
 	});
