@@ -26,7 +26,7 @@ flowchart TD
         Match["match / Appearance<br/>唯一的 DOM 生命周期原语"]
         Mount["挂载层<br/>组件容器 · 容器监视"]
     end
-    Adapter["MountAdapter<br/>vueAdapter · reactAdapter"]
+    Adapter["MountAdapter<br/>vueAdapter · reactAdapter · preactAdapter · svelteAdapter"]
     Hooks["框架 hooks<br/>useInjection · useAttachedListener · useListener"]
     CLI["CLI 开发桥<br/>包装 createMakoo，订阅注入对象"]
     DOM["宿主页面 DOM"]
@@ -49,15 +49,15 @@ flowchart TD
 | 层 | 职责 | 边界 |
 |---|---|---|
 | Core 实例 | 整批校验并注册声明；按名查找注入；将所有入口纳入操作边界；托管共享 DOM 观察器与残留锁；分发实例观察通知；执行 dispose | 不关心任何具体注入种类的业务行为 |
-| 注入种类 | 校验本类声明；提供对外扩展字段（`expose`）；编写每轮运行的 `setup`（找目标、挂载、绑事件） | 不实现命令、状态推导、通知、锁或 Scope，这些由框架统一承载 |
+| 注入种类 | 校验本类声明；提供对外扩展字段（`expose`）；编写每轮运行的 `setup`（目标匹配、挂载、事件绑定） | 不实现命令、状态推导、通知、锁或 Scope，这些由框架统一承载 |
 | 注入对象 | 扁平化的公开对象：身份、实时状态、`lastError`、命令、`subscribe` 与种类字段 | 本身不存状态，每次访问都从状态树推导 |
 | 状态树 | 每个顶层注入独占一棵：根状态单元对应注入自身，嵌套状态单元对应附属监听或 Child；负责状态推导、快照去重通知与 setup 上下文归属 | 不直接接触 DOM |
 | Scope 树 | 生命周期归属、清理登记、异步拆除顺序、监督策略、清理错误聚合，以及向拥有者报告阶段变化 | 与 DOM、业务状态解耦 |
 | match / Appearance | 监视 DOM，为每个被接受的元素创建 Appearance 与子 Scope；处理等待超时、离开检测、reinject 与残留锁 | 不负责挂载，也不维护业务状态 |
 | 挂载层 | 在挂载目标内创建独立容器，排除容器防自匹配，监视容器被宿主移除，调用 adapter 并登记卸载与移除容器 | 不含任何前端框架细节 |
-| MountAdapter | 用具体前端框架同步完成挂载与卸载 | 不做生命周期决策 |
+| MountAdapter | 用具体前端框架同步完成挂载（`mount`）、异步完成卸载（`unmount` 返回 Promise） | 不做生命周期决策 |
 
-**依赖只能单向向下**：Scope 不知道 DOM 的存在；match 只依赖 DOM 与 Scope；注入种类只能通过 setup 上下文调用 match、挂载与清理登记，不能直接操纵 Scope；MountAdapter 只接触容器与公开的注入对象。
+**依赖只能单向向下**：Scope 不知道 DOM 的存在；match 只依赖 DOM 与 Scope；注入种类只能通过 setup 上下文调用 match、挂载与清理登记，不能直接操纵 Scope；MountAdapter 只接触挂载参数（`component`、`props`、`container`、公开的注入对象与独立监听查询函数），不接触任何 Core 内部对象。
 
 ---
 
@@ -70,8 +70,8 @@ flowchart TD
 - **注入**：注册在 Core 实例下的顶层运行单位，拥有唯一名称与完整命令（`start`、`stop`、`remove`），分为组件、Each 注入、独立监听三种。
 - **注入种类**：一种注入的实现单元，只需提供声明校验、对外字段和每轮 `setup`；命令、状态、通知、锁与 Scope 由运行时统一装配。
 - **组件**：面向第一个匹配 `injectAt` 元素的框架组件，连同它的附属监听构成一个顶层注入。
-- **Each 注入**：面向所有匹配 `injectAt` 元素的集合型注入（含运行期间新出现的元素），对外只占一个名字、一套命令，通过 `children` 暴露当前活着的 Child 列表（按文档顺序）。
-- **Child 注入**：Each 注入在单个元素上的一次挂载，对外提供 `status`、`lastError`、`stop` 和 `subscribe`，没有 `start` 和 `remove`，也不进入实例名称表。每个 Child 只活一次；同一元素再次被匹配时生成新的 Child。
+- **Each 注入**：面向所有匹配 `injectAt` 元素的集合型注入（含运行期间新出现的元素），对外只占一个名字、一套命令，通过 `children` 暴露当前存活的 Child 列表（按文档顺序）。
+- **Child 注入**：Each 注入在单个元素上的一次挂载，对外提供 `status`、`lastError`、`stop` 和 `subscribe`，没有 `start` 和 `remove`，也不进入实例名称表。每个 Child 仅生效一次；同一元素再次被匹配时生成新的 Child。
 - **独立监听**：直接注册在 Core 实例下的宿主事件监听，拥有独立的名称与命令。
 - **附属监听**：归属于某个组件的宿主事件监听，随组件每次挂载启动和结束。它继承组件的 `reinject`，对外仅通过组件的 `attachedListeners` 只读可见；自身失败会上报给组件。
 
@@ -99,21 +99,21 @@ Scope 是整个框架的生命周期骨架，独立于 DOM 与状态存在。
 ### 3.1 基本规则
 
 - **派生（spawn）**：在父 Scope 下创建子 Scope 并同步执行其 `setup`。若父 Scope 已经结束，子 Scope 出生即处于结束态（原因 `stopped`），`setup` 不会执行。
-- **拥有者**：每棵 Scope 树有唯一的拥有者，即状态树。创建根 Scope 时传入两样整棵树共享的东西：异步拆除每一步执行所在的操作，以及 `changed` 回调。树内任意 Scope 开始结束或封口时都会调用 `changed`。
+- **拥有者**：每棵 Scope 树有唯一的拥有者，即状态树。创建根 Scope 时传入三项整棵树共享的实例级服务：Scope 回调嵌套深度计数、异步拆除每一步执行所在的操作，以及 `changed` 回调。树内任意 Scope 开始结束或封口时都会调用 `changed`。
 - **清理登记**：清理函数可以返回 Promise。Scope 封口之前，清理函数都压入栈，所以结束过程中登记的清理函数也会在封口前执行；已封口的 Scope 会立即执行传入的清理函数。
 - **拆除顺序**：Scope 结束一律是异步的，严格按以下顺序推进：
   1. 标记为已结束（防止重入），并调用 `changed`；
-  2. 以 `stopped` 并行结束全部子 Scope，等它们全部封口；
-  3. 按**登记逆序**逐个执行自身清理函数，每个都在拥有者的操作里执行，等它结束再执行下一个；抛错或 reject 会被收集，不中断后续清理。
+  2. 以 `stopped` 并行结束全部子 Scope，并等待它们全部封口；
+  3. 按**登记逆序**逐个执行自身清理函数，每个都在拥有者的操作里执行，无超时等待它结束后再执行下一个；抛错或 reject 会被收集，不中断后续清理。
 - **封口（seal）**：拆除结束后，Scope 在拥有者的操作里封口，最早也在下一个微任务，所以封口时 `setup` 帧一定已经退出。封口时按以下顺序推进：
   1. 结局（`reason`、`error`、`cleanupErrors`）冻结，`ended` 回调触发，然后调用 `changed`；
-  2. Scope 从父级名下摘除，清理错误按监督规则汇入父级结局。正在结束的父级在等待子 Scope，此后自行继续拆除。
+  2. Scope 从父级名下摘除，清理错误按监督规则汇入父级结局。等待子 Scope 的父级随后继续自身的拆除流程。
 - **setup 抛错**：`setup` 抛错会使当前 Scope 以 `failed` 结束并带上该错误。如果 `setup` 先主动结束了自身 Scope 再抛错，结局仍会以抛出的错误转为 `failed`，除非结局已经带有错误。
 - **监督策略**（在 spawn 时指定）：
-  - `escalate`：子 Scope 带有失败原因或清理错误时，会令活着的父 Scope 以 `failed` 结束。若存在失败原因，可在上报时映射为上层错误（例如附属监听失败映射为 `MAKOO_ATTACHED_LISTENER_FAILED`），子 Scope 自身结局仍保留原始错误；纯清理错误上报时不经过映射。
-  - `isolate`：子 Scope 独自结束，不影响活着的父 Scope。
-  - 两种策略有一个共同不变量：**只要是父 Scope 主动结束引发的子级拆除，所有子 Scope 的清理错误都会汇入父 Scope 的结局**。
-- **mount、unmount 里禁止调用控制方法**：adapter 的 mount、unmount 正在执行时，调用任何注入的 `start()`/`stop()`/`remove()` 或 `dispose()`，都会抛出 `MAKOO_CALL_INSIDE_SCOPE_CALLBACK`。async unmount 里 `await` 之后的代码不受限制。
+  - `escalate`：子 Scope 带有执行错误或清理错误封口时，若父 Scope 存活则使其以 `failed` 结束；若父 Scope 已处于 `ending` 且尚无执行错误，带执行错误封口的子 Scope 同样会将其待定结局升级为 `failed`。执行错误可在上报时映射为上层错误（例如附属监听失败映射为 `MAKOO_ATTACHED_LISTENER_FAILED`），子 Scope 自身结局仍保留原始错误；纯清理错误上报时不经过映射。
+  - `isolate`：子 Scope 独自结束，不影响存活的父 Scope。
+  - 两种策略有一个共同不变量：**只要子 Scope 在父 Scope 处于结束过程中封口，其清理错误都会汇入父 Scope 的结局**。
+- **Scope 回调内禁止调用控制方法**：当该 Core 实例的任意 Scope 回调位于调用栈上时（`setup` 含 `adapter.mount`、各清理函数的同步阶段含 `adapter.unmount` 首个 `await` 之前，以及封口上报阶段），调用任何注入的 `start()`、`stop()`、`remove()`（含 Child 的 `stop()`）或 `dispose()`，都会抛出 `MAKOO_CALL_INSIDE_SCOPE_CALLBACK`。异步清理函数中 `await` 之后的代码已不在该调用栈上，不受限制。
 
 ### 3.2 三种注入的 Scope 层级
 
@@ -141,7 +141,7 @@ flowchart TD
     SR["根 Scope：一轮运行"] -->|"match first · escalate"| SA["Appearance Scope：监听目标<br/>事件绑定"]
 ```
 
-由于「先停子 Scope，再逆序跑自身清理」，一次组件挂载在 Appearance 结束时的拆除顺序是确定的：
+由于遵循「先结束子 Scope，再逆序执行自身清理」的规则，一次组件挂载在 Appearance 结束时的拆除顺序是确定的：
 
 1. 所有附属监听的 Scope 结束（解绑宿主事件、取消监听观察）；
 2. 调用 `adapter.unmount` 卸载框架组件；
@@ -153,7 +153,7 @@ flowchart TD
 
 ## 4. match 与 Appearance：唯一的 DOM 原语
 
-组件、Each 与监听不各自写一套 DOM 追踪逻辑，全部委托给 `match`。它提供 `first` 和 `all` 两种模式：
+组件、Each 与监听不各自实现独立的 DOM 追踪逻辑，全部委托给 `match`。它提供 `first` 和 `all` 两种模式：
 
 | 维度 | `first` | `all` |
 |---|---|---|
@@ -161,16 +161,16 @@ flowchart TD
 | 并发存活的 Appearance | 最多 1 个 | 每个被接受的元素各 1 个 |
 | 监督策略 | `escalate`（单次 Appearance 失败或清理失败即令本轮失败） | `isolate`（单个 Child 失败不影响其他 Child 与组） |
 | 等待超时 | 有，默认 15 秒，可用 `timeout` 覆盖 | 无，0 个匹配时持续收集 |
-| 干净离开后 | 开启 `reinject` 时立即重新扫描；否则本轮以 `MAKOO_TARGET_DETACHED` 失败 | 该 Child 结束；元素后续重新接入 DOM 时可创建新 Child |
+| 干净离开后 | Appearance 封口后，开启 `reinject` 时立即重新扫描，否则本轮以 `MAKOO_TARGET_DETACHED` 失败 | 该 Child 结束；元素后续重新接入 DOM 时可创建新 Child |
 | Appearance 自身停止 | 只结束本次 Appearance，下次扫描仍可再次匹配该元素（公开 API 不会单独停止它） | 本轮内不再匹配该元素（即使离开后重返），直到组重新 `start` |
 | Appearance 失败 | 令本轮失败 | 元素记为失败且不重试，直到该元素离开 DOM 后才解除记录 |
 
 两种模式共享以下行为：
 
 - **统一观察**：整个 Core 实例只创建一个 `MutationObserver`，监听 `childList` 与 `attributes`（忽略纯文本变化）。每批 DOM 变动都在同一个操作内分发给所有订阅中的 `match`；`match` 启动时会先同步扫描一次。
-- **元素过滤**：扫描时跳过已有存活/失败记录的元素、位于被排除容器内的元素（防止组件匹配到自身容器），以及被残留锁锁住的元素。若 `first` 模式等待超时且期间有元素因锁被跳过，超时错误的 `details` 会附带 `lockedSkipped` 计数。
+- **元素过滤**：扫描时跳过已有记录（存活、正在结束或失败）的元素、位于被排除容器内的元素（防止组件匹配到自身容器），以及被残留锁锁住的元素。`first` 模式下，正在结束的 Appearance 在封口前仍留在记录中，所以前一次卸载未完成时不会挂载新目标；干净离开后的 `reinject` 重扫或 `MAKOO_TARGET_DETACHED` 也在 Appearance 封口后才执行。若 `first` 模式等待超时且最近一次扫描有元素因锁被跳过，超时错误的 `details` 会附带该次扫描的 `lockedSkipped` 计数。
 - **离开判定**：只检查元素是否仍连接在 DOM 中（`isConnected`），不重新校验选择器是否继续匹配。对于组件和 Child，若宿主将组件容器移除或移出挂载目标（包括挂载同步期间就被移走），同样触发离开。
-- **等待计时器**：仅在进入等待态时启动，等待期间的 DOM 扫描不会重置计时；一旦有存活的 Appearance 立即清除计时器；若后续目标离开并因 `reinject` 重新进入等待，再开启新一轮计时。
+- **等待计时器**：Scope 存活且没有存活 Appearance 时启动，计时期间的 DOM 扫描不会重置计时；一旦出现存活的 Appearance 或 Scope 结束，立即清除计时器。
 - **清理失败与加锁**：任意 Appearance 结束时只要产生清理错误，该元素一律加入残留锁。`first` 模式下此时不会触发 `reinject`，而是直接上报使本轮失败。
 - **存活判定**：Appearance 只有在 `setup` 顺利完成且 Scope 尚未结束时才进入存活集合；挂载同步执行期间还不算存活。
 
@@ -182,14 +182,15 @@ flowchart TD
 
 注入与 Child 的状态不单独存储，每次读取都按同一规则从 Scope 推导：
 
-1. **Scope 存活**：存在至少一个存活的 Appearance（或 Child 已完成挂载）时为活跃态（`mounted` / `bound` / `collecting`），否则为等待态（`waiting`）。Each 注入不区分等待与活跃，运行期间始终为 `collecting`。
-2. **Scope 已结束或未启动**：结局包含失败原因或清理错误时为 `failed`，否则为 `idle`。
+1. **Scope 存活**（`!isEnded`）：存在至少一个存活的 Appearance（或 Child 已完成挂载）时为活跃态（`mounted` / `bound` / `collecting`），否则为等待态（组件与监听为 `waiting`，Each 注入始终为 `collecting`，Child 在挂载完成前为 `idle`）。
+2. **Scope 正在结束**（`isEnded && !outcome`）：拆除尚未完成时为 `stopping`。
+3. **Scope 已封口或未启动**：结局包含执行错误或清理错误时为 `failed`，否则为 `idle`。
 
-命令与 `lastError` 的交互规则：
+命令与 `lastError`、异步拆除的交互规则：
 
-- **`start()`**：新一轮启动时清空 `lastError`。如果注入正在运行则无操作；根 Scope 正在停止时，等待该轮结算后再启动，即使上一轮失败也会启动。仅当注入已移除或已经运行时才放弃推迟启动。如果注入已移除则抛 `MAKOO_INJECTION_REMOVED`；如果实例已关闭则抛 `MAKOO_INSTANCE_DISPOSED`。
-- **`stop()`**：若当前轮正在运行，则停止根 Scope；若根 Scope 已结算为 `failed`，则消费该结局使状态回到 `idle`，同时**保留 `lastError`**；若拆除仍在进行，则让该轮自然结算。调用 `stop()` 也会取消尚未执行的推迟启动。
-- **`remove()`**：幂等。标记注入已移除并取消推迟启动；停止仍存活的轮次或消费已结算的结局；随后在 flush 阶段从注册表注销并触发 `injection-removed`，不等待拆除完成。
+- **`start()`**：实例已关闭时抛 `MAKOO_INSTANCE_DISPOSED`（包括关闭时刚被移除的注入）；处于 Scope 回调内抛 `MAKOO_CALL_INSIDE_SCOPE_CALLBACK`；注入已移除时抛 `MAKOO_INJECTION_REMOVED`。注入正在运行则无操作。若自身根 Scope 正在 `stopping`，或同名的已移除注入仍在拆除，则推迟到拆除结算后再启动（新 `apply` 的同名注入在此期间保持 `idle`），即使上一轮失败也会启动；仅当注入随后被移除或已经运行时才放弃推迟启动。新一轮启动时清空 `lastError`。
+- **`stop()`**：处于 Scope 回调内抛 `MAKOO_CALL_INSIDE_SCOPE_CALLBACK`；注入已移除时无操作。会取消尚未执行的推迟启动。若当前轮正在运行则停止根 Scope（进入 `stopping`）；若根 Scope 已处于 `stopping`，则等待当前拆除完成；若根 Scope 已结算为 `failed`，则消费该结局使状态回到 `idle`，同时**保留 `lastError`**。
+- **`remove()`**：幂等，处于 Scope 回调内抛 `MAKOO_CALL_INSIDE_SCOPE_CALLBACK`。标记注入已移除、取消推迟启动，并**立即从实例注册表释放名称**，因此可立即以同名重新 `apply()`。若当前轮存活则停止根 Scope（进入 `stopping`），若已在拆除则等待其完成；既未运行也未在拆除时，消费已结算的结局（`failed` 回到 `idle`）并立即完成移除。`injection-removed` 只在拆除全部结算后才排入 flush。
 
 ### 5.2 组件
 
@@ -198,17 +199,16 @@ stateDiagram-v2
     [*] --> idle
     idle --> waiting: start()
     waiting --> mounted: 目标出现，挂载完成且附属监听已启动
-    mounted --> waiting: 目标离开且开启 reinject
-    waiting --> failed: 等待超时 / 挂载失败
-    mounted --> failed: 目标离开且无 reinject / 附属监听失败 / 清理失败
-    waiting --> idle: stop()
-    mounted --> idle: stop()，清理成功
-    mounted --> failed: stop()，清理失败
+    mounted --> waiting: 目标离开 / 附属监听失败（Appearance 开始卸载）
+    waiting --> stopping: stop() / remove() / 等待超时 / 挂载失败 / Appearance 失败或无 reinject 离开后封口
+    mounted --> stopping: stop() / remove()
+    stopping --> idle: 清理成功并封口
+    stopping --> failed: 封口时带执行错误或清理错误
     failed --> idle: stop()，保留 lastError
     failed --> waiting: start()，清空 lastError
 ```
 
-组件进入 `mounted` 表示自身挂载完成且附属监听均已启动，但附属监听此时可能仍在等待各自的目标；若附属监听随后超时或绑定失败，组件会转为 `failed`。清理失败后允许再次 `start()`，新一轮会自动跳过被残留锁锁住的元素。
+组件进入 `mounted` 表示自身挂载完成且附属监听均已启动，但附属监听此时可能仍在等待各自的目标。由于附属监听挂在 Appearance Scope 下，附属监听失败（或挂载目标、容器离开）时，先结束的是 Appearance Scope 而根 Scope 仍存活，因此卸载期间状态先变为 `waiting`。待 Appearance 封口后，若为干净离开且开启 `reinject` 则重新扫描，否则根 Scope 进入 `stopping` 并封口为 `failed`（携带 `MAKOO_ATTACHED_LISTENER_FAILED`、`MAKOO_TARGET_DETACHED` 或清理错误）。清理失败后允许再次 `start()`，新一轮会自动跳过被残留锁锁住的元素。
 
 ### 5.3 独立监听与附属监听
 
@@ -217,17 +217,16 @@ stateDiagram-v2
     [*] --> idle
     idle --> waiting: 开始一轮
     waiting --> bound: 目标出现且事件已绑定
-    bound --> waiting: 目标离开且开启 reinject
-    waiting --> failed: 等待超时 / 绑定失败
-    bound --> failed: 目标离开且无 reinject / 解绑失败
-    waiting --> idle: 停止
-    bound --> idle: 停止，清理成功
-    bound --> failed: 停止，清理失败
+    bound --> waiting: 目标离开（Appearance 开始解绑）
+    waiting --> stopping: 停止 / 等待超时 / 绑定失败 / 无 reinject 离开或封口时解绑失败
+    bound --> stopping: 停止
+    stopping --> idle: 清理成功并封口
+    stopping --> failed: 封口时带执行错误或清理错误
     failed --> idle: stop()（仅独立监听）
     failed --> waiting: 开始新一轮
 ```
 
-独立监听由自身命令驱动，`reinject` 来自自身声明。附属监听没有命令，随组件的每次挂载启动和结束，`reinject` 继承自所属组件；附属监听在组件存活期间失败时，会将组件推入 `failed`（`MAKOO_ATTACHED_LISTENER_FAILED`），若失败发生在组件拆除时的解绑阶段，错误则汇入组件的清理错误。事件回调抛错不影响监听状态。
+独立监听由自身命令驱动，`reinject` 来自自身声明。附属监听没有命令，随组件的每次挂载启动和结束，`reinject` 继承自所属组件；附属监听在组件存活期间发生执行失败时，会将组件推入 `failed`（`MAKOO_ATTACHED_LISTENER_FAILED`），若解绑阶段出错（无论发生在组件拆除期间还是目标离开时），错误均汇入组件的清理错误。事件回调抛错不影响监听状态。
 
 ### 5.4 Each 注入
 
@@ -235,13 +234,14 @@ stateDiagram-v2
 stateDiagram-v2
     [*] --> idle
     idle --> collecting: start()
-    collecting --> idle: stop()，清理成功
-    collecting --> failed: stop() 或 remove() 时 Child 清理失败 / 组级 setup 失败
+    collecting --> stopping: stop() / remove() / 组级 setup 失败
+    stopping --> idle: 清理成功并封口
+    stopping --> failed: 封口时有 Child 清理失败 / 组级 setup 失败
     failed --> idle: stop()，保留 lastError
     failed --> collecting: start()，清空 lastError
 ```
 
-单个 Child 在运行期间自行失败不会改变组的 `collecting` 状态。只有在组整体停止或移除时，各 Child 产生的清理错误才会汇总为 `MAKOO_INJECTION_CLEANUP_FAILED` 写入组的 `lastError`，令组进入 `failed`。
+单个 Child 在运行期间自行失败不会改变组的 `collecting` 状态。只有在组整体停止或移除时，各 Child 产生的清理错误才会汇总为 `MAKOO_INJECTION_CLEANUP_FAILED` 写入组的 `lastError`，令组在封口时进入 `failed`。
 
 ### 5.5 Child 注入
 
@@ -249,14 +249,15 @@ stateDiagram-v2
 stateDiagram-v2
     [*] --> idle: 元素被接受，开始挂载
     idle --> mounted: 挂载完成
-    idle --> failed: 挂载失败
-    mounted --> failed: 自身 stop() / 元素离开 / 组停止时清理失败
-    mounted --> idle: 自身 stop() / 元素离开 / 组停止（清理成功）
+    idle --> stopping: 挂载失败
+    mounted --> stopping: 自身 stop() / 元素离开 / 组停止
+    stopping --> idle: 清理成功并封口
+    stopping --> failed: 封口时带挂载或清理错误
     idle --> [*]
     failed --> [*]
 ```
 
-Child 的名称为 `组名#序号`（组内单调递增，不复用）。一旦 Appearance 结束，Child 即从组的 `children` 列表移除，在当前轮 flush 收到最后一次状态通知后彻底退役。因此 Child 进入 `failed` 时已不在 `children` 中：若此时组仍存活，Core 会将该失败打印到控制台并发出携带 `name` 与 `child` 的 `diagnostic`；若失败发生在组停止期间，则归并进组的 `lastError`，不再单独发 `diagnostic`。
+Child 的名称为 `组名#序号`（组内单调递增，不复用）。Appearance 开始拆除时，它的清理步骤会先于 `adapter.unmount` 把该 Child 从组的 `children` 列表移除，而 Child 自身进入 `stopping` 并继续向订阅者推送状态变化；直到 Appearance Scope 封口并在 flush 中完成最后一次通知，Child 才彻底退役。因此 Child 进入 `failed` 时已不在 `children` 中：若此时组仍存活，Core 会将该失败打印到控制台并发出携带 `name` 与 `child` 的 `diagnostic`；若清理失败发生在组停止期间，则归并进组的 `lastError`，不再单独发 `diagnostic`。
 
 ---
 
@@ -264,38 +265,36 @@ Child 的名称为 `组名#序号`（组内单调递增，不复用）。一旦 
 
 ### 6.1 三阶段 flush
 
-所有状态变动入口都包裹在操作中。嵌套操作只增加深度计数，不提前分发通知；只有最外层操作结束时，才进入 flush 循环，按固定三个阶段处理待办，直到所有队列清空：
+所有状态变动入口都包裹在操作中。嵌套操作只增加深度计数，不提前分发通知；只有最外层操作结束时，才进入 flush 循环，按固定三个阶段处理就绪任务，直到不再有就绪任务：
 
 ```mermaid
 sequenceDiagram
     participant Op as 最外层操作
     participant F as flush
-    participant Reg as 实例注册表
     participant Sub as 状态订阅者
     participant Obs as 实例观察者
     Op->>F: 最外层操作退出
-    loop 直到三类待办全部清空
-        F->>F: ① 依次在独立操作中执行推迟的 start
-        F->>Reg: ② 注销已移除的注入
-        F->>Obs: 发送 injection-removed
+    loop 直到三类就绪任务全部处理完毕
+        F->>F: ① 依次在独立操作中执行就绪的推迟 start
+        F->>Obs: ② 为已结算的移除发送 injection-removed
         F->>Sub: ③ 按注册顺序通知有变化的注入
-        Sub-->>F: 订阅者中的命令产生新待办
+        Sub-->>F: 订阅者中的命令产生新任务
     end
-    F->>Obs: 若本次为 dispose，发送 instance-disposed
+    F->>Obs: 若本次为 dispose 且所有移除均已结算，发送 instance-disposed
 ```
 
-- **阶段 ① 推迟的 start**：根 Scope 停止期间被延后的 `start()`，会在该轮结算后各自在独立操作中执行。仅当注入已移除或已经运行时才放弃推迟启动。
-- **阶段 ② 注销与移除通知**：从注册表删除对应注入，仅当注册表中仍是该对象本身时才删除，以免误删同一操作内新 `apply` 的同名替换注入；随后同步发出 `injection-removed`。被移除的注入在阶段 ③ 仍会收到最后一次状态通知，之后才从通知表移除。
+- **阶段 ① 推迟的 start**：因自身根 Scope 处于 `stopping` 或同名已移除注入仍在拆除而被延后的 `start()`，各自在独立操作中尝试执行。前置拆除尚未结束的任务会按原顺序留在队列中等待后续 flush（不会导致当前循环空转）。解除阻塞后，仅当注入已移除或已经运行时才放弃推迟启动。
+- **阶段 ② 已结算的移除通知**：为拆除完成的已移除注入发出 `injection-removed`（同时携带 `name` 与被移除的 `injection` 对象，便于观察者区分正在结算的旧注册与同名新注册；其名称在 `remove()` 时已同步从注册表释放）。已发出移除通知的注入在阶段 ③ 仍会完成最后一次状态通知，之后才从通知表移除。
 - **阶段 ③ 状态通知**：按注入注册顺序遍历被标脏的注入。每个注入先通知根状态单元，再按创建顺序通知其附属监听或 Child 的状态单元。每个状态单元仅在 `(status, lastError)` 与上次投递不同时才调用订阅者。已退役的 Child 完成此次投递后被丢弃。
 
 ### 6.2 合并与重入
 
-同一操作内的多次中间切换会被合并，订阅者只在 flush 时看到最终一致的快照。订阅者在 flush 期间同步执行；若订阅者内部调用了命令，该命令产生的新待办会在同一次 flush 的下一轮循环中处理，不会触发嵌套 flush。
+同一操作内的多次中间切换会被合并，订阅者只在 flush 时看到最终一致的快照。订阅者在 flush 期间同步执行；若订阅者内部调用了命令，该命令产生的新任务会在同一次 flush 的下一轮循环中处理，不会触发嵌套 flush。
 
 ### 6.3 批量 apply 与 dispose
 
-- **`apply(declarations)`**：在单个操作内执行，先对整批声明做全量校验（非空、已知 `kind`、合法选择器、无重名、附属监听无重名且未设 `reinject`）。任一条不通过则整批拒绝，不做任何注册。同一操作内已被 `remove()` 的注入名称立即可被复用。注册完成后依次启动；若前一条的启动同步移除或替换了后续声明，后续声明不会再启动。
-- **`dispose()`**：幂等。先将实例标记为已关闭（此后 `apply`、`injection`、`listener`、`observe` 与 `start` 均抛 `MAKOO_INSTANCE_DISPOSED`），再在一个最外层操作中按注册顺序 `remove()` 全部注入。阶段 ② 会收集本次移除中进入 `failed` 的注入错误（已结算的旧失败在 `remove()` 时会被消费为 `idle`，因此不会被混入本次关闭错误）。flush 结束后，若有清理失败则汇总为 `MAKOO_INSTANCE_CLEANUP_FAILED` 打印到控制台并随 `instance-disposed` 发出，最后清空全部实例观察者。
+- **`apply(declarations)`**：在单个操作内执行，先对整批声明做全量校验（非空、已知 `kind`、合法选择器、无重名、附属监听无重名且未设 `reinject`）。任一条不通过则整批拒绝，不做任何注册。已 `remove()` 的注入名称立即可被复用；若旧的同名注入仍在拆除，新注入会立即注册并保持 `idle`，把启动推迟到旧注入结算之后。
+- **`dispose()`**：幂等，处于 Scope 回调内抛 `MAKOO_CALL_INSIDE_SCOPE_CALLBACK`。先将实例标记为已关闭（此后 `apply`、`injection`、`listener`、`observe` 与 `start` 均抛 `MAKOO_INSTANCE_DISPOSED`），再在一个最外层操作中按注册顺序对全部已注册注入调用 `remove()`。移除通知按各注入的结算顺序发出，而非固定按注册顺序。阶段 ② 会收集本次关闭期间结算为 `failed` 的注入错误（已结算的旧失败在 `remove()` 时会被消费为 `idle`，因此不会被混入本次关闭错误）。待所有进行中的移除都结算完毕，flush 结束时若有收集到的失败则汇总为 `MAKOO_INSTANCE_CLEANUP_FAILED` 打印到控制台并随 `instance-disposed` 发出，最后清空全部实例观察者。
 
 ---
 
@@ -305,10 +304,10 @@ sequenceDiagram
 
 | 分类 | 触发场景 | 去向 | Core 错误码 |
 |---|---|---|---|
-| `configuration` | 声明批量校验失败，或注入种类在 setup 上下文外误用内部原语 | 同步抛给调用方；若发生在某个 Scope 的 `setup` 内，也会导致该 Scope 失败 | `MAKOO_DECLARATION_INVALID`、`MAKOO_INJECTION_NAME_CONFLICT`、`MAKOO_CALL_OUTSIDE_SETUP`、`MAKOO_CALL_OUTSIDE_MATCH`、`MAKOO_STATE_NODE_ALREADY_BOUND` |
-| `control` | 外部查询或控制调用的名称或状态无效，或在 mount、unmount 中调用控制方法 | 同步抛给调用方 | `MAKOO_ATTACHED_LISTENER_NOT_FOUND`、`MAKOO_CALL_INSIDE_SCOPE_CALLBACK`、`MAKOO_INJECTION_NOT_FOUND`、`MAKOO_INJECTION_REMOVED`、`MAKOO_INSTANCE_DISPOSED` |
+| `configuration` | `inject()`/`injectEach()` 解析适配器失败、声明批量校验失败，或注入种类在 setup 上下文外误用内部原语 | 在 `setup` 外同步抛给调用方；若在 Scope 的 `setup` 内未捕获，则由该 Scope 捕获并使其失败（不向外抛出） | `MAKOO_ADAPTER_UNRESOLVED`、`MAKOO_DECLARATION_INVALID`、`MAKOO_INJECTION_NAME_CONFLICT`、`MAKOO_CALL_OUTSIDE_SETUP`、`MAKOO_CALL_OUTSIDE_MATCH`、`MAKOO_STATE_NODE_ALREADY_BOUND` |
+| `control` | 外部查询或控制调用的名称或状态无效，或在 Scope 回调内调用控制方法 | 同步抛给调用方 | `MAKOO_ATTACHED_LISTENER_NOT_FOUND`、`MAKOO_CALL_INSIDE_SCOPE_CALLBACK`、`MAKOO_INJECTION_NOT_FOUND`、`MAKOO_INJECTION_REMOVED`、`MAKOO_INSTANCE_DISPOSED` |
 | `execution` | 导致一轮运行或一次 Child 挂载失败 | 写入 `lastError`，状态转为 `failed`，打印到控制台；Child 独立失败额外发 `diagnostic`，不影响组 | `MAKOO_TARGET_WAIT_TIMEOUT`、`MAKOO_TARGET_DETACHED`、`MAKOO_MOUNT_FAILED`、`MAKOO_LISTENER_BIND_FAILED`、`MAKOO_ATTACHED_LISTENER_FAILED` |
-| `cleanup` | 拆除步骤抛错，无法确认页面无残留 | 对元素加残留锁；连同失败原因汇总为 `MAKOO_INJECTION_CLEANUP_FAILED` 写入 `lastError`；`dispose` 时进一步汇总为 `MAKOO_INSTANCE_CLEANUP_FAILED` | `MAKOO_UNMOUNT_FAILED`、`MAKOO_CONTAINER_REMOVE_FAILED`、`MAKOO_LISTENER_UNBIND_FAILED`、`MAKOO_MOUNT_CLEANUP_FAILED` 及两个汇总码 |
+| `cleanup` | 拆除步骤抛错，无法确认页面无残留 | 对元素加残留锁；连同执行错误汇总为 `MAKOO_INJECTION_CLEANUP_FAILED` 写入 `lastError`；`dispose` 时进一步汇总为 `MAKOO_INSTANCE_CLEANUP_FAILED` | `MAKOO_UNMOUNT_FAILED`、`MAKOO_CONTAINER_REMOVE_FAILED`、`MAKOO_LISTENER_UNBIND_FAILED`、`MAKOO_MOUNT_CLEANUP_FAILED` 及两个汇总码 |
 | `callback` | 外部回调抛错：事件处理函数（含返回的 Promise 被拒绝）、状态订阅者、实例观察者 | 打印到控制台并发 `diagnostic`；不改变状态，不中断后续订阅者 | `MAKOO_LISTENER_CALLBACK_FAILED`、`MAKOO_STATE_SUBSCRIBER_FAILED`、`MAKOO_INSTANCE_OBSERVER_FAILED` |
 
 三处细节：
@@ -321,11 +320,11 @@ sequenceDiagram
 
 ## 8. 适配器与上层集成
 
-- **MountAdapter**：声明中直接传入 adapter 对象（如 `vueAdapter`、`reactAdapter`），由其类型约束 `component` 与 `props`。`mount(params)` 同步将组件挂入 `params.container` 并返回句柄，`unmount(handle)` 负责卸载。`params` 透传声明中的 `component`、`props`，以及所属的公开注入对象（顶层组件或 Child）和按名查询独立监听的函数。
-- **框架 hooks**：Vue 与 React 适配器各提供三个面向组件内部的入口，仅在被 Makoo 挂载的组件上下文中可用：
+- **MountAdapter**：四个内置适配器（`vueAdapter`、`reactAdapter`、`preactAdapter`、`svelteAdapter`）以及自定义 `MountAdapter`。声明中可以显式传入 `adapter`；使用 `makoo()` 构建时也可以省略，由构建插件按编译后模块导入的框架运行时为导出组件打标签（可通过 `autoAdapter: false` 关闭）。`inject()` 和 `injectEach()` 会立即解析适配器，无法解析时同步抛出 `MAKOO_ADAPTER_UNRESOLVED`。`mount(params)` 同步将组件挂入 `params.container` 并返回句柄；`unmount(handle)` 返回 `Promise<void>`，由 Core 无超时等待，框架卸载过程中的错误会作为 `MAKOO_UNMOUNT_FAILED` 上报。`params` 透传声明中的 `component`、`props`，以及所属的公开注入对象（顶层组件或 Child）和按名查询独立监听的函数。
+- **框架 hooks**：Vue、React、Preact、Svelte 四个适配器均提供相同的三个组件内入口，仅在被 Makoo 挂载的组件上下文中可用（在外部调用抛各自适配器的 `MAKOO_<FRAMEWORK>_HOOK_OUTSIDE_COMPONENT`；Vue 的 `useAttachedListener` 与 `useListener` 还要求处于活跃的 effect scope 内，否则抛 `MAKOO_VUE_HOOK_OUTSIDE_SCOPE`；查询不存在的附属监听统一抛 Core 的 `MAKOO_ATTACHED_LISTENER_NOT_FOUND`）：
   - `useInjection()`：返回当前挂载所属注入的控制面（`kind`、`name`、`stop`，顶层组件额外包含 `remove`）。
-  - `useAttachedListener(name)`：订阅并返回当前组件某个附属监听的响应式状态。
-  - `useListener(name)`：返回同一 Core 实例下某个独立监听的命令与响应式状态。
+  - `useAttachedListener(name)`：订阅并返回当前组件某个附属监听的响应式状态（Svelte 中还支持传入 `() => string` getter 跟随名称变化）。
+  - `useListener(name)`：返回同一 Core 实例下某个独立监听的命令与响应式状态。Vue 在 `setup` 时查找一次，React / Preact 在传入名称变化时重新查找，Svelte 支持传入 getter 跟随名称变化；该监听被移除后，视图仍保持指向原有注册，不会自动切换到同名新注册。
 - **CLI 开发桥**：仅在开发模式下介入。它包装用户代码中的 `createMakoo`，记录已 `apply` 的注入名称，直接订阅每个注入对象及其附属监听和 Child，将宿主页面中的状态快照推送给本地 CLI 终端界面（TUI）。Core 本身不暴露枚举注入的接口。
 
 ---
@@ -334,10 +333,10 @@ sequenceDiagram
 
 - **状态派生而非状态机**：状态每次直接从 Scope 树的存活状态与结局推导，杜绝状态字段与真实资源脱节的可能。
 - **单一 DOM 原语与共享观察器**：所有 DOM 匹配与离开检测收敛在 `match` 一处，整个 Core 实例共用单个 `MutationObserver`。
-- **清理失败以残留锁隔离，而非封死注入**：清理失败后 Core 无法确认宿主元素上没有残留，因此锁住该元素避免二次污染；注入本身仍可再次 `start()`，新轮次会自动跳过被锁元素。
+- **清理失败以残留锁隔离，而非永久关闭注入**：清理失败后 Core 无法确认宿主元素上没有残留，因此锁住该元素避免二次污染；注入本身仍可再次 `start()`，新轮次会自动跳过被锁元素。
 - **回调异常与运行状态解耦**：事件回调、状态订阅者与实例观察者不属于框架代码，它们的异常只通过控制台和 `diagnostic` 暴露，不污染注入状态，也不中断运行。
 - **控制台是唯一的错误日志出口**：Core 不内置日志库，也不提供 `onError` 回调。记录类错误直接通过 `console.error` 输出错误对象本身；程序化消费错误统一通过 `lastError` 与 `diagnostic`。
-- **操作边界合并通知**：订阅者始终看到一致的最终状态，不会在拆除中途被重入调用。
+- **操作边界合并通知**：订阅者只在每个最外层操作结束时收到一致的状态快照（包括异步拆除进行中的 `stopping`），不会在操作执行中途被重入调用。
 - **Each 下 Child 相互隔离**：单个元素的挂载或清理失败只影响对应 Child，不波及同组其他元素。
 - **Adapter 解析**：声明可以显式设置 `adapter`；否则 `makoo()` 会在构建时根据组件编译后模块导入的框架运行时为组件添加标签，Core 在 `inject()` / `injectEach()` 中解析该标签，无法解析时同步抛出 `MAKOO_ADAPTER_UNRESOLVED`。不存在全局注册表。
 - **setup 上下文按状态树隔离**：setup 期间隐式追踪当前所在 Scope，但状态存放在每个注入各自的状态树闭包内而非模块全局变量中，跨注入误用会直接抛出 `MAKOO_CALL_OUTSIDE_SETUP`。
