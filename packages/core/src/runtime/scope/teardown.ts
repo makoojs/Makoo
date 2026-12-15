@@ -1,0 +1,89 @@
+import type { ScopeNode, ScopeOutcome } from './scope';
+
+export function endScope(
+	node: ScopeNode,
+	reason: ScopeOutcome['reason'],
+	error: unknown
+): Promise<void> | undefined {
+	if (node.phase.kind === 'live') {
+		node.phase = { kind: 'ending', reason, error, cleanupErrors: node.phase.cleanupErrors };
+		node.tree.changed();
+		node.settled = tearDown(node);
+	} else if (
+		node.phase.kind === 'ending' &&
+		error !== undefined &&
+		node.phase.error === undefined
+	) {
+		// Already ending and not yet sealed: a later failure upgrades the pending outcome.
+		node.phase.reason = 'failed';
+		node.phase.error = error;
+	}
+	return node.settled;
+}
+
+async function tearDown(node: ScopeNode): Promise<void> {
+	// Child scopes end in parallel; each removes itself from childScopes when it seals.
+	await Promise.all([...node.childScopes].map((child) => endScope(child, 'stopped', undefined)));
+	// Cleanups registered after ending began (e.g. by a setup still on the stack) join the queue.
+	while (node.cleanups.length > 0) {
+		const fn = node.cleanups.pop() as () => void | Promise<void>;
+		try {
+			await node.tree.operation(() => {
+				node.tree.scopeCallbacks.depth++;
+				try {
+					return fn();
+				} finally {
+					node.tree.scopeCallbacks.depth--;
+				}
+			});
+		} catch (cause) {
+			node.addCleanupErrors([cause]);
+		}
+	}
+	node.tree.operation(() => {
+		// Seal reporting is a scope callback; the counter is lowered before the operation flushes.
+		node.tree.scopeCallbacks.depth++;
+		try {
+			seal(node);
+		} finally {
+			node.tree.scopeCallbacks.depth--;
+		}
+	});
+}
+
+/** Freezes the outcome once teardown has finished, then reports upward. */
+function seal(node: ScopeNode): void {
+	if (node.phase.kind !== 'ending') return;
+	const outcome: ScopeOutcome = {
+		reason: node.phase.reason,
+		error: node.phase.error,
+		cleanupErrors: [...node.phase.cleanupErrors]
+	};
+	node.phase = { kind: 'sealed', outcome };
+	node.ended?.(outcome);
+	node.tree.changed();
+
+	const parent = node.parent;
+	if (!parent) return;
+	parent.childScopes.delete(node);
+
+	const escalates =
+		node.supervision === 'escalate' &&
+		(outcome.error !== undefined || outcome.cleanupErrors.length > 0);
+	if (parent.phase.kind === 'ending' || (parent.phase.kind === 'live' && escalates)) {
+		parent.addCleanupErrors(outcome.cleanupErrors);
+	}
+	if (
+		escalates &&
+		(parent.phase.kind === 'live' ||
+			(parent.phase.kind === 'ending' &&
+				outcome.error !== undefined &&
+				parent.phase.error === undefined))
+	) {
+		const escalated =
+			outcome.error !== undefined && node.errorHandles.escalateAs
+				? node.errorHandles.escalateAs(outcome.error)
+				: outcome.error;
+		void endScope(parent, 'failed', escalated);
+	}
+}

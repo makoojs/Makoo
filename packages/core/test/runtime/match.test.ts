@@ -7,7 +7,7 @@ import {
 	match
 } from '../../src/runtime/match';
 import { createDomObserver } from '../../src/runtime/observer';
-import { createScope, type Scope, type ScopeOptions } from '../../src/runtime/scope';
+import { createScope, type Scope, type ScopeOptions } from '../../src/runtime/scope/scope';
 
 const live: Scope[] = [];
 

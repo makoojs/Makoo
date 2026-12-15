@@ -1,6 +1,6 @@
 import { coreErrors } from '../error/coreErrors';
 import type { DOMObserver } from './observer';
-import type { Scope, ScopeOutcome } from './scope';
+import type { Scope, ScopeOutcome } from './scope/scope';
 
 // Options
 

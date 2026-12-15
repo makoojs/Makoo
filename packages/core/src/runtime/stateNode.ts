@@ -2,7 +2,7 @@ import { coreErrors } from '../error/coreErrors';
 import type { MakooError } from '../error/MakooError';
 import type { InjectionHost, InjectionStatus, MountDeclaration, SetupContext } from './injection';
 import { type Appearance, type MatchHandle, match } from './match';
-import { createScope, type Scope, type ScopeOutcome } from './scope';
+import { createScope, type Scope, type ScopeOutcome } from './scope/scope';
 
 /** The top-level injection's unit: it owns the root scope that `start` and `stop` drive. */
 export type RootStateNode = {

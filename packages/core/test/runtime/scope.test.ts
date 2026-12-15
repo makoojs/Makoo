@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { coreErrors, MakooError } from '../../src';
-import { createScope, type ScopeOptions } from '../../src/runtime/scope';
+import { createScope, type ScopeOptions } from '../../src/runtime/scope/scope';
 
 const boom = (label: string) => () => {
 	throw new Error(label);
