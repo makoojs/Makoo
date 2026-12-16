@@ -25,7 +25,8 @@ async function tearDown(node: ScopeNode): Promise<void> {
 	// Child scopes end in parallel; each removes itself from childScopes when it seals.
 	await Promise.all([...node.childScopes].map((child) => endScope(child, 'stopped', undefined)));
 	// Teardown can begin inside a start step, before startScope has returned its Promise.
-	await node.start.settled;
+	// A finished start is not awaited: the extra microtask would delay sealing.
+	if (!node.start.finished) await node.start.settled;
 	// Cleanups registered after ending began (e.g. by a setup still on the stack) join the queue.
 	while (node.teardown.cleanups.length > 0) {
 		const fn = node.teardown.cleanups.pop() as ScopeStep;
