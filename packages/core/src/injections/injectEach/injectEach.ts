@@ -1,5 +1,5 @@
 import type { MakooError } from '../../error/MakooError';
-import type { InjectionKind } from '../../runtime/injection';
+import type { InjectionKind, MatchTarget } from '../../runtime/injection';
 import { checkSelector } from '../../runtime/selector';
 import type { ComponentEachDeclaration } from './declaration';
 
@@ -61,21 +61,23 @@ export const componentEachKind: InjectionKind<ComponentEachDeclaration, Componen
 		return declaration;
 	},
 	create(declaration, injectionContext) {
-		const live = new Map<Element, ChildInjection>();
+		const children = new WeakMap<Element, ChildInjection>();
+		let target: MatchTarget | undefined;
 		let sequence = 0;
 
 		return {
 			expose: {
 				get children() {
-					return [...live.entries()]
-						.sort(([a], [b]) =>
-							a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
-						)
-						.map(([, child]) => child);
+					return (
+						target
+							?.appearances()
+							.map((element) => children.get(element) as ChildInjection) ?? []
+					);
 				}
 			},
 			setup(setupContext) {
-				setupContext.match('all', declaration.injectAt, (element) => {
+				target = setupContext.match('all', declaration.injectAt);
+				setupContext.forEach(target, (element) => {
 					const node = injectionContext.stateNode({
 						name: `${declaration.name}#${sequence++}`,
 						active: 'mounted',
@@ -87,12 +89,9 @@ export const componentEachKind: InjectionKind<ComponentEachDeclaration, Componen
 						stop: node.stop
 					});
 					node.bind(child);
-					setupContext.mount(declaration);
-					live.set(element, child);
-					setupContext.onCleanup(() => {
-						live.delete(element);
-					});
+					children.set(element, child);
 				});
+				setupContext.mount(target, declaration);
 			}
 		};
 	}

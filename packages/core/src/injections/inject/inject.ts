@@ -108,8 +108,9 @@ export const componentKind: InjectionKind<ComponentDeclaration, ComponentInjecti
 		return {
 			expose: { attachedListeners: Object.freeze(attachedListeners) },
 			setup(setupContext) {
-				setupContext.match('first', declaration.injectAt, declaration, () => {
-					setupContext.mount(declaration);
+				const target = setupContext.match('first', declaration.injectAt, declaration);
+				setupContext.mount(target, declaration);
+				setupContext.forEach(target, () => {
 					for (const listener of listeners)
 						listener.node.launch(
 							(listenerContext) =>

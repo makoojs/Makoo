@@ -1,6 +1,6 @@
 import { coreErrors } from '../error/coreErrors';
 import type { MakooError } from '../error/MakooError';
-import type { Appearance } from './match';
+import type { Appearance, MatchHandle } from './match';
 import type { DOMObserver } from './observer';
 import { createStateTree, type StateTree } from './stateNode';
 
@@ -108,22 +108,24 @@ export type MountTarget = {
 	readonly name: string;
 };
 
+export type MatchTarget = Pick<MatchHandle, 'appearances'>;
+
 export type OperationContext = Pick<InjectionHost, 'defer' | 'dirty' | 'operation' | 'track'> & {
 	/** Announces a finished removal with `injection-removed` at flush, then stops tracking it. */
 	removed(injection: BaseInjection): void;
 };
 
-/** One setup round's capabilities; `match`, `mount` and `onCleanup` act on the current scope. */
+/** One setup round's capabilities for its scopes and appearances. */
 export type SetupContext = {
 	diagnostic(error: MakooError): void;
 	match(
 		mode: 'first',
 		selector: string,
-		declaration: { readonly reinject?: boolean; readonly timeout?: number },
-		appearanceSetup: (element: Element) => void
-	): void;
-	match(mode: 'all', selector: string, appearanceSetup: (element: Element) => void): void;
-	mount(declaration: MountDeclaration): void;
+		declaration: { readonly reinject?: boolean; readonly timeout?: number }
+	): MatchTarget;
+	match(mode: 'all', selector: string): MatchTarget;
+	forEach(target: MatchTarget, fn: (element: Element) => void): void;
+	mount(target: MatchTarget, declaration: MountDeclaration): void;
 	onCleanup(fn: () => void): void;
 };
 

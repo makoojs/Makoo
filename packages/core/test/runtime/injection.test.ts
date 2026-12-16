@@ -74,7 +74,7 @@ function fakeKind(active: 'mounted' | 'bound' | 'collecting' = 'mounted') {
 		create: () => ({
 			expose: {},
 			setup: (setupContext) => {
-				setupContext.match('first', '.live', { reinject: true }, () => {});
+				setupContext.match('first', '.live', { reinject: true });
 				for (const fn of hooks.cleanups) setupContext.onCleanup(fn);
 				hooks.setup?.(setupContext);
 			}

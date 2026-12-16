@@ -4,6 +4,8 @@ import {
 	type Appearance,
 	DEFAULT_MATCH_TIMEOUT,
 	type MatchContext,
+	type MatchHandle,
+	type MatchOptions,
 	match
 } from '../../src/runtime/match';
 import { createDomObserver } from '../../src/runtime/observer';
@@ -37,6 +39,23 @@ function createTestBed() {
 	return { scope, context, locks };
 }
 
+function matchInScope(
+	scope: Scope,
+	selector: string,
+	options: MatchOptions,
+	context: MatchContext,
+	fn: (appearance: Appearance) => void | Promise<void>
+): MatchHandle {
+	let handle!: MatchHandle;
+	scope.spawn({
+		setup: (matchScope) => {
+			handle = match(matchScope, selector, options, context);
+			handle.step(fn);
+		}
+	});
+	return handle;
+}
+
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
 const lastError = (scope: Scope) => scope.outcome?.error as MakooError;
@@ -60,7 +79,7 @@ describe('match', () => {
 			document.body.innerHTML = '<div class="t"></div>';
 			const { scope, context } = createTestBed();
 			const setup = vi.fn();
-			const handle = match(scope, '.t', first, context, setup);
+			const handle = matchInScope(scope, '.t', first, context, setup);
 
 			expect(setup).toHaveBeenCalledTimes(1);
 			expect(setup).toHaveBeenCalledWith(
@@ -72,7 +91,7 @@ describe('match', () => {
 		it('waits for an element to appear, then mounts it', async () => {
 			const { scope, context } = createTestBed();
 			const setup = vi.fn();
-			const handle = match(scope, '.t', { ...first, timeout: 5000 }, context, setup);
+			const handle = matchInScope(scope, '.t', { ...first, timeout: 5000 }, context, setup);
 
 			expect(setup).not.toHaveBeenCalled();
 			document.body.innerHTML = '<div class="t"></div>';
@@ -84,7 +103,7 @@ describe('match', () => {
 
 		it('fails the scope with TARGET_WAIT_TIMEOUT after the timeout', async () => {
 			const { scope, context } = createTestBed();
-			match(scope, '.t', { ...first, timeout: 1000 }, context, vi.fn());
+			matchInScope(scope, '.t', { ...first, timeout: 1000 }, context, vi.fn());
 
 			await vi.advanceTimersByTimeAsync(1000);
 
@@ -99,7 +118,7 @@ describe('match', () => {
 
 		it('does not restart the timeout on unrelated mutations while waiting', async () => {
 			const { scope, context } = createTestBed();
-			match(scope, '.t', { ...first, timeout: 1000 }, context, vi.fn());
+			matchInScope(scope, '.t', { ...first, timeout: 1000 }, context, vi.fn());
 
 			await vi.advanceTimersByTimeAsync(800);
 			document.body.insertAdjacentHTML('beforeend', '<div class="u"></div>');
@@ -111,7 +130,7 @@ describe('match', () => {
 
 		it('uses the default timeout when none is given', async () => {
 			const { scope, context } = createTestBed();
-			match(scope, '.t', first, context, vi.fn());
+			matchInScope(scope, '.t', first, context, vi.fn());
 			await vi.advanceTimersByTimeAsync(DEFAULT_MATCH_TIMEOUT);
 			expect(lastError(scope).code).toBe('MAKOO_TARGET_WAIT_TIMEOUT');
 		});
@@ -119,7 +138,7 @@ describe('match', () => {
 		it('fails with the detached error when the element leaves without reinject', async () => {
 			document.body.innerHTML = '<div class="t"></div>';
 			const { scope, context } = createTestBed();
-			match(scope, '.t', first, context, vi.fn());
+			matchInScope(scope, '.t', first, context, vi.fn());
 
 			document.querySelector('.t')?.remove();
 			await flush();
@@ -134,7 +153,7 @@ describe('match', () => {
 		it('reinjects after leave and restarts the timeout each round', async () => {
 			const { scope, context } = createTestBed();
 			const setup = vi.fn();
-			const handle = match(
+			const handle = matchInScope(
 				scope,
 				'.t',
 				{ ...first, reinject: true, timeout: 1000 },
@@ -164,7 +183,7 @@ describe('match', () => {
 		it('fails when a reinject round exceeds its timeout', async () => {
 			document.body.innerHTML = '<div class="t"></div>';
 			const { scope, context } = createTestBed();
-			match(scope, '.t', { ...first, reinject: true, timeout: 500 }, context, vi.fn());
+			matchInScope(scope, '.t', { ...first, reinject: true, timeout: 500 }, context, vi.fn());
 			expect(scope.outcome).toBeUndefined();
 
 			document.querySelector('.t')?.remove();
@@ -178,7 +197,7 @@ describe('match', () => {
 			document.body.innerHTML = '<div class="t"></div>';
 			const { scope, context, locks } = createTestBed();
 			const el = document.querySelector('.t') as Element;
-			match(scope, '.t', { ...first, reinject: true }, context, (appearance) => {
+			matchInScope(scope, '.t', { ...first, reinject: true }, context, (appearance) => {
 				appearance.scope.onCleanup(() => {
 					throw new Error('unmount failed');
 				});
@@ -204,7 +223,7 @@ describe('match', () => {
 			const { scope, context, locks } = createTestBed();
 			locks.add(document.querySelector('.t') as Element);
 			const setup = vi.fn();
-			match(scope, '.t', { ...first, timeout: 500 }, context, setup);
+			matchInScope(scope, '.t', { ...first, timeout: 500 }, context, setup);
 
 			await vi.advanceTimersByTimeAsync(500);
 
@@ -215,7 +234,7 @@ describe('match', () => {
 		it('stops matching once its scope is stopped', async () => {
 			const { scope, context } = createTestBed();
 			const setup = vi.fn();
-			match(scope, '.t', { ...first, timeout: 5000 }, context, setup);
+			matchInScope(scope, '.t', { ...first, timeout: 5000 }, context, setup);
 			scope.stop();
 
 			document.body.innerHTML = '<div class="t"></div>';
@@ -232,7 +251,7 @@ describe('match', () => {
 				'<i class="t">a</i><b><i class="t">b</i></b><i class="t">c</i>';
 			const { scope, context } = createTestBed();
 			const setup = vi.fn();
-			const handle = match(scope, 'i.t', { mode: 'all' }, context, setup);
+			const handle = matchInScope(scope, 'i.t', { mode: 'all' }, context, setup);
 
 			expect(setup).toHaveBeenCalledTimes(3);
 			expect(handle.appearances()).toEqual([...document.querySelectorAll('i.t')]);
@@ -242,7 +261,7 @@ describe('match', () => {
 			document.body.innerHTML = '<div class="t">a</div>';
 			const { scope, context } = createTestBed();
 			const setup = vi.fn();
-			match(scope, '.t', { mode: 'all' }, context, setup);
+			matchInScope(scope, '.t', { mode: 'all' }, context, setup);
 
 			document.body.insertAdjacentHTML('beforeend', '<div class="t">b</div>');
 			await flush();
@@ -259,7 +278,7 @@ describe('match', () => {
 				throw new Error('mount exploded');
 			});
 			const ended = vi.mocked(context.ended);
-			match(scope, '.t', { mode: 'all' }, context, setup);
+			matchInScope(scope, '.t', { mode: 'all' }, context, setup);
 			await flush();
 
 			// isolate: the host scope is unaffected
@@ -291,7 +310,7 @@ describe('match', () => {
 			const { scope, context } = createTestBed();
 			const el = document.querySelector('.t') as Element;
 			const ended = vi.mocked(context.ended);
-			const handle = match(scope, '.t', { mode: 'all' }, context, vi.fn());
+			const handle = matchInScope(scope, '.t', { mode: 'all' }, context, vi.fn());
 
 			el.remove();
 			await flush();
@@ -311,7 +330,7 @@ describe('match', () => {
 			const setup = vi.fn((appearance: Appearance) => {
 				currentAppearance = appearance;
 			});
-			const handle = match(scope, '.t', { mode: 'all' }, context, setup);
+			const handle = matchInScope(scope, '.t', { mode: 'all' }, context, setup);
 
 			currentAppearance?.leave();
 			await flush();
@@ -333,7 +352,7 @@ describe('match', () => {
 			const el = document.querySelector('.t') as Element;
 			const ended = vi.mocked(context.ended);
 			let currentAppearance: Appearance | undefined;
-			match(scope, '.t', { mode: 'all' }, context, (appearance) => {
+			matchInScope(scope, '.t', { mode: 'all' }, context, (appearance) => {
 				currentAppearance = appearance;
 				appearance.scope.onCleanup(() => appearance.leave());
 			});
@@ -352,7 +371,7 @@ describe('match', () => {
 			const setup = vi.fn((appearance: Appearance) => {
 				currentAppearance = appearance;
 			});
-			match(scope, '.t', { mode: 'all' }, context, setup);
+			matchInScope(scope, '.t', { mode: 'all' }, context, setup);
 
 			currentAppearance?.scope.stop();
 			expect(currentAppearance?.scope.isEnded).toBe(true);
@@ -368,7 +387,7 @@ describe('match', () => {
 			const { scope, context, locks } = createTestBed();
 			locks.add(document.querySelectorAll('.t')[0]);
 			const setup = vi.fn();
-			match(scope, '.t', { mode: 'all' }, context, setup);
+			matchInScope(scope, '.t', { mode: 'all' }, context, setup);
 
 			expect(setup).toHaveBeenCalledTimes(1);
 			expect(setup.mock.calls[0][0].element.textContent).toBe('b');
@@ -380,7 +399,7 @@ describe('match', () => {
 			const setup = vi.fn((appearance: Appearance) => {
 				appearance.exclude(appearance.element);
 			});
-			const handle = match(scope, '.t', { mode: 'all' }, context, setup);
+			const handle = matchInScope(scope, '.t', { mode: 'all' }, context, setup);
 
 			// The outer mount excludes its own container → nested elements inside are never matched
 			expect(setup).toHaveBeenCalledTimes(1);
@@ -399,7 +418,7 @@ describe('match', () => {
 			const { scope, context, locks } = createTestBed();
 			const [a] = document.querySelectorAll('.t');
 			let appearanceA: Appearance | undefined;
-			match(scope, '.t', { mode: 'all' }, context, (appearance) => {
+			matchInScope(scope, '.t', { mode: 'all' }, context, (appearance) => {
 				if (appearance.element === a) {
 					appearanceA = appearance;
 					appearance.scope.onCleanup(() => {
@@ -421,7 +440,7 @@ describe('match', () => {
 		it('folds child cleanup errors into the group outcome during teardown', async () => {
 			document.body.innerHTML = '<div class="t">a</div><div class="t">b</div>';
 			const { scope, context } = createTestBed();
-			match(scope, '.t', { mode: 'all' }, context, (appearance) => {
+			matchInScope(scope, '.t', { mode: 'all' }, context, (appearance) => {
 				if (appearance.element.textContent === 'a')
 					appearance.scope.onCleanup(() => {
 						throw new Error('child cleanup failed');
@@ -441,7 +460,7 @@ describe('match', () => {
 		it('fires changed when appearances come and go', async () => {
 			document.body.innerHTML = '<div class="t"></div>';
 			const { scope, context } = createTestBed();
-			match(scope, '.t', { mode: 'all' }, context, vi.fn());
+			matchInScope(scope, '.t', { mode: 'all' }, context, vi.fn());
 			expect(context.changed).toHaveBeenCalledTimes(1);
 
 			document.querySelector('.t')?.remove();
@@ -453,7 +472,7 @@ describe('match', () => {
 			document.body.innerHTML = '<div class="t">a</div><div class="t">b</div>';
 			const { scope, context } = createTestBed();
 			const ended = vi.mocked(context.ended);
-			match(scope, '.t', { mode: 'all' }, context, vi.fn());
+			matchInScope(scope, '.t', { mode: 'all' }, context, vi.fn());
 
 			scope.stop();
 			await flush();

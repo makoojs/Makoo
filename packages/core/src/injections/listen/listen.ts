@@ -55,9 +55,8 @@ export const listenerKind: InjectionKind<ListenerDeclaration, ListenerInjection>
  * for attached listeners.
  */
 export function setupListener(setupContext: SetupContext, declaration: ListenerDeclaration): void {
-	setupContext.match('first', declaration.listenAt, declaration, (element) =>
-		bindListener(element, declaration, setupContext)
-	);
+	const target = setupContext.match('first', declaration.listenAt, declaration);
+	setupContext.forEach(target, (element) => bindListener(element, declaration, setupContext));
 }
 
 function bindListener(

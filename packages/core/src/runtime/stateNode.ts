@@ -1,6 +1,6 @@
 import { coreErrors } from '../error/coreErrors';
 import type { MakooError } from '../error/MakooError';
-import type { InjectionHost, InjectionStatus, MountDeclaration, SetupContext } from './injection';
+import type { InjectionHost, InjectionStatus, MatchTarget, SetupContext } from './injection';
 import { type Appearance, type MatchHandle, match } from './match';
 import { createScope, type Scope, type ScopeOutcome } from './scope/scope';
 
@@ -58,12 +58,11 @@ type NodeCore = {
 	readonly isRetired: boolean;
 	readonly name: string;
 	deliver(): void;
-	markReady(): void;
 	settle(outcome: Omit<ScopeOutcome, 'reason'>, isReported: boolean): void;
 };
 
 type NodeSource =
-	| { readonly appearance: Appearance; isReady: boolean; readonly kind: 'bound' }
+	| { readonly appearance: Appearance; readonly kind: 'bound' }
 	| { readonly handles: MatchHandle[]; readonly kind: 'launched'; readonly scope: Scope };
 
 type Round = {
@@ -73,11 +72,19 @@ type Round = {
 };
 
 type SetupFrame = {
-	readonly bound?: (node: NodeCore) => void;
+	boundNode?: NodeCore;
 	injection: object;
 	readonly round: Round;
 	readonly scope: Scope;
 	readonly appearance?: Appearance;
+};
+
+type AppearanceFrame = SetupFrame & { readonly appearance: Appearance };
+
+type MatchRecord = {
+	readonly handle: MatchHandle;
+	readonly frames: Map<Element, AppearanceFrame>;
+	readonly scope: Scope;
 };
 
 type StateNotifier = {
@@ -170,33 +177,70 @@ export function createStateTree(options: {
 
 	function createSetupContext(round: Round): SetupContext {
 		const locks = host.getLocks(round.lockKey);
+		const matches = new Map<MatchTarget, MatchRecord>();
+		const addStep = (
+			call: 'forEach' | 'mount',
+			target: MatchTarget,
+			fn: (frame: AppearanceFrame) => void
+		): void => {
+			const frame = currentFrame;
+			const record = matches.get(target);
+			if (!record || frame?.scope !== record.scope)
+				throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', {
+					details: { call }
+				});
+			record.handle.step((appearance) => {
+				const element = appearance.element;
+				let appearanceFrame = record.frames.get(element);
+				if (!appearanceFrame) {
+					appearanceFrame = {
+						injection: frame.injection,
+						round,
+						scope: appearance.scope,
+						appearance
+					};
+					record.frames.set(element, appearanceFrame);
+				}
+				const previous = currentFrame;
+				currentFrame = appearanceFrame;
+				try {
+					fn(appearanceFrame);
+				} finally {
+					currentFrame = previous;
+				}
+			});
+		};
 		return {
 			diagnostic,
-			match(mode: 'first' | 'all', selector: string, ...rest: unknown[]) {
+			match(
+				mode: 'first' | 'all',
+				selector: string,
+				declaration?: { readonly reinject?: boolean; readonly timeout?: number }
+			) {
 				const frame = currentFrame;
 				if (frame?.round !== round)
 					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', {
 						details: { call: 'match' }
 					});
-				const [declaration, appearanceSetup] = (
-					mode === 'first' ? rest : [{}, rest[0]]
-				) as [
-					{ readonly reinject?: boolean; readonly timeout?: number },
-					(element: Element) => void
-				];
-				const boundNodes = new Map<Element, NodeCore>();
+				const frames = new Map<Element, AppearanceFrame>();
 				const handle = match(
 					frame.scope,
 					selector,
 					mode === 'first'
-						? { mode, reinject: declaration.reinject, timeout: declaration.timeout }
+						? {
+								mode,
+								reinject: declaration?.reinject,
+								timeout: declaration?.timeout
+							}
 						: { mode },
 					{
 						changed,
 						ended(element, outcome) {
-							const node = boundNodes.get(element);
+							const appearanceFrame = frames.get(element);
+							if (!appearanceFrame) return;
+							frames.delete(element);
+							const node = appearanceFrame.boundNode;
 							if (!node) return;
-							boundNodes.delete(element);
 							// A unit isolated under `all` that ends on its own is reported; a parent teardown is not
 							node.settle(outcome, mode === 'all' && !frame.scope.isEnded);
 						},
@@ -205,41 +249,26 @@ export function createStateTree(options: {
 						name: round.name,
 						observer: host.observer,
 						operation: host.operation
-					},
-					(appearance) => {
-						const previous = currentFrame;
-						currentFrame = {
-							bound: (node) => boundNodes.set(appearance.element, node),
-							injection: frame.injection,
-							round,
-							scope: appearance.scope,
-							appearance
-						};
-						try {
-							appearanceSetup(appearance.element);
-						} finally {
-							currentFrame = previous;
-						}
-						boundNodes.get(appearance.element)?.markReady();
 					}
 				);
+				const target: MatchTarget = { appearances: () => handle.appearances() };
+				matches.set(target, { handle, frames, scope: frame.scope });
 				round.addHandle(handle);
+				return target;
 			},
-			mount(declaration: MountDeclaration) {
-				const frame = currentFrame;
-				if (frame?.round !== round)
-					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', {
-						details: { call: 'mount' }
-					});
-				if (!frame.appearance)
-					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_MATCH', {
-						details: { call: 'mount' }
-					});
-				host.mount(
-					{ appearance: frame.appearance, injection: frame.injection, name: round.name },
-					declaration
-				);
-			},
+			forEach: (target, fn) =>
+				addStep('forEach', target, (frame) => fn(frame.appearance.element)),
+			mount: (target, declaration) =>
+				addStep('mount', target, (frame) =>
+					host.mount(
+						{
+							appearance: frame.appearance,
+							injection: frame.injection,
+							name: round.name
+						},
+						declaration
+					)
+				),
 			onCleanup(fn) {
 				if (currentFrame?.round !== round)
 					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', {
@@ -249,7 +278,7 @@ export function createStateTree(options: {
 					});
 				currentFrame.scope.onCleanup(fn);
 			}
-		} as SetupContext;
+		};
 	}
 
 	function stateNode(nodeOptions: {
@@ -267,7 +296,7 @@ export function createStateTree(options: {
 			return current?.kind === 'bound'
 				? deriveStatus(
 						current.appearance.scope,
-						() => current.isReady,
+						() => current.appearance.scope.isStarted,
 						nodeOptions.active,
 						waiting
 					)
@@ -289,9 +318,6 @@ export function createStateTree(options: {
 				return source?.kind === 'bound' && source.appearance.scope.outcome !== undefined;
 			},
 			deliver: () => notifier.deliver(diagnostic),
-			markReady() {
-				if (source?.kind === 'bound') source.isReady = true;
-			},
 			settle(outcome, isReported) {
 				if (!hasScopeErrors(outcome)) return;
 				lastError = outcomeError(outcome, nodeName);
@@ -321,9 +347,9 @@ export function createStateTree(options: {
 							name: nodeName
 						}
 					});
-				source = { appearance: frame.appearance, isReady: false, kind: 'bound' };
+				source = { appearance: frame.appearance, kind: 'bound' };
 				frame.injection = injection;
-				frame.bound?.(core);
+				frame.boundNode = core;
 			},
 			flatten: (fields) => flattenState([fields], derive, () => lastError, notifier),
 			launch(roundSetup, escalateAs) {

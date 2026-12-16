@@ -23,12 +23,11 @@ const coreErrorTable = {
 	},
 	MAKOO_CALL_OUTSIDE_MATCH: {
 		category: 'configuration',
-		message: (d: { call: 'bind' | 'mount' }) =>
-			`${d.call}() must be called synchronously inside a match callback`
+		message: (d: { call: 'bind' }) => `${d.call}() must be called synchronously inside forEach`
 	},
 	MAKOO_CALL_OUTSIDE_SETUP: {
 		category: 'configuration',
-		message: (d: { call: 'bind' | 'launch' | 'match' | 'mount' | 'onCleanup' }) =>
+		message: (d: { call: 'bind' | 'forEach' | 'launch' | 'match' | 'mount' | 'onCleanup' }) =>
 			`${d.call}() must be called synchronously inside a setup`
 	},
 	MAKOO_DECLARATION_INVALID: {

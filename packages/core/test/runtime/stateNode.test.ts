@@ -74,7 +74,8 @@ function eachKind(onChild?: (child: BaseInjection & { stop(): void }) => void) {
 			}
 		},
 		setup(setupContext: SetupContext) {
-			setupContext.match('all', '.t', () => {
+			const target = setupContext.match('all', '.t');
+			setupContext.forEach(target, () => {
 				const node = injectionContext.stateNode({
 					name: `group#${children.length}`,
 					active: 'mounted',
@@ -83,9 +84,9 @@ function eachKind(onChild?: (child: BaseInjection & { stop(): void }) => void) {
 				const child = node.flatten({ kind: 'child', name: node.name, stop: node.stop });
 				children.push(child as never);
 				node.bind(child);
-				setupContext.mount(declaration);
 				onChild?.(child as never);
 			});
+			setupContext.mount(target, declaration);
 		}
 	});
 	return create;
@@ -100,6 +101,7 @@ describe('state node', () => {
 	it('rejects setup capabilities used outside a synchronous setup', () => {
 		const { spawn } = createHarness();
 		let captured: SetupContext | undefined;
+		let target!: ReturnType<SetupContext['match']>;
 		let bind: (() => void) | undefined;
 		let launch: (() => void) | undefined;
 		const injection = spawn((_r, injectionContext) => {
@@ -114,6 +116,7 @@ describe('state node', () => {
 				expose: {},
 				setup(setupContext) {
 					captured = setupContext;
+					target = setupContext.match('all', '.t');
 				}
 			};
 		});
@@ -122,11 +125,138 @@ describe('state node', () => {
 
 		const outside = (call: string) =>
 			expect.objectContaining({ code: 'MAKOO_CALL_OUTSIDE_SETUP', details: { call } });
-		expect(() => context.match('all', '.t', () => {})).toThrow(outside('match'));
+		expect(() => context.match('all', '.t')).toThrow(outside('match'));
 		expect(() => context.onCleanup(() => {})).toThrow(outside('onCleanup'));
-		expect(() => context.mount(declaration)).toThrow(outside('mount'));
+		expect(() => context.forEach(target, () => {})).toThrow(outside('forEach'));
+		expect(() => context.mount(target, declaration)).toThrow(outside('mount'));
 		expect(bind).toThrow(outside('bind'));
 		expect(launch).toThrow(outside('launch'));
+	});
+
+	it('rejects forEach for a target from another setup', () => {
+		const { spawn } = createHarness();
+		let target!: ReturnType<SetupContext['match']>;
+		spawn(() => ({
+			expose: {},
+			setup(setupContext) {
+				target = setupContext.match('all', '.t');
+			}
+		})).start();
+
+		let caught: unknown;
+		spawn(() => ({
+			expose: {},
+			setup(setupContext) {
+				try {
+					setupContext.forEach(target, () => {});
+				} catch (error) {
+					caught = error;
+				}
+			}
+		})).start();
+
+		expect(caught).toEqual(
+			expect.objectContaining({
+				code: 'MAKOO_CALL_OUTSIDE_SETUP',
+				details: { call: 'forEach' }
+			})
+		);
+	});
+
+	it('rejects mount for a target from another setup', () => {
+		const { spawn } = createHarness();
+		let target!: ReturnType<SetupContext['match']>;
+		spawn(() => ({
+			expose: {},
+			setup(setupContext) {
+				target = setupContext.match('all', '.t');
+			}
+		})).start();
+
+		let caught: unknown;
+		spawn(() => ({
+			expose: {},
+			setup(setupContext) {
+				try {
+					setupContext.mount(target, declaration);
+				} catch (error) {
+					caught = error;
+				}
+			}
+		})).start();
+
+		expect(caught).toEqual(
+			expect.objectContaining({
+				code: 'MAKOO_CALL_OUTSIDE_SETUP',
+				details: { call: 'mount' }
+			})
+		);
+	});
+
+	it.each([
+		'forEach',
+		'mount'
+	] as const)('rejects %s for a target from its own appearance step', async (call) => {
+		document.body.innerHTML = '<div class="t"></div>';
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const { diagnostics, spawn } = createHarness();
+		let child!: Pick<BaseInjection, 'lastError' | 'status'>;
+		const group = spawn((_r, injectionContext) => {
+			const node = injectionContext.stateNode({ name: 'child', active: 'mounted' });
+			child = node.flatten({ kind: 'child', name: node.name });
+			return {
+				expose: {},
+				setup(setupContext) {
+					const target = setupContext.match('all', '.t');
+					setupContext.forEach(target, () => {
+						node.bind(child);
+						if (call === 'forEach') setupContext.forEach(target, () => {});
+						else setupContext.mount(target, declaration);
+					});
+				}
+			};
+		}, 'collecting');
+		group.start();
+
+		await vi.waitFor(() => expect(child.status).toBe('failed'));
+		expect(child.lastError).toMatchObject({
+			code: 'MAKOO_CALL_OUTSIDE_SETUP',
+			details: { call }
+		});
+		expect(diagnostics).toEqual([
+			{
+				error: expect.objectContaining({
+					code: 'MAKOO_CALL_OUTSIDE_SETUP',
+					details: { call }
+				}),
+				name: 'group',
+				child: 'child'
+			}
+		]);
+	});
+
+	it('allows forEach registration on a nested match created inside forEach', async () => {
+		const outerElement = document.createElement('div');
+		outerElement.className = 'outer';
+		const nestedElement = document.createElement('span');
+		nestedElement.className = 'nested';
+		outerElement.append(nestedElement);
+		document.body.append(outerElement);
+		const { spawn } = createHarness();
+		const matched: Element[] = [];
+		const injection = spawn(() => ({
+			expose: {},
+			setup(setupContext) {
+				const target = setupContext.match('all', '.outer');
+				setupContext.forEach(target, () => {
+					const nestedTarget = setupContext.match('all', '.nested');
+					setupContext.forEach(nestedTarget, (element) => matched.push(element));
+				});
+			}
+		}));
+		injection.start();
+
+		await vi.waitFor(() => expect(matched).toEqual([nestedElement]));
 	});
 
 	it("rejects a state node used during another injection's setup", () => {
@@ -148,7 +278,8 @@ describe('state node', () => {
 		const b = spawn(() => ({
 			expose: {},
 			setup(setupContext) {
-				setupContext.match('all', '.t', () => {
+				const target = setupContext.match('all', '.t');
+				setupContext.forEach(target, () => {
 					for (const call of [bindA, launchA]) {
 						try {
 							call?.();
@@ -172,20 +303,9 @@ describe('state node', () => {
 		]);
 	});
 
-	it('rejects mount and bind in a setup that has no appearance', async () => {
+	it('rejects binding in a setup that has no appearance', async () => {
 		const { spawn } = createHarness();
 		vi.spyOn(console, 'error').mockImplementation(() => {});
-		const mountInjection = spawn(() => ({
-			expose: {},
-			setup: (setupContext) => setupContext.mount(declaration)
-		}));
-		mountInjection.start();
-		await vi.waitFor(() => expect(mountInjection.status).toBe('failed'));
-		expect(mountInjection.lastError).toMatchObject({
-			code: 'MAKOO_CALL_OUTSIDE_MATCH',
-			details: { call: 'mount' }
-		});
-
 		const bindInjection = spawn((_r, injectionContext) => {
 			const node = injectionContext.stateNode({ name: 'child', active: 'mounted' });
 			return {
@@ -242,7 +362,8 @@ describe('state node', () => {
 			return {
 				expose: {},
 				setup(setupContext) {
-					setupContext.match('all', '.t', () => {
+					const target = setupContext.match('all', '.t');
+					setupContext.forEach(target, () => {
 						node.bind({});
 						node.bind({});
 					});

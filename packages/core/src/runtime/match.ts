@@ -62,8 +62,9 @@ export type AppearanceOutcome = Omit<ScopeOutcome, 'reason'> & {
 };
 
 export type MatchHandle = {
-	/** Live appearances (setup completed, scope still alive) in document order. */
+	/** Live appearances (started, scope still alive) in document order. */
 	appearances(): readonly Element[];
+	step(fn: (appearance: Appearance) => void | Promise<void>): void;
 };
 
 /**
@@ -76,11 +77,11 @@ export function match(
 	scope: Scope,
 	selector: string,
 	options: MatchOptions,
-	context: MatchContext,
-	appearanceSetup: (appearance: Appearance) => void
+	context: MatchContext
 ): MatchHandle {
 	// Entry bookkeeping
 	const entries = new Map<Element, Appearance | 'failed'>();
+	const steps: ((appearance: Appearance) => void | Promise<void>)[] = [];
 	const excludedContainers = new Set<Element>();
 	let lockedSkipCount = 0;
 	const stoppedElements = new WeakSet<Element>();
@@ -139,10 +140,10 @@ export function match(
 
 	const spawnAppearance = (element: Element) => {
 		let hasLeft = false;
-		let appearance: Appearance | undefined;
+		let spawned: Appearance | undefined;
 		scope.spawn({
 			setup: (appearanceScope) => {
-				appearance = {
+				const appearance: Appearance = {
 					element,
 					scope: appearanceScope,
 					exclude(container) {
@@ -157,15 +158,16 @@ export function match(
 						appearanceScope.stop();
 					}
 				};
-				appearanceSetup(appearance);
+				spawned = appearance;
+				for (const fn of steps) appearanceScope.onStart(() => fn(appearance));
 			},
 			supervision: options.mode === 'all' ? 'isolate' : 'escalate',
 
 			ended: (outcome) =>
 				onAppearanceEnded(element, hasLeft ? { ...outcome, reason: 'left' } : outcome)
 		});
-		if (!appearance) return; // born ended: setup never ran
-		entries.set(element, appearance);
+		if (!spawned) return; // born ended: setup never ran
+		entries.set(element, spawned);
 		context.changed();
 	};
 
@@ -234,16 +236,22 @@ export function match(
 		observerAbort.abort();
 		clearTimeout(waitTimer);
 	});
-	context.observer.subscribe(scan, observerAbort.signal);
-	scan();
+	scope.onStart(() => {
+		context.observer.subscribe(scan, observerAbort.signal);
+		scan();
+	});
 
 	return {
 		appearances() {
 			const elements: Element[] = [];
-			for (const [element, entry] of entries) if (isLiveEntry(entry)) elements.push(element);
+			for (const [element, entry] of entries)
+				if (entry !== 'failed' && entry.scope.isStarted) elements.push(element);
 			return elements.sort((a, b) =>
 				a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
 			);
+		},
+		step(fn) {
+			steps.push(fn);
 		}
 	};
 }
