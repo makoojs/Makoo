@@ -293,7 +293,7 @@ describe('Svelte hook subscriptions at the adapter boundary', () => {
 		expect(earlyListener.stop).toHaveBeenCalledTimes(1);
 	});
 
-	it('throws during initialization for a missing getter-based attached listener', async () => {
+	it('rejects during initialization for a missing getter-based attached listener', async () => {
 		await expect(mountNameSwitch({ initialAttachedName: 'missing' })).rejects.toMatchObject(
 			expect.objectContaining({
 				code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
@@ -302,7 +302,7 @@ describe('Svelte hook subscriptions at the adapter boundary', () => {
 		);
 	});
 
-	it('throws during initialization for a missing getter-based standalone listener', async () => {
+	it('rejects during initialization for a missing getter-based standalone listener', async () => {
 		await expect(mountNameSwitch({ initialStandaloneName: 'missing' })).rejects.toMatchObject(
 			expect.objectContaining({
 				code: 'MAKOO_INJECTION_NOT_FOUND',

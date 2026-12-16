@@ -10,10 +10,11 @@ import type { ListenerDeclaration } from './declaration';
  * - `idle`: not started yet, or stopped. A standalone listener's `start()` (including the one
  *   `apply` issues) leaves it here while a removed injection with the same name is still tearing
  *   down; it starts once that one settles.
- * - `waiting`: looking for the listener target.
+ * - `waiting`: looking for the listener target, or waiting for the previous binding's leave
+ *   teardown to settle.
  * - `bound`: the event listener is attached to the target.
- * - `stopping`: stopped, and its cleanup has not settled yet. A `start()` issued now runs once the
- *   cleanup settles.
+ * - `stopping`: ending, and its cleanup has not settled yet. For a standalone listener that has
+ *   not been removed or disposed, a `start()` issued now runs once the cleanup settles.
  * - `failed`: the last run ended in an execution failure or a cleanup failure; see
  *   `lastError`. A standalone listener may start again after a cleanup failure; the
  *   affected element stays residue-locked.

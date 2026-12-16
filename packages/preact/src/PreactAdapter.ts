@@ -2,7 +2,7 @@ import { coreErrors, type MountAdapter } from '@makoojs/core';
 import { Component, type ComponentType, h, render, type VNode } from 'preact';
 import { MakooComponentContext } from './hooks';
 
-/** Errors raised while the adapter mounts or unmounts a container; present only during that call. */
+/** First error raised while the adapter mounts or unmounts a container; present only during that call. */
 const lifecycleErrorsByContainer = new WeakMap<HTMLElement, unknown[]>();
 
 /**
@@ -81,7 +81,7 @@ export type PreactMountAdapter = MountAdapter<
 	PreactMountRoot
 >;
 
-/** Catches errors raised while the adapter mounts or unmounts; rethrows all others unchanged. */
+/** Catches errors raised while the adapter mounts or unmounts, recording only the first per call and suppressing subsequent ones in the same call; rethrows errors outside mount/unmount unchanged. */
 class AdapterErrorBoundary extends Component<
 	{ container: HTMLElement; children?: VNode },
 	{ failed: boolean }

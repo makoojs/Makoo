@@ -13,7 +13,7 @@ export type VueMountProps = Record<string, unknown>;
 /** The Vue component adapter. */
 export type VueMountAdapter = MountAdapter<VueMountComponent, VueMountProps, VueMountHandle>;
 
-/** Errors raised while the adapter mounts or unmounts an app; present only during that call. */
+/** First error raised while the adapter mounts or unmounts an app; present only during that call. */
 const lifecycleErrorsByApp = new WeakMap<App<Element>, unknown[]>();
 
 /**

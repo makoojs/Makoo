@@ -4,9 +4,9 @@
  * synchronous part counted and returned Promises awaited before the next. A throw or rejection
  * fails the scope, and steps left when it ends are skipped. The tree owns the operation and
  * callback for phase changes, including start completion. Stopping a scope ends its child scopes
- * first and waits for them all to seal, then awaits its own cleanups in reverse registration
- * order, then seals. Ending is always asynchronous: a scope seals no earlier than the next
- * microtask.
+ * first and waits for them all to seal, waits for an unfinished start to settle, then awaits its
+ * own cleanups in reverse registration order, then seals. Ending is always asynchronous: a scope
+ * seals no earlier than the next microtask.
  * Supervision is a spawn-time option: under `escalate` a child's failure or cleanup
  * errors end a live parent; under `isolate` a child's own end leaves a live parent running.
  * When a parent ends, cleanup errors from its child scopes join its outcome under either policy.
@@ -21,15 +21,15 @@ type ScopePhase =
 	| { readonly kind: 'ending'; reason: ScopeOutcome['reason']; error: unknown }
 	| { readonly kind: 'sealed'; readonly outcome: ScopeOutcome };
 
-/** Owned by startScope. */
+/** Start-step state driven by `startScope` (steps are appended by `onStart`; `teardown` reads `finished` and `settled`). */
 type ScopeStart = {
 	readonly steps: ScopeStep[];
 	finished: boolean;
-	/** The Promise of startScope; teardown waits for it. */
+	/** The Promise of `startScope`; teardown awaits it only when `finished` is false. */
 	settled: Promise<void> | undefined;
 };
 
-/** Owned by teardown. */
+/** Teardown state driven by `endScope`/`tearDown` (cleanups are appended by `onCleanup`). */
 type ScopeTeardown = {
 	readonly cleanups: ScopeStep[];
 	readonly cleanupErrors: unknown[];

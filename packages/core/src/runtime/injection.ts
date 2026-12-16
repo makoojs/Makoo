@@ -48,7 +48,7 @@ export type InjectionHost = {
 	/** Throws `MAKOO_INSTANCE_DISPOSED` when the instance is closed; guards every launch (start and deferred start). */
 	assertOpen(): void;
 	readonly scopeCallbacks: { depth: number };
-	/** Throws `MAKOO_CALL_INSIDE_SCOPE_CALLBACK` while any scope callback of this instance (setup, cleanup, seal reporting) is on the stack. */
+	/** Throws `MAKOO_CALL_INSIDE_SCOPE_CALLBACK` while any scope callback of this instance (setup, start steps, cleanup, seal reporting) is on the stack. */
 	assertOutsideScopeCallback(call: 'start' | 'stop' | 'remove' | 'dispose'): void;
 	diagnostic(error: MakooError, name?: string, child?: string): void;
 	getLocks(key: string | readonly string[]): LockView;
@@ -155,7 +155,7 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 		if (!hasDeferredStart) return true;
 		if (root.isStopping || host.removal.has(name)) return false;
 		hasDeferredStart = false;
-		// A deferred start is dropped only when the injection was removed or is already running.
+		// Once still pending here, a deferred start is dropped only when the injection was removed or is already running.
 		if (removed || root.isRunning) return true;
 		host.assertOpen();
 		launch();

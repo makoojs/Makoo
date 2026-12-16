@@ -14,9 +14,11 @@ export type MountOptions = {
 };
 
 /**
- * Shared component mount setup for `inject` and `injectEach`: creates the exclusive
- * component container, excludes it from self-matching, watches for host-side container
- * removal, calls `adapter.mount`, and registers unmount before container removal.
+ * Shared component mount step for `inject` and `injectEach`: creates the exclusive component
+ * container, excludes it from self-matching, watches for host-side container removal or
+ * relocation, awaits `adapter.mount`, and on success registers unmount after container removal so
+ * unmount runs first. A mount failure skips unmount, records `MAKOO_MOUNT_FAILED`, and merges any
+ * adapter-reported `MAKOO_MOUNT_CLEANUP_FAILED` errors onto the scope.
  */
 export async function mount(target: MountTarget, options: MountOptions): Promise<void> {
 	const { appearance, name } = target;

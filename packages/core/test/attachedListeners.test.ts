@@ -498,7 +498,7 @@ describe('attached host listeners', () => {
 			expect.objectContaining({ code: 'MAKOO_INJECTION_CLEANUP_FAILED' })
 		);
 
-		// Both the component target and listener target are locked after the cleanup failure.
+		// The component target is locked after the cleanup failure (listener target lock is checked below).
 		document.body.append(play);
 		panel.start();
 		expect(panel.status).toBe('waiting');
@@ -639,6 +639,7 @@ describe('attached host listeners', () => {
 		expect(listenerOf(panel, 'play').status).toBe('stopping');
 		await vi.advanceTimersByTimeAsync(0);
 		expect(unmountStarted).toBe(true);
+		expect(listenerOf(panel, 'play').status).toBe('idle');
 		settleUnmount();
 		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
 		expect(listenerOf(panel, 'play').status).toBe('idle');
@@ -894,7 +895,7 @@ describe('attached host listeners', () => {
 		);
 	});
 
-	it('exposes stable readonly listener state during mount and binds only after mount returns', async () => {
+	it('exposes stable readonly listener state during mount and binds only after mount resolves', async () => {
 		const core = createMakoo();
 		const callback = vi.fn();
 		const button = element('#play');

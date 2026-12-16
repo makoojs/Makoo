@@ -163,7 +163,7 @@ describe('Vue hook API', () => {
 		});
 	});
 
-	it('connects every attached listener before it is selected by name', async () => {
+	it('exposes every attached listener view during setup and tracks them once mount resolves', async () => {
 		document.body.innerHTML = '<section id="host"></section>';
 		const Panel = defineComponent({
 			setup() {

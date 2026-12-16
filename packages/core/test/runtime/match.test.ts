@@ -88,7 +88,7 @@ describe('match', () => {
 			expect(handle.appearances()).toEqual([document.querySelector('.t')]);
 		});
 
-		it('waits for an element to appear, then mounts it', async () => {
+		it('waits for an element to appear, then spawns an appearance for it', async () => {
 			const { scope, context } = createTestBed();
 			const setup = vi.fn();
 			const handle = matchInScope(scope, '.t', { ...first, timeout: 5000 }, context, setup);
@@ -212,7 +212,7 @@ describe('match', () => {
 				cleanupErrors: [expect.objectContaining({ message: 'unmount failed' })]
 			});
 
-			// The residue lock prevents the same element from being mounted again
+			// Re-attaching the element does not revive the failed scope
 			document.body.appendChild(el);
 			await flush();
 			expect(scope.isEnded).toBe(true);
@@ -401,7 +401,7 @@ describe('match', () => {
 			});
 			const handle = matchInScope(scope, '.t', { mode: 'all' }, context, setup);
 
-			// The outer mount excludes its own container → nested elements inside are never matched
+			// The outer appearance excludes its own container; nested elements inside are never matched
 			expect(setup).toHaveBeenCalledTimes(1);
 			expect(handle.appearances()).toEqual([document.querySelector('.t')]);
 

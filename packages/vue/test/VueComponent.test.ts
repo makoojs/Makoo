@@ -176,7 +176,7 @@ describe('Vue components mounted by core', () => {
 		}
 	});
 
-	it('mounts injectEach children with status and removes them through core', async () => {
+	it('mounts an injectEach child with status and stops it through core', async () => {
 		const Badge = defineComponent({
 			setup() {
 				return () => h('span', 'badge');

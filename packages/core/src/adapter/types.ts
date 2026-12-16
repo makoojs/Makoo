@@ -28,20 +28,25 @@ export interface AdapterMountParams<TComponent = unknown, TProps = unknown> {
 /**
  * Integrates a frontend framework with Core's component mounting.
  *
- * @typeParam THandle - Whatever `mount` returns; Core passes it back to `unmount` untouched.
+ * @typeParam THandle - Whatever `mount` resolves to; Core passes it back to `unmount` untouched.
  */
 export interface MountAdapter<TComponent = unknown, TProps = unknown, THandle = unknown> {
 	/**
-	 * Mounts the component into `params.container`. While the returned Promise is pending, its
-	 * Component stays `waiting` and its Child stays `idle`. A rejection or synchronous throw is an
-	 * execution failure (`MAKOO_MOUNT_FAILED`). Rejecting with `MAKOO_MOUNT_CLEANUP_FAILED` reports a
-	 * partial mount that could not be released: its `cause` becomes the `MAKOO_MOUNT_FAILED` cause
-	 * and its `errors` count as cleanup failures, which lock the host. Core does not impose a timeout.
+	 * Mounts the component into `params.container`. While the returned Promise is pending and its
+	 * run or appearance has not started ending (from `stop()`, `remove()`, `dispose()`, or host
+	 * leave), its Component stays `waiting` and its Child stays `idle`. A rejection or synchronous
+	 * throw is an execution failure (`MAKOO_MOUNT_FAILED`). Rejecting with
+	 * `MAKOO_MOUNT_CLEANUP_FAILED` reports a partial mount that could not be released: its `cause`
+	 * becomes the `MAKOO_MOUNT_FAILED` cause and its `errors` count as cleanup failures, which lock
+	 * the host. Core does not impose a timeout.
 	 */
 	mount(params: AdapterMountParams<TComponent, TProps>): Promise<THandle>;
 	/**
-	 * Unmounts what `mount` created; the injection is `stopping` until the Promise settles. A
-	 * rejection or synchronous throw is a cleanup failure (`MAKOO_UNMOUNT_FAILED`).
+	 * Unmounts what `mount` created. While the Promise is pending, a Component is `waiting` during
+	 * appearance teardown (host leave or an escalated failure from an attached listener) and
+	 * `stopping` when its own run is ending (`stop()`, `remove()`, or `dispose()`); an Each Child
+	 * is always `stopping`. A rejection or synchronous throw is a cleanup failure
+	 * (`MAKOO_UNMOUNT_FAILED`).
 	 */
 	unmount(mountHandle: THandle): Promise<void>;
 }

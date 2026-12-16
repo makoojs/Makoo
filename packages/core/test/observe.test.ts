@@ -119,7 +119,7 @@ describe('instance observation', () => {
 		expect(notices).toEqual([{ type: 'injection-removed', name: 'panel', injection: panel }]);
 	});
 
-	it('notifies injection-removed even when remove cleanup fails and locks the element', async () => {
+	it('notifies injection-removed even when remove cleanup fails', async () => {
 		const host = document.createElement('section');
 		host.id = 'host';
 		document.body.append(host);

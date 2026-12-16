@@ -150,7 +150,7 @@ describe('injectEach', () => {
 		expect(badges.lastError).toBeUndefined();
 	});
 
-	it('mounts every current match in document order with shared props and idle status during setup', async () => {
+	it('mounts every current match in document order with shared props and idle status during mount', async () => {
 		const first = addBadge('a');
 		const second = addBadge('b');
 		const props = { shared: true };
@@ -356,7 +356,7 @@ describe('injectEach', () => {
 		expect(badges.children[0]).toBe(child);
 	});
 
-	it('drops an ended child from later snapshots after teardown settles; stale stop stays idempotent', async () => {
+	it('drops a stopped child from later snapshots; stale stop stays idempotent', async () => {
 		addBadge('a');
 		addBadge('b');
 		const core = createMakoo();

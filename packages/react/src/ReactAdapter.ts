@@ -64,13 +64,16 @@ export const reactAdapter: ReactMountAdapter = {
 	async unmount(root) {
 		const unmountErrors: unknown[] = [];
 		lifecycleErrorsByRoot.set(root, unmountErrors);
-		root.unmount();
-		lifecycleErrorsByRoot.delete(root);
+		try {
+			root.unmount();
+		} finally {
+			lifecycleErrorsByRoot.delete(root);
+		}
 		if (unmountErrors.length > 0) throw unmountErrors[0];
 	}
 };
 
-/** Errors raised while the adapter mounts or unmounts a root; present only during that call. */
+/** First error raised while the adapter awaits a root's first commit or runs `unmount`; absent otherwise. */
 const lifecycleErrorsByRoot = new WeakMap<Root, unknown[]>();
 
 /** Confirms the first commit: its layout effect runs after every layout effect below it. */

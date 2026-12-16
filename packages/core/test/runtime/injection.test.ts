@@ -226,6 +226,28 @@ describe('injection', () => {
 				expect.objectContaining({ code: 'MAKOO_INSTANCE_DISPOSED' })
 			);
 		});
+
+		it('unregisters even when remove() teardown fails, reporting failed', async () => {
+			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+			const harness = createHarness();
+			const { kind, hooks } = fakeKind();
+			const injection = harness.spawn('d', kind, 'a');
+			hooks.cleanups = [
+				() => {
+					throw new Error('unbind boom');
+				}
+			];
+
+			injection.start();
+			injection.remove();
+			await vi.waitFor(() => expect(injection.status).toBe('failed'));
+			expect(harness.removed).toEqual([injection]);
+			expect(injection.status).toBe('failed');
+			expect(injection.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
+			expect(() => injection.start()).toThrow(
+				expect.objectContaining({ code: 'MAKOO_INJECTION_REMOVED' })
+			);
+		});
 	});
 
 	describe('control calls inside scope callbacks', () => {
@@ -306,28 +328,6 @@ describe('injection', () => {
 			a.start();
 
 			expect(order).toEqual(['a-notify', 'b-setup', 'b-notify']);
-		});
-
-		it('unregisters even when remove() teardown fails, reporting failed', async () => {
-			consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-			const harness = createHarness();
-			const { kind, hooks } = fakeKind();
-			const injection = harness.spawn('d', kind, 'a');
-			hooks.cleanups = [
-				() => {
-					throw new Error('unbind boom');
-				}
-			];
-
-			injection.start();
-			injection.remove();
-			await vi.waitFor(() => expect(injection.status).toBe('failed'));
-			expect(harness.removed).toEqual([injection]);
-			expect(injection.status).toBe('failed');
-			expect(injection.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
-			expect(() => injection.start()).toThrow(
-				expect.objectContaining({ code: 'MAKOO_INJECTION_REMOVED' })
-			);
 		});
 	});
 

@@ -17,7 +17,7 @@ export type RootStateNode = {
 	run(roundSetup: (setupContext: SetupContext) => void, injection: object): void;
 };
 
-/** A state unit: one status / lastError / subscribe triple, derived from the scope it is bound to. */
+/** A state unit: one status / lastError / subscribe triple, derived from its bound appearance scope or launched child scope. */
 export type StateNode<Status extends InjectionStatus = InjectionStatus> = {
 	readonly name: string;
 	readonly view: StateView<Status>;

@@ -11,15 +11,21 @@ import type { ComponentEachDeclaration } from './declaration';
  *   starts once that one settles.
  * - `collecting`: started; mounting current matches and waiting for later ones. Zero matches
  *   stay here without a target-wait timeout.
- * - `stopping`: stopped, and its cleanup (some Child's unmount) has not settled yet.
- *   A `start()` issued now runs once the cleanup settles.
+ * - `stopping`: ending (from `stop()`, `remove()`, or `dispose()`), and its asynchronous teardown
+ *   (e.g. waiting for any Child's in-flight mount or unmount) has not settled yet. Unless removed
+ *   or disposed, a `start()` issued now runs once teardown settles.
  * - `failed`: a group-level orchestration or cleanup failure; see `lastError`.
  */
 export type ComponentEachStatus = 'idle' | 'collecting' | 'stopping' | 'failed';
 
 /**
- * The run phase of one Child Injection under an Each Injection; `stopping` means its adapter's
- * unmount has not settled yet.
+ * The run phase of one Child Injection under an Each Injection:
+ *
+ * - `idle`: mounting has not settled yet (not yet in `children`), or stopped.
+ * - `mounted`: mounted and present in `children`.
+ * - `stopping`: ending (stopped, host left, or failing), and its teardown (waiting for an
+ *   in-flight mount or the adapter's unmount) has not settled yet.
+ * - `failed`: mount or cleanup failed; see `lastError`.
  */
 export type ChildStatus = 'idle' | 'mounted' | 'stopping' | 'failed';
 

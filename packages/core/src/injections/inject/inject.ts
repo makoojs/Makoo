@@ -14,10 +14,14 @@ import type { ComponentDeclaration } from './declaration';
  *   leaves it here while a removed injection with the same name is still tearing down;
  *   it starts once that one settles.
  * - `waiting`: looking for the mount target, mounting into it, or waiting for the previous
- *   mount to finish unmounting.
+ *   appearance to finish tearing down (host leave or an escalated failure from an attached
+ *   listener).
  * - `mounted`: mounted, with every attached listener started.
- * - `stopping`: stopped, and its cleanup (the adapter's unmount) has not settled yet.
- *   A `start()` issued now runs once the cleanup settles.
+ * - `stopping`: its own run is ending (from `stop()`, `remove()`, `dispose()`, or after an
+ *   escalated failure finishes appearance teardown), and asynchronous teardown (e.g. waiting for
+ *   an in-flight mount, attached listeners, or the adapter's unmount on `stop()`/`remove()`/
+ *   `dispose()`) has not settled yet. Unless removed or disposed, a `start()` issued now runs
+ *   once teardown settles.
  * - `failed`: the last run ended in an execution failure or a cleanup failure; see
  *   `lastError`.
  */

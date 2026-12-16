@@ -13,7 +13,7 @@ export async function startScope(node: ScopeNode): Promise<void> {
 					tree.scopeCallbacks.depth--;
 				}
 			});
-			// Only a returned Promise is awaited, so synchronous steps finish before creation returns.
+			// Only a returned Promise is awaited, so leading synchronous steps finish before creation returns.
 			if (pending) await pending;
 		} catch (error) {
 			tree.operation(() => node.fail(error));

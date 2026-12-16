@@ -585,7 +585,7 @@ describe('VueAdapter', () => {
 	it('reports Vue update errors and lets another app finish its post-flush callbacks in development', async () => {
 		if (nodeEnv !== 'development') return;
 		document.body.innerHTML = '<section id="host"></section>';
-		const cause = new Error('updated hook failed');
+		const cause = new Error('update render failed');
 		const reportErrorSpy = vi.fn();
 		vi.stubGlobal('reportError', reportErrorSpy);
 		const clicked = vi.fn();

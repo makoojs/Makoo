@@ -343,7 +343,7 @@ describe('control races and cleanup failure', () => {
 			]
 		});
 		expect(console.error).toHaveBeenCalledWith(panel.lastError);
-		// Restarting skips the locked element instead of throwing CLOSED.
+		// Restarting skips the residue-locked element and stays waiting.
 		panel.start();
 		expect(panel.status).toBe('waiting');
 	});

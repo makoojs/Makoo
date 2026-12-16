@@ -53,7 +53,11 @@ export type Appearance = {
 	readonly scope: Scope;
 	/** Excludes a container element (e.g. the component's own root) from future matching. */
 	exclude(container: Element): void;
-	/** Ends this appearance with reason 'left' (e.g. its container was removed by the host). No-op once ended. */
+	/**
+	 * Ends this appearance with reason `'left'` (e.g. its container was removed by the host), unless
+	 * an in-flight start step or an escalating child scope fails before sealing, in which case the
+	 * outcome becomes `'failed'`. No-op once ended.
+	 */
 	leave(): void;
 };
 
@@ -68,9 +72,9 @@ export type MatchHandle = {
 };
 
 /**
- * The only DOM lifecycle primitive. `match` keeps appearances alive while their element
- * stays connected and still matches: `first` keeps at most one (with wait timeout,
- * optional reinject after leave, escalate supervision); `all` collects every match
+ * The only DOM lifecycle primitive. `match` discovers elements matching `selector` and keeps each
+ * appearance alive while its element stays connected: `first` keeps at most one (with wait
+ * timeout, optional reinject after leave, escalate supervision); `all` collects every match
  * (isolate supervision). Cleanup failures always residue-lock the element.
  */
 export function match(
@@ -108,14 +112,14 @@ export function match(
 	// Matching
 	const scan = () => {
 		if (scope.isEnded) return;
-		// Leave detection: live or failed entries settle once their element leaves the DOM (leave can synchronously trigger a reinject scan)
+		// Leave detection: live or failed entries settle once their element leaves the DOM
 		for (const [element, entry] of [...entries]) {
 			if (element.isConnected) continue;
 			if (entry === 'failed') entries.delete(element);
 			else entry.leave();
 		}
 		lockedSkipCount = 0;
-		// `first` mounts nothing new until the previous Appearance has sealed and left `entries`
+		// `first` spawns nothing new until the previous Appearance has sealed and left `entries`
 		if (options.mode !== 'first' || entries.size === 0) {
 			for (const element of document.querySelectorAll(selector)) {
 				if (scope.isEnded) return;

@@ -27,7 +27,7 @@ async function tearDown(node: ScopeNode): Promise<void> {
 	// Teardown can begin inside a start step, before startScope has returned its Promise.
 	// A finished start is not awaited: the extra microtask would delay sealing.
 	if (!node.start.finished) await node.start.settled;
-	// Cleanups registered after ending began (e.g. by a setup still on the stack) join the queue.
+	// Cleanups registered while teardown is already running (e.g. by another cleanup) join the stack.
 	while (node.teardown.cleanups.length > 0) {
 		const fn = node.teardown.cleanups.pop() as ScopeStep;
 		try {

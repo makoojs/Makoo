@@ -307,9 +307,12 @@ describe('injection target recovery', () => {
 		]);
 		const panel = componentOf(core, 'panel');
 		controls.push(panel);
+		const statuses: string[] = [];
+		panel.subscribe(() => statuses.push(panel.status));
 		await vi.advanceTimersByTimeAsync(0);
 		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
 		expect(unmount).toHaveBeenCalledOnce();
+		expect(statuses).not.toContain('mounted');
 		expect(panel.status).toBe('failed');
 		expect(panel.lastError?.code).toBe('MAKOO_TARGET_DETACHED');
 	});
