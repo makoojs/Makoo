@@ -437,7 +437,10 @@ describe('scope', () => {
 		});
 
 		it('waits for an async step before continuing and marks the scope started', async () => {
-			const { promise: pending, resolve: resolveStep } = Promise.withResolvers<void>();
+			let resolveStep: () => void = () => {};
+			const pending = new Promise<void>((resolve) => {
+				resolveStep = resolve;
+			});
 			const changed = vi.fn();
 			const order: string[] = [];
 			const scopeCallbacks = { depth: 0 };
@@ -489,7 +492,10 @@ describe('scope', () => {
 		});
 
 		it('fails on a rejected step and skips later steps', async () => {
-			const { promise: pending, reject: rejectStep } = Promise.withResolvers<void>();
+			let rejectStep: (reason: unknown) => void = () => {};
+			const pending = new Promise<void>((_, reject) => {
+				rejectStep = reject;
+			});
 			void pending.catch(() => {});
 			const root = createRootScope();
 			const error = new Error('start step rejected');
@@ -530,7 +536,10 @@ describe('scope', () => {
 		});
 
 		it('waits for an in-flight step before cleanup and skips remaining steps after stop', async () => {
-			const { promise: pending, resolve: resolveStep } = Promise.withResolvers<void>();
+			let resolveStep: () => void = () => {};
+			const pending = new Promise<void>((resolve) => {
+				resolveStep = resolve;
+			});
 			const root = createRootScope();
 			const cleanup = vi.fn();
 			const later = vi.fn();
@@ -558,7 +567,10 @@ describe('scope', () => {
 		});
 
 		it('upgrades stop to failure when an in-flight step rejects', async () => {
-			const { promise: pending, reject: rejectStep } = Promise.withResolvers<void>();
+			let rejectStep: (reason: unknown) => void = () => {};
+			const pending = new Promise<void>((_, reject) => {
+				rejectStep = reject;
+			});
 			void pending.catch(() => {});
 			const root = createRootScope();
 			const error = new Error('step rejected during stop');
@@ -575,7 +587,10 @@ describe('scope', () => {
 		});
 
 		it('counts synchronous step work before and after an await', async () => {
-			const { promise: pending, resolve: resolveStep } = Promise.withResolvers<void>();
+			let resolveStep: () => void = () => {};
+			const pending = new Promise<void>((resolve) => {
+				resolveStep = resolve;
+			});
 			const scopeCallbacks = { depth: 0 };
 			const seen: number[] = [];
 			const scope = createScope({
@@ -604,7 +619,10 @@ describe('scope', () => {
 		});
 
 		it('runs start steps and their continuations inside the operation', async () => {
-			const { promise: pending, resolve: resolveStep } = Promise.withResolvers<void>();
+			let resolveStep: () => void = () => {};
+			const pending = new Promise<void>((resolve) => {
+				resolveStep = resolve;
+			});
 			let inOperation = 0;
 			const depths = { sync: 0, afterAwait: 0, changed: 0 };
 			const scope = createScope({
@@ -641,7 +659,10 @@ describe('scope', () => {
 		});
 
 		it('runs a rejected start continuation inside the operation', async () => {
-			const { promise: pending, reject: rejectStep } = Promise.withResolvers<void>();
+			let rejectStep: (reason: unknown) => void = () => {};
+			const pending = new Promise<void>((_, reject) => {
+				rejectStep = reject;
+			});
 			void pending.catch(() => {});
 			let inOperation = 0;
 			const changedDepths: number[] = [];
@@ -686,7 +707,10 @@ describe('scope', () => {
 		});
 
 		it('waits for a step promise when the step itself starts teardown', async () => {
-			const { promise: pending, resolve: resolveStep } = Promise.withResolvers<void>();
+			let resolveStep: () => void = () => {};
+			const pending = new Promise<void>((resolve) => {
+				resolveStep = resolve;
+			});
 			const root = createRootScope();
 			const cleanup = vi.fn();
 			const later = vi.fn();
@@ -756,7 +780,10 @@ describe('scope', () => {
 		});
 
 		it('escalates a rejected child start step to its parent', async () => {
-			const { promise: pending, reject: rejectStep } = Promise.withResolvers<void>();
+			let rejectStep: (reason: unknown) => void = () => {};
+			const pending = new Promise<void>((_, reject) => {
+				rejectStep = reject;
+			});
 			void pending.catch(() => {});
 			const root = createRootScope();
 			const error = new Error('child start step rejected');
