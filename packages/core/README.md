@@ -85,7 +85,7 @@ core.apply([
 
 ### Control Injections and Read Status
 
-Get injections by name with `core.injection(name)` for Components and Each Injections, or `core.listener(name)` for Standalone Listeners. Use `kind` to distinguish a Component (`component`) from an Each Injection (`component-each`). An Each Injection lists its Children in document order through `children`.
+Get injections by name with `core.injection(name)` for Components and Each Injections, or `core.listener(name)` for Standalone Listeners. Use `kind` to distinguish a Component (`component`) from an Each Injection (`component-each`). An Each Injection lists its currently mounted Children in document order through `children`, and notifies subscribers when that list changes.
 
 ```ts
 const panel = core.injection('panel');
@@ -102,7 +102,7 @@ escape.stop();
 
 The top-level injection controls `start()`, `stop()`, and `remove()` return nothing; read the outcome of `start()` and `stop()` from `status` and `lastError`. `remove()` releases the name right away, so the same name can be passed to `apply()` again immediately.
 
-Components unmount asynchronously. After `stop()` or `remove()`, the injection stays in `stopping` until the framework adapter finishes unmounting. A `start()` called during that time runs once unmounting finishes, and an injection applied under a removed name waits for the old one to finish before it starts.
+Components mount and unmount asynchronously. While a mount is in flight, a Component stays in `waiting` and an Each Child stays in `idle` (not yet in `children`). After `stop()` or `remove()`, the injection stays in `stopping` until its teardown finishes, including any in-flight mount or unmount. A `start()` called during `stopping` (when not removed or disposed) runs once teardown finishes, and an injection applied under a removed name waits for the old one's teardown to finish before it starts.
 
 When cleanup fails, for example because the component throws while unmounting, the injection enters `failed` with `MAKOO_INJECTION_CLEANUP_FAILED` in `lastError`, and the unmount error appears in its `errors` as `MAKOO_UNMOUNT_FAILED`. The host element is then locked, and later starts don't mount on it again. In an Each Injection, the Child that failed enters `failed`, and its element is skipped from then on.
 

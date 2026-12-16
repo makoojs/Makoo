@@ -85,7 +85,7 @@ core.apply([
 
 ### 控制注入与读取状态
 
-通过名称获取注入对象：组件注入和 Each 注入使用 `core.injection(name)`，独立监听使用 `core.listener(name)`。可以通过 `kind` 区分组件 (`component`) 和 Each 注入 (`component-each`)。Each 注入会通过 `children` 按文档顺序列出子注入。
+通过名称获取注入对象：组件注入和 Each 注入使用 `core.injection(name)`，独立监听使用 `core.listener(name)`。可以通过 `kind` 区分组件 (`component`) 和 Each 注入 (`component-each`)。Each 注入通过 `children` 按文档顺序列出当前已挂载的子注入，成员变化时会通知订阅者。
 
 ```ts
 const panel = core.injection('panel');
@@ -102,7 +102,7 @@ escape.stop();
 
 顶层注入的 `start()`、`stop()` 和 `remove()` 都不返回结果，`start()` 和 `stop()` 的结果通过 `status` 和 `lastError` 读取。`remove()` 会立即释放名称，可以马上用同一个名称再次 `apply()`。
 
-组件的卸载是异步的。调用 `stop()` 或 `remove()` 后，注入会保持在 `stopping` 状态，直到框架适配器卸载完成。这期间调用的 `start()` 会等卸载完成后再执行；用已移除的名称再次 `apply()` 的注入，也会等旧注入卸载完成后才启动。
+组件的挂载和卸载都是异步的。挂载进行中，组件保持在 `waiting` 状态，Each 的子注入保持在 `idle`（尚未进入 `children`）。调用 `stop()` 或 `remove()` 后，注入会保持在 `stopping` 状态，直到 teardown 完成（包括等待在途的挂载或卸载）。在 `stopping` 期间调用的 `start()`（未被移除或销毁时）会等 teardown 完成后再执行；用已移除的名称再次 `apply()` 的注入，也会等旧注入的 teardown 完成后才启动。
 
 清理失败时，比如组件在卸载过程中抛出错误，注入会进入 `failed` 状态，`lastError` 是 `MAKOO_INJECTION_CLEANUP_FAILED`，卸载错误以 `MAKOO_UNMOUNT_FAILED` 列在它的 `errors` 里。宿主元素随之被锁定，之后再启动也不会挂载到这个元素上。在 Each 注入中，失败的那个子注入会进入 `failed`，它所在的元素之后都会被跳过。
 
