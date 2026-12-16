@@ -9,7 +9,8 @@ import {
 	type ListenerView,
 	listen,
 	type MakooRuntime,
-	type MountedInjection
+	type MountedInjection,
+	type ObservationNotice
 } from '@makoojs/core';
 import {
 	type ComponentType,
@@ -287,6 +288,7 @@ describe('React hook API', () => {
 	afterEach(async () => {
 		await Promise.all(cores.splice(0).map(disposeAndWait));
 		document.body.replaceChildren();
+		vi.restoreAllMocks();
 	});
 
 	it('returns top-level component commands and stops the component from inside React', async () => {
@@ -358,7 +360,7 @@ describe('React hook API', () => {
 	});
 
 	it('rejects missing attached listeners and Child lookups', async () => {
-		const uncaught = listenForUncaughtErrors();
+		vi.spyOn(console, 'error').mockImplementation(() => {});
 		const missingCore = createMakoo();
 		cores.push(missingCore);
 		function MissingListener() {
@@ -373,14 +375,21 @@ describe('React hook API', () => {
 				component: MissingListener
 			})
 		]);
-		await vi.waitFor(() => expect(uncaught.errors).toHaveLength(1));
-		expect(uncaught.errors[0]).toMatchObject({
-			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
-			details: { name: 'missing-panel', listener: 'missing' }
-		});
+		const missing = missingCore.injection('missing-panel');
+		await vi.waitFor(() =>
+			expect(missing.lastError).toMatchObject({
+				code: 'MAKOO_MOUNT_FAILED',
+				cause: expect.objectContaining({
+					code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+					details: { name: 'missing-panel', listener: 'missing' }
+				})
+			})
+		);
 
 		const childCore = createMakoo();
 		cores.push(childCore);
+		const notices: ObservationNotice[] = [];
+		childCore.observe((notice) => notices.push(notice));
 		function Child() {
 			useAttachedListener('play');
 			return null;
@@ -393,11 +402,22 @@ describe('React hook API', () => {
 				component: Child
 			})
 		]);
-		await vi.waitFor(() => expect(uncaught.errors).toHaveLength(2));
-		expect(uncaught.errors[1]).toMatchObject({
-			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
-			details: { name: 'badges#0', listener: 'play' }
-		});
+		await vi.waitFor(() =>
+			expect(notices).toContainEqual(
+				expect.objectContaining({
+					type: 'diagnostic',
+					name: 'badges',
+					child: 'badges#0',
+					error: expect.objectContaining({
+						code: 'MAKOO_MOUNT_FAILED',
+						cause: expect.objectContaining({
+							code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+							details: { name: 'badges#0', listener: 'play' }
+						})
+					})
+				})
+			)
+		);
 
 		const standaloneCore = createMakoo();
 		cores.push(standaloneCore);
@@ -421,12 +441,16 @@ describe('React hook API', () => {
 				component: StandaloneListener
 			})
 		]);
-		await vi.waitFor(() => expect(uncaught.errors).toHaveLength(3));
-		expect(uncaught.errors[2]).toMatchObject({
-			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
-			details: { name: 'external-panel', listener: 'external' }
-		});
-		uncaught.stop();
+		const externalPanel = standaloneCore.injection('external-panel');
+		await vi.waitFor(() =>
+			expect(externalPanel.lastError).toMatchObject({
+				code: 'MAKOO_MOUNT_FAILED',
+				cause: expect.objectContaining({
+					code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+					details: { name: 'external-panel', listener: 'external' }
+				})
+			})
+		);
 	});
 
 	it('tracks standalone listener errors through timeout and restart', async () => {
@@ -677,7 +701,7 @@ describe('React hook API', () => {
 		'play',
 		'missing'
 	])('does not resolve %s through the standalone listener hook', async (name) => {
-		const uncaught = listenForUncaughtErrors();
+		vi.spyOn(console, 'error').mockImplementation(() => {});
 		const core = createMakoo();
 		cores.push(core);
 		function Panel() {
@@ -701,9 +725,16 @@ describe('React hook API', () => {
 				]
 			})
 		]);
-		await vi.waitFor(() => expect(uncaught.errors).toHaveLength(1));
-		expect(uncaught.errors[0]).toMatchObject({ code: 'MAKOO_INJECTION_NOT_FOUND' });
-		uncaught.stop();
+		const panel = core.injection('panel');
+		await vi.waitFor(() =>
+			expect(panel.lastError).toMatchObject({
+				code: 'MAKOO_MOUNT_FAILED',
+				cause: expect.objectContaining({
+					code: 'MAKOO_INJECTION_NOT_FOUND',
+					details: { name }
+				})
+			})
+		);
 	});
 
 	it.each([

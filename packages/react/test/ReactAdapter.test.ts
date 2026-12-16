@@ -15,7 +15,7 @@ import {
 } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { reactAdapter } from '../src/ReactAdapter';
+import { type ReactMountComponent, reactAdapter } from '../src/ReactAdapter';
 
 const reactDomClientMock = vi.hoisted(() => {
 	const root = {
@@ -68,6 +68,29 @@ describe('ReactAdapter', () => {
 		return found;
 	}
 
+	function mountParams(
+		component: ReactMountComponent = Badge,
+		container = document.createElement('div')
+	) {
+		return {
+			component,
+			props: undefined,
+			container,
+			injection: {
+				kind: 'component' as const,
+				name: 'badge',
+				status: 'waiting' as const,
+				lastError: undefined,
+				attachedListeners: {},
+				start() {},
+				stop() {},
+				remove() {},
+				subscribe: () => () => {}
+			},
+			listener: () => ({}) as ListenerInjection
+		};
+	}
+
 	it('creates its root in the core container and unmounts that root on stop', async () => {
 		reactDomClientMock.createRoot.mockImplementation((container, options) =>
 			reactDomClientMock.actualCreateRoot(container, options)
@@ -78,6 +101,7 @@ describe('ReactAdapter', () => {
 		]);
 		const badge = badgeOf(core);
 
+		expect(badge.status).toBe('waiting');
 		await vi.waitFor(() => expect(document.querySelector('#host')?.textContent).toBe('Badge'));
 		await vi.waitFor(() => expect(badge.status).toBe('mounted'), { interval: 1 });
 
@@ -87,14 +111,16 @@ describe('ReactAdapter', () => {
 		});
 	});
 
-	it('treats a returned root as mounted without waiting for React to commit', async () => {
-		const core = createMakoo();
-		core.apply([
-			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Badge })
-		]);
+	it('resolves mount after React commits the first render', async () => {
+		reactDomClientMock.createRoot.mockImplementation((container, options) =>
+			reactDomClientMock.actualCreateRoot(container, options)
+		);
+		const container = document.createElement('div');
 
-		expect(badgeOf(core).status).toBe('waiting');
-		await vi.waitFor(() => expect(badgeOf(core).status).toBe('mounted'), { interval: 1 });
+		const root = await reactAdapter.mount(mountParams(Badge, container));
+
+		expect(container.textContent).toBe('Badge');
+		await reactAdapter.unmount(root);
 	});
 
 	it('rethrows a createRoot failure unchanged, including a non-Error cause', async () => {
@@ -102,56 +128,27 @@ describe('ReactAdapter', () => {
 			throw 'boom';
 		});
 
-		await expect(
-			reactAdapter.mount({
-				component: Badge,
-				props: undefined,
-				container: document.createElement('div'),
-				injection: {
-					kind: 'component',
-					name: 'badge',
-					status: 'mounted',
-					lastError: undefined,
-					attachedListeners: {},
-					start() {},
-					stop() {},
-					remove() {},
-					subscribe: () => () => {}
-				},
-				listener: () => ({}) as ListenerInjection
-			})
-		).rejects.toBe('boom');
+		await expect(reactAdapter.mount(mountParams())).rejects.toBe('boom');
 	});
 
-	it('unmounts the created root when render throws and reports a failed cleanup', async () => {
+	it('unmounts the root when the first commit fails and reports a failed cleanup', async () => {
 		const cause = new Error('render failed');
 		const releaseCause = new Error('root unmount failed');
-		reactDomClientMock.root.render.mockImplementationOnce(() => {
+		reactDomClientMock.createRoot.mockImplementation((container, options) => {
+			const root = reactDomClientMock.actualCreateRoot(container, options);
+			return {
+				render: (children) => root.render(children),
+				unmount: () => {
+					root.unmount();
+					throw releaseCause;
+				}
+			};
+		});
+		function Panel(): never {
 			throw cause;
-		});
-		reactDomClientMock.root.unmount.mockImplementationOnce(() => {
-			throw releaseCause;
-		});
+		}
 
-		await expect(
-			reactAdapter.mount({
-				component: Badge,
-				props: undefined,
-				container: document.createElement('div'),
-				injection: {
-					kind: 'component',
-					name: 'badge',
-					status: 'mounted',
-					lastError: undefined,
-					attachedListeners: {},
-					start() {},
-					stop() {},
-					remove() {},
-					subscribe: () => () => {}
-				},
-				listener: () => ({}) as ListenerInjection
-			})
-		).rejects.toMatchObject({
+		await expect(reactAdapter.mount(mountParams(Panel))).rejects.toMatchObject({
 			code: 'MAKOO_MOUNT_CLEANUP_FAILED',
 			cause,
 			errors: [releaseCause]
@@ -171,13 +168,17 @@ describe('ReactAdapter', () => {
 
 	it('reports a render failure through core with the original cause', async () => {
 		const cause = new Error('render failed');
-		reactDomClientMock.root.render.mockImplementationOnce(() => {
-			throw cause;
-		});
+		let failing = true;
+		function Panel() {
+			if (failing) throw cause;
+			return createElement('p', null, 'panel');
+		}
+		reactDomClientMock.createRoot.mockImplementation((container, options) =>
+			reactDomClientMock.actualCreateRoot(container, options)
+		);
 		const core = createMakoo();
-		vi.spyOn(console, 'error').mockImplementation(() => {});
 		core.apply([
-			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Badge })
+			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Panel })
 		]);
 
 		const badge = badgeOf(core);
@@ -186,21 +187,32 @@ describe('ReactAdapter', () => {
 			code: 'MAKOO_MOUNT_FAILED',
 			cause
 		});
+		failing = false;
 		badge.start();
 		await vi.waitFor(() => expect(badge.status).toBe('mounted'));
+		badge.stop();
+		await vi.waitFor(() => expect(badge.status).toBe('idle'), { interval: 1 });
 	});
 
 	it('reports a throwing root unmount as a cleanup failure in core', async () => {
 		const cause = new Error('root unmount failed');
+		reactDomClientMock.createRoot.mockImplementation((container, options) => {
+			const root = reactDomClientMock.actualCreateRoot(container, options);
+			return {
+				render: (children) => root.render(children),
+				unmount: () => {
+					root.unmount();
+					throw cause;
+				}
+			};
+		});
 		const core = createMakoo();
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		core.apply([
 			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Badge })
 		]);
-		reactDomClientMock.root.unmount.mockImplementationOnce(() => {
-			throw cause;
-		});
 		const badge = badgeOf(core);
+		await vi.waitFor(() => expect(badge.status).toBe('mounted'), { interval: 1 });
 
 		badge.stop();
 		await vi.waitFor(() => expect(badge.status).toBe('failed'), { interval: 1 });
@@ -270,19 +282,65 @@ describe('ReactAdapter', () => {
 	});
 
 	it.each([
-		'init',
-		'layout',
-		'effect'
-	] as const)('matches direct React output for %s errors after mount returns', async (phase) => {
+		'render',
+		'layout'
+	] as const)('rejects a first-commit %s error and clears the container', async (phase) => {
 		const cause = new Error(`${phase} failed`);
+		const reportErrorSpy = vi.fn();
+		vi.stubGlobal('reportError', reportErrorSpy);
 		function Panel() {
 			useLayoutEffect(() => {
 				if (phase === 'layout') throw cause;
 			}, []);
-			useEffect(() => {
-				if (phase === 'effect') throw cause;
+			if (phase === 'render') throw cause;
+			return createElement('p', null, 'panel');
+		}
+		reactDomClientMock.createRoot.mockImplementation((container, options) =>
+			reactDomClientMock.actualCreateRoot(container, options)
+		);
+		const container = document.createElement('div');
+
+		await expect(reactAdapter.mount(mountParams(Panel, container))).rejects.toBe(cause);
+		expect(container.innerHTML).toBe('');
+		expect(reportErrorSpy).not.toHaveBeenCalled();
+	});
+
+	it('keeps only the first error of the first commit and reports later ones', async () => {
+		const first = new Error('first layout failed');
+		const second = new Error('second layout failed');
+		const reportErrorSpy = vi.fn();
+		vi.stubGlobal('reportError', reportErrorSpy);
+		function First() {
+			useLayoutEffect(() => {
+				throw first;
 			}, []);
-			if (phase === 'init') throw cause;
+			return null;
+		}
+		function Second() {
+			useLayoutEffect(() => {
+				throw second;
+			}, []);
+			return null;
+		}
+		function Panel() {
+			return createElement('div', null, createElement(First), createElement(Second));
+		}
+		reactDomClientMock.createRoot.mockImplementation((container, options) =>
+			reactDomClientMock.actualCreateRoot(container, options)
+		);
+		const container = document.createElement('div');
+
+		await expect(reactAdapter.mount(mountParams(Panel, container))).rejects.toBe(first);
+		expect(reportErrorSpy).toHaveBeenCalledExactlyOnceWith(second);
+		expect(container.innerHTML).toBe('');
+	});
+
+	it('matches direct React output for a first useEffect error after mount', async () => {
+		const cause = new Error('effect failed');
+		function Panel() {
+			useEffect(() => {
+				throw cause;
+			}, []);
 			return createElement('p', null, 'panel');
 		}
 		const uncaught: unknown[] = [];
@@ -324,7 +382,7 @@ describe('ReactAdapter', () => {
 		};
 
 		expect(adapterOutput).toEqual(directOutput);
-		await vi.waitFor(() => expect(badge.status).toBe('mounted'), { interval: 1 });
+		expect(badge.status).toBe('mounted');
 		expect(badge.lastError).toBeUndefined();
 		directRoot.unmount();
 		badge.stop();
@@ -526,8 +584,14 @@ describe('ReactAdapter', () => {
 		vi.stubGlobal('reportError', reportErrorSpy);
 		const eventListener = vi.fn();
 		window.addEventListener('error', eventListener);
-		function Panel(): never {
-			throw cause;
+		function Panel() {
+			const [failed, setFailed] = useState(false);
+			if (failed) throw cause;
+			return createElement(
+				'button',
+				{ type: 'button', onClick: () => setFailed(true) },
+				'fail'
+			);
 		}
 		reactDomClientMock.createRoot.mockImplementation((container, options) =>
 			reactDomClientMock.actualCreateRoot(container, options)
@@ -537,6 +601,9 @@ describe('ReactAdapter', () => {
 			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Panel })
 		]);
 		const badge = badgeOf(core);
+		await vi.waitFor(() => expect(badge.status).toBe('mounted'), { interval: 1 });
+
+		document.querySelector<HTMLButtonElement>('#host button')?.click();
 		await vi.waitFor(() => expect(reportErrorSpy).toHaveBeenCalledWith(cause));
 
 		expect(eventListener).not.toHaveBeenCalled();
