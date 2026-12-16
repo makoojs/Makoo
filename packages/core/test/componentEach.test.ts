@@ -693,6 +693,27 @@ describe('injectEach', () => {
 		expect(badges.status).toBe('collecting');
 	});
 
+	it('notifies group subscribers when a Child enters or leaves children', async () => {
+		addBadge('a');
+		const core = createMakoo();
+		const plainAdapter = adapter(({ container }: AdapterMountParams) => container);
+		core.apply([
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
+		]);
+		const badges = eachInjection(core, 'badges');
+		handles.push(badges);
+		const seen: number[] = [];
+		badges.subscribe(() => seen.push(badges.children.length));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(seen).toEqual([1]);
+		addBadge('b');
+		await vi.advanceTimersByTimeAsync(0);
+		expect(seen).toEqual([1, 2]);
+		badges.children[0]?.stop();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(seen).toEqual([1, 2, 1]);
+	});
+
 	it('keeps children in document order when a new match is inserted between existing ones', async () => {
 		const first = addBadge('a');
 		const third = addBadge('c');

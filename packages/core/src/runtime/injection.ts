@@ -147,8 +147,8 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 		host,
 		name
 	});
-	const root = tree.root;
 	const contribution = injectionkind.create(resolved, { stateNode: tree.stateNode });
+	const root = tree.root(contribution.expose);
 
 	const launch = () => root.run(contribution.setup, injection);
 	const flushStart = () => {
@@ -214,8 +214,7 @@ export function createInjection<Injection extends BaseInjection, Declaration>(
 			});
 		}
 	};
-	// Copy by descriptor so getters in `expose` (e.g. a live list) stay live
-	const injection = root.flatten(commands, contribution.expose) as unknown as Injection;
+	const injection = root.flatten(commands) as unknown as Injection;
 	host.track(injection, tree.deliver);
 	return injection;
 }

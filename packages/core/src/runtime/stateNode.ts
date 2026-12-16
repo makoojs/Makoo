@@ -12,7 +12,8 @@ export type RootStateNode = {
 	readonly scope: Scope | undefined;
 	/** Drops a settled root scope: status becomes idle, lastError is kept. */
 	consume(): void;
-	flatten(...sources: object[]): object;
+	/** Copies `commands` and the kind's `expose` by descriptor and adds this unit's state. */
+	flatten(commands: object): object;
 	run(roundSetup: (setupContext: SetupContext) => void, injection: object): void;
 };
 
@@ -36,8 +37,9 @@ export type StateNode<Status extends InjectionStatus = InjectionStatus> = {
 
 /** The state units of one top-level injection: a root unit plus nested units notified after it. */
 export type StateTree = {
-	readonly root: RootStateNode;
 	deliver(): void;
+	/** Creates the root unit once the kind has created its `expose`; its fields join the root snapshot. */
+	root(expose: object): RootStateNode;
 	stateNode<
 		Active extends 'mounted' | 'bound',
 		Waiting extends 'idle' | 'waiting' = 'waiting'
@@ -96,6 +98,7 @@ type StateNotifier = {
 type StateSnapshot = {
 	readonly status: InjectionStatus;
 	readonly lastError: MakooError | undefined;
+	readonly fields: readonly unknown[];
 };
 
 export function createStateTree(options: {
@@ -109,7 +112,9 @@ export function createStateTree(options: {
 	const nodes: NodeCore[] = [];
 	const diagnostic = (error: MakooError) => host.diagnostic(error, name);
 
-	const root = (() => {
+	let root: { deliver(): void; node: RootStateNode };
+
+	function createRoot(expose: object) {
 		let lastError: MakooError | undefined;
 		let handles: MatchHandle[] = [];
 		let scope: Scope | undefined;
@@ -121,7 +126,11 @@ export function createStateTree(options: {
 				active,
 				active === 'collecting' ? active : 'waiting'
 			);
-		const notifier = createStateNotifier(`"${name}"`, () => ({ status: derive(), lastError }));
+		const notifier = createStateNotifier(`"${name}"`, () => ({
+			status: derive(),
+			lastError,
+			fields: Object.values(expose)
+		}));
 		return {
 			deliver: () => notifier.deliver(diagnostic),
 			node: {
@@ -137,8 +146,9 @@ export function createStateTree(options: {
 				consume() {
 					scope = undefined;
 				},
-				flatten: (...sources: object[]) =>
-					flattenState(sources, derive, () => lastError, notifier),
+				// Copy by descriptor so getters in `expose` (e.g. a live list) stay live
+				flatten: (commands: object) =>
+					flattenState([commands, expose], derive, () => lastError, notifier),
 				run(roundSetup: (setupContext: SetupContext) => void, injection: object) {
 					lastError = undefined;
 					handles = [];
@@ -173,7 +183,7 @@ export function createStateTree(options: {
 				}
 			} as RootStateNode
 		};
-	})();
+	}
 
 	function createSetupContext(round: Round): SetupContext {
 		const locks = host.getLocks(round.lockKey);
@@ -309,7 +319,8 @@ export function createStateTree(options: {
 		};
 		const notifier = createStateNotifier(`"${nodeName}" in "${name}"`, () => ({
 			status: derive(),
-			lastError
+			lastError,
+			fields: []
 		}));
 
 		const core: NodeCore = {
@@ -399,9 +410,6 @@ export function createStateTree(options: {
 	}
 
 	return {
-		get root() {
-			return root.node;
-		},
 		deliver() {
 			root.deliver();
 			for (const node of [...nodes]) {
@@ -410,13 +418,17 @@ export function createStateTree(options: {
 				if (node.isRetired) nodes.splice(nodes.indexOf(node), 1);
 			}
 		},
+		root(expose) {
+			root = createRoot(expose);
+			return root.node;
+		},
 		stateNode: stateNode as StateTree['stateNode']
 	};
 }
 
 function createStateNotifier(owner: string, getSnapshot: () => StateSnapshot): StateNotifier {
 	const subscribers = new Set<() => void>();
-	let lastDelivered: StateSnapshot = { status: 'idle', lastError: undefined };
+	let lastDelivered = getSnapshot();
 
 	return {
 		subscribe(fn) {
@@ -425,9 +437,18 @@ function createStateNotifier(owner: string, getSnapshot: () => StateSnapshot): S
 		},
 		deliver(diagnostic) {
 			const snapshot = getSnapshot();
+			const previous = lastDelivered;
 			if (
-				lastDelivered.status === snapshot.status &&
-				lastDelivered.lastError === snapshot.lastError
+				previous.status === snapshot.status &&
+				previous.lastError === snapshot.lastError &&
+				snapshot.fields.every((value, index) => {
+					const before = previous.fields[index];
+					// A live list getter returns a fresh array on every read: compare its members
+					return Array.isArray(value) && Array.isArray(before)
+						? value.length === before.length &&
+								value.every((item, i) => item === before[i])
+						: value === before;
+				})
 			)
 				return;
 			lastDelivered = snapshot;

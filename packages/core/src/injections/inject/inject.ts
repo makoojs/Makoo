@@ -23,29 +23,6 @@ import type { ComponentDeclaration } from './declaration';
  */
 export type ComponentStatus = 'idle' | 'waiting' | 'mounted' | 'stopping' | 'failed';
 
-/** Rejects attached listeners with duplicate names or their own `reinject`. */
-function checkListeners(declaration: ComponentDeclaration): void {
-	const names = new Set<string>();
-	declaration.listeners?.forEach((listener, index) => {
-		if (names.has(listener.name)) {
-			throw coreErrors.createThrowable('MAKOO_INJECTION_NAME_CONFLICT', {
-				details: {
-					name: listener.name,
-					at: `listeners[${index}]`
-				}
-			});
-		}
-		if ('reinject' in listener && listener.reinject !== undefined) {
-			throw coreErrors.createThrowable('MAKOO_DECLARATION_INVALID', {
-				details: {
-					reason: `Attached listeners inherit the component recovery setting (listeners[${index}].reinject)`
-				}
-			});
-		}
-		names.add(listener.name);
-	});
-}
-
 /**
  * A top-level component injection: flattened control, status, subscription, and read-only
  * views of its attached listeners. `start`, `stop` and `remove` return `void`; outcomes live
@@ -69,6 +46,29 @@ export type ListenerView = {
 	readonly lastError: MakooError | undefined;
 	subscribe(fn: () => void): () => void;
 };
+
+/** Rejects attached listeners with duplicate names or their own `reinject`. */
+function checkListeners(declaration: ComponentDeclaration): void {
+	const names = new Set<string>();
+	declaration.listeners?.forEach((listener, index) => {
+		if (names.has(listener.name)) {
+			throw coreErrors.createThrowable('MAKOO_INJECTION_NAME_CONFLICT', {
+				details: {
+					name: listener.name,
+					at: `listeners[${index}]`
+				}
+			});
+		}
+		if ('reinject' in listener && listener.reinject !== undefined) {
+			throw coreErrors.createThrowable('MAKOO_DECLARATION_INVALID', {
+				details: {
+					reason: `Attached listeners inherit the component recovery setting (listeners[${index}].reinject)`
+				}
+			});
+		}
+		names.add(listener.name);
+	});
+}
 
 /** The `inject` injection kind: `first`-mode match + shared `mount` + attached listeners. */
 export const componentKind: InjectionKind<ComponentDeclaration, ComponentInjection> = {
