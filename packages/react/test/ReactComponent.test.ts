@@ -68,6 +68,7 @@ describe('React components mounted by core', () => {
 		]);
 		controls.push(panelInjection());
 		await vi.waitFor(() => expect(committed).toBe(true));
+		await vi.waitFor(() => expect(panelInjection().status).toBe('mounted'), { interval: 1 });
 	}
 
 	beforeEach(() => {
@@ -100,6 +101,7 @@ describe('React components mounted by core', () => {
 		controls.push(panelInjection());
 
 		await vi.waitFor(() => expect(element('#host').textContent).toBe('hello'));
+		await vi.waitFor(() => expect(panelInjection().status).toBe('mounted'), { interval: 1 });
 		const status = panelInjection().status;
 		expect(status).toBe('mounted');
 	});
@@ -119,6 +121,7 @@ describe('React components mounted by core', () => {
 
 		await applyPanel(Panel);
 		const replacement = panelInjection();
+		await vi.waitFor(() => expect(replacement.status).toBe('mounted'), { interval: 1 });
 		expect(received.at(-1)?.stop).toBe(replacement.stop);
 		expect(element('#host').textContent).toBe('bound');
 
@@ -175,7 +178,7 @@ describe('React components mounted by core', () => {
 		const badges = core.injection('badges');
 		if (badges.kind !== 'component-each') throw new Error('Expected component-each');
 		await vi.waitFor(() => expect(element('#host').textContent).toBe('badge'));
-		expect(badges.children).toHaveLength(1);
+		await vi.waitFor(() => expect(badges.children).toHaveLength(1), { interval: 1 });
 		expect(badges.children[0]?.status).toBe('mounted');
 		expect(element('#host').textContent).toBe('badge');
 		badges.remove();

@@ -36,7 +36,7 @@ describe('SvelteAdapter', () => {
 
 	it('mounts into the provided container and unmounts', async () => {
 		const container = document.createElement('div');
-		const handle = svelteAdapter.mount({
+		const handle = await svelteAdapter.mount({
 			component: SvelteProps,
 			props: { title: 'hello' },
 			container,
@@ -67,24 +67,19 @@ describe('SvelteAdapter', () => {
 			}
 		});
 
-		expect(() =>
-			svelteAdapter.mount({
-				component: SvelteFailingTree,
-				props: undefined,
-				container,
-				injection,
-				listener: () => {
-					throw new Error('unexpected listener lookup');
-				}
-			})
-		).toThrow(
-			expect.objectContaining({ message: expect.stringContaining(svelteInitFailureMessage) })
-		);
-
-		expect(container.innerHTML).toBe('');
+		const mounting = svelteAdapter.mount({
+			component: SvelteFailingTree,
+			props: undefined,
+			container,
+			injection,
+			listener: () => {
+				throw new Error('unexpected listener lookup');
+			}
+		});
 		expect(subscriptions).toBe(1);
-
-		await Promise.resolve();
+		await expect(mounting).rejects.toMatchObject({
+			message: expect.stringContaining(svelteInitFailureMessage)
+		});
 		expect(container.innerHTML).toBe('');
 		expect(subscriptions).toBe(0);
 	});

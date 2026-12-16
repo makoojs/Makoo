@@ -32,10 +32,13 @@ export interface AdapterMountParams<TComponent = unknown, TProps = unknown> {
  */
 export interface MountAdapter<TComponent = unknown, TProps = unknown, THandle = unknown> {
 	/**
-	 * Mounts the component into `params.container` synchronously; a throw is an execution failure
-	 * (`MAKOO_MOUNT_FAILED`).
+	 * Mounts the component into `params.container`. While the returned Promise is pending, its
+	 * Component stays `waiting` and its Child stays `idle`. A rejection or synchronous throw is an
+	 * execution failure (`MAKOO_MOUNT_FAILED`). Rejecting with `MAKOO_MOUNT_CLEANUP_FAILED` reports a
+	 * partial mount that could not be released: its `cause` becomes the `MAKOO_MOUNT_FAILED` cause
+	 * and its `errors` count as cleanup failures, which lock the host. Core does not impose a timeout.
 	 */
-	mount(params: AdapterMountParams<TComponent, TProps>): THandle;
+	mount(params: AdapterMountParams<TComponent, TProps>): Promise<THandle>;
 	/**
 	 * Unmounts what `mount` created; the injection is `stopping` until the Promise settles. A
 	 * rejection or synchronous throw is a cleanup failure (`MAKOO_UNMOUNT_FAILED`).

@@ -14,14 +14,14 @@ describe('core instance', () => {
 	});
 
 	function adapter(
-		mount: MountAdapter['mount'] = () => 'handle',
+		mount: (params: Parameters<MountAdapter['mount']>[0]) => unknown = () => 'handle',
 		unmount: MountAdapter['unmount'] = async () => {}
 	): MountAdapter {
-		return { mount, unmount };
+		return { mount: async (params) => mount(params), unmount };
 	}
 
 	describe('apply', () => {
-		it('registers and starts a mixed batch, each pipeline keeping its own surface', () => {
+		it('registers and starts a mixed batch, each pipeline keeping its own surface', async () => {
 			const host = document.createElement('section');
 			host.id = 'host';
 			const play = document.createElement('button');
@@ -36,7 +36,7 @@ describe('core instance', () => {
 
 			const panel = core.injection('panel');
 			if (panel.kind !== 'component') throw new Error('Expected component');
-			expect(panel.status).toBe('mounted');
+			await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 			const click = core.listener('click');
 			expect(click.kind).toBe('listener');
 			expect(click.name).toBe('click');
@@ -406,7 +406,7 @@ describe('core instance', () => {
 			previous.remove();
 			core.apply([declaration]);
 			const replacement = core.injection('panel');
-			expect(replacement.status).toBe('mounted');
+			await vi.waitFor(() => expect(replacement.status).toBe('mounted'), { interval: 1 });
 			expect(mount).toHaveBeenCalledTimes(2);
 			expect(host.querySelectorAll('div')).toHaveLength(1);
 			replacement.stop();

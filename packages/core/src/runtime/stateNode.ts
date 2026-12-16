@@ -181,7 +181,7 @@ export function createStateTree(options: {
 		const addStep = (
 			call: 'forEach' | 'mount',
 			target: MatchTarget,
-			fn: (frame: AppearanceFrame) => void
+			fn: (frame: AppearanceFrame) => void | Promise<void>
 		): void => {
 			const frame = currentFrame;
 			const record = matches.get(target);
@@ -204,7 +204,7 @@ export function createStateTree(options: {
 				const previous = currentFrame;
 				currentFrame = appearanceFrame;
 				try {
-					fn(appearanceFrame);
+					return fn(appearanceFrame);
 				} finally {
 					currentFrame = previous;
 				}

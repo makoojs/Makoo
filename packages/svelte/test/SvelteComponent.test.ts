@@ -45,7 +45,7 @@ describe('Svelte components mounted by Core', () => {
 			})
 		]);
 		controls.push(panelInjection());
-		await Promise.resolve();
+		await vi.waitFor(() => expect(panelInjection().status).toBe('mounted'), { interval: 1 });
 	}
 
 	beforeEach(() => {
@@ -63,7 +63,7 @@ describe('Svelte components mounted by Core', () => {
 		document.body.replaceChildren();
 	});
 
-	it('passes props to a real Svelte component', () => {
+	it('passes props to a real Svelte component', async () => {
 		core.apply([
 			inject({
 				name: 'panel',
@@ -75,6 +75,7 @@ describe('Svelte components mounted by Core', () => {
 		]);
 		controls.push(panelInjection());
 
+		await vi.waitFor(() => expect(panelInjection().status).toBe('mounted'), { interval: 1 });
 		expect(element('#host').textContent).toBe('hello');
 	});
 
@@ -137,8 +138,7 @@ describe('Svelte components mounted by Core', () => {
 		const badges = core.injection('badges');
 		if (badges.kind !== 'component-each') throw new Error('Expected an Each injection');
 		controls.push(badges);
-
-		expect(badges.children).toHaveLength(1);
+		await vi.waitFor(() => expect(badges.children).toHaveLength(1), { interval: 1 });
 		expect(badges.children[0]?.status).toBe('mounted');
 		expect(element('#host #title').textContent).toBe('badge');
 

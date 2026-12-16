@@ -47,7 +47,7 @@ function createHarness() {
 					details: { call }
 				});
 		},
-		mount: () => {
+		mount: async () => {
 			throw new Error('unused mount');
 		},
 		getLocks: () => ({ isLocked: (el) => locks.has(el), lock: (el) => locks.add(el) }),

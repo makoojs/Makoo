@@ -155,7 +155,7 @@ describe('mixed Vue, React, and listener runtime', () => {
 		]);
 		await nextTick();
 
-		expect(element('#vue-host').textContent).toBe('vue-panel:bound');
+		await vi.waitFor(() => expect(element('#vue-host').textContent).toBe('vue-panel:bound'));
 		await vi.waitFor(() =>
 			expect(element('#react-host').textContent).toBe('react-panel:bound')
 		);
@@ -169,6 +169,9 @@ describe('mixed Vue, React, and listener runtime', () => {
 		await vi.waitFor(() =>
 			expect(componentOf(core, 'vue-panel').attachedListeners.play?.status).toBe('waiting')
 		);
+		await vi.waitFor(() => expect(componentOf(core, 'vue-panel').status).toBe('mounted'), {
+			interval: 1
+		});
 		expect(componentOf(core, 'vue-panel').status).toBe('mounted');
 		expect(element('#react-host').textContent).toBe('react-panel:bound');
 		const vuePlay = document.createElement('button');
@@ -183,6 +186,14 @@ describe('mixed Vue, React, and listener runtime', () => {
 		await vi.waitFor(() => expect(nextReactHost.textContent).toBe('react-panel:bound'), {
 			interval: 1
 		});
+		await vi.waitFor(
+			() =>
+				expect([
+					componentOf(core, 'react-panel').status,
+					componentOf(core, 'vue-panel').status
+				]).toEqual(['mounted', 'mounted']),
+			{ interval: 1 }
+		);
 		expect(componentOf(core, 'react-panel').status).toBe('mounted');
 		expect(componentOf(core, 'vue-panel').status).toBe('mounted');
 

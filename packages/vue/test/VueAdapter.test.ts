@@ -4,7 +4,7 @@ import {
 	inject,
 	type ListenerInjection,
 	type ListenerView,
-	MakooError,
+	type MakooError,
 	type MakooRuntime
 } from '@makoojs/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -104,7 +104,7 @@ describe('VueAdapter', () => {
 		VuePlugin.clear();
 	});
 
-	it('rethrows a mount failure when cleanup has nothing to report', () => {
+	it('rethrows a mount failure when cleanup has nothing to report', async () => {
 		const cause = new TypeError('plugin install failed');
 		VuePlugin.usePlugins({
 			install() {
@@ -112,7 +112,7 @@ describe('VueAdapter', () => {
 			}
 		});
 
-		expect(() =>
+		await expect(
 			vueAdapter.mount({
 				component: defineComponent({ render: () => h('div') }),
 				props: undefined,
@@ -120,15 +120,15 @@ describe('VueAdapter', () => {
 				injection: createInjection(createView(() => {})),
 				listener
 			})
-		).toThrow(cause);
+		).rejects.toBe(cause);
 	});
 
-	it('releases state subscriptions created before a mount fails', () => {
+	it('releases state subscriptions created before a mount fails', async () => {
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
 		const unsubscribe = vi.fn();
 		const view = createView(unsubscribe);
 
-		expect(() =>
+		await expect(
 			vueAdapter.mount({
 				component: SubscribingParent,
 				props: undefined,
@@ -136,17 +136,16 @@ describe('VueAdapter', () => {
 				injection: createInjection(view),
 				listener
 			})
-		).toThrow(expect.objectContaining({ message: 'child setup failed' }));
+		).rejects.toMatchObject({ message: 'child setup failed' });
 		expect(view.subscribe).toHaveBeenCalledOnce();
 		expect(unsubscribe).toHaveBeenCalledOnce();
 	});
 
-	it('reports subscription release failures after a failed mount', () => {
+	it('reports subscription release failures after a failed mount', async () => {
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
 		const releaseCause = new Error('release failed');
 
-		let thrown: unknown;
-		try {
+		await expect(
 			vueAdapter.mount({
 				component: SubscribingParent,
 				props: undefined,
@@ -157,18 +156,12 @@ describe('VueAdapter', () => {
 					})
 				),
 				listener
-			});
-		} catch (error) {
-			thrown = error;
-		}
-
-		expect(thrown).toBeInstanceOf(MakooError);
-		const aggregate = thrown as MakooError;
-		expect(aggregate).toMatchObject({
+			})
+		).rejects.toMatchObject({
 			code: 'MAKOO_MOUNT_CLEANUP_FAILED',
-			cause: expect.objectContaining({ message: 'child setup failed' })
+			cause: expect.objectContaining({ message: 'child setup failed' }),
+			errors: [releaseCause]
 		});
-		expect(aggregate.errors).toEqual([releaseCause]);
 	});
 
 	it('rejects with an unmount failure unchanged', async () => {
@@ -208,6 +201,9 @@ describe('VueAdapter', () => {
 				})
 			})
 		]);
+		const panel = core.injection('panel');
+		if (panel.kind !== 'component') throw new Error('Expected a component injection');
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		const app = mountedApp;
 		if (!app) throw new Error('Expected the Vue plugin to receive an app');
 		vi.spyOn(app, 'unmount').mockImplementationOnce(() => {
@@ -516,7 +512,7 @@ describe('VueAdapter', () => {
 			document.querySelector<HTMLButtonElement>('#host button')?.click();
 			await nextTick();
 		}
-		expect(panel.status).toBe('mounted');
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		expect(panel.lastError).toBeUndefined();
 		if (phase === 'unmounted') {
 			panel.stop();
@@ -579,7 +575,7 @@ describe('VueAdapter', () => {
 		expect(updated).toHaveBeenCalledOnce();
 		expect(handler).toHaveBeenCalledWith(cause, expect.anything(), expect.any(String));
 		expect(reportErrorSpy).not.toHaveBeenCalled();
-		expect(panel.status).toBe('mounted');
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		expect(panel.lastError).toBeUndefined();
 		panel.stop();
 		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
@@ -640,7 +636,7 @@ describe('VueAdapter', () => {
 		expect(window.document.querySelector('#host > div')?.childElementCount).toBe(0);
 		expect(window.document.querySelector('#host > div')?.textContent).toBe('');
 		expect(secondUpdated).toHaveBeenCalledOnce();
-		expect(panel.status).toBe('mounted');
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		secondApp.unmount();
 		panel.stop();
 		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
@@ -687,7 +683,7 @@ describe('VueAdapter', () => {
 
 		expect(adapterOutput).toEqual(directOutput);
 		expect(host.querySelector('div')?.innerHTML).toBe(directHost.innerHTML);
-		expect(panel.status).toBe('mounted');
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		expect(panel.lastError).toBeUndefined();
 		directApp.unmount();
 		panel.stop();
@@ -738,7 +734,7 @@ describe('VueAdapter', () => {
 		const adapterOutput = collectErrorOutput(events.events, consoleError);
 
 		expect(adapterOutput).toEqual(directOutput);
-		expect(panel.status).toBe('mounted');
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		expect(panel.lastError).toBeUndefined();
 		directApp.unmount();
 		panel.stop();
@@ -747,7 +743,7 @@ describe('VueAdapter', () => {
 		events.stop();
 	});
 
-	it('uses reportError for live Vue event errors in development', () => {
+	it('uses reportError for live Vue event errors in development', async () => {
 		if (nodeEnv !== 'development') return;
 		const cause = new Error('event handler failed');
 		const reportErrorSpy = vi.fn();
@@ -783,7 +779,7 @@ describe('VueAdapter', () => {
 
 		expect(reportErrorSpy).toHaveBeenCalledWith(cause);
 		expect(eventListener).not.toHaveBeenCalled();
-		expect(panel.status).toBe('mounted');
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		window.removeEventListener('error', eventListener);
 		panel.stop();
 		panel.remove();

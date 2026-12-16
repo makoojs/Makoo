@@ -12,7 +12,7 @@ import {
 const endpoint: DevEndpoint = { host: '127.0.0.1', port: 19999, token: 'test-token' };
 
 const fakeAdapter: MountAdapter = {
-	mount: () => ({}),
+	mount: async () => ({}),
 	unmount: async () => {}
 };
 
@@ -129,6 +129,13 @@ describe('instrument', () => {
 			injectEach({ name: 'cards', injectAt: '.card', adapter: fakeAdapter, component: {} })
 		]);
 
+		const cards = runtime.injection('cards');
+		if (cards.kind !== 'component-each') throw new Error('Expected a component-each');
+		await vi.waitFor(() => expect(cards.children).toHaveLength(2), { interval: 1 });
+		await vi.waitFor(
+			() => expect(cards.children.every((child) => child.status === 'mounted')).toBe(true),
+			{ interval: 1 }
+		);
 		await vi.waitFor(() => {
 			expect(last()?.[0]?.injections).toEqual([
 				expect.objectContaining({
@@ -173,7 +180,7 @@ describe('instrument', () => {
 		document.body.innerHTML = '<div id="app"></div>';
 		const unmountCause = new Error('unmount exploded');
 		const adapter: MountAdapter = {
-			mount: () => ({}),
+			mount: async () => ({}),
 			unmount: async () => {
 				throw unmountCause;
 			}
@@ -216,7 +223,7 @@ describe('instrument', () => {
 		const cyclic = new Error('cyclic boom');
 		cyclic.cause = cyclic;
 		const adapter: MountAdapter = {
-			mount: () => {
+			mount: async () => {
 				throw cyclic;
 			},
 			unmount: async () => {}
@@ -249,7 +256,7 @@ describe('instrument', () => {
 		const cyclic = new AggregateError([], 'agg boom');
 		cyclic.errors.push(cyclic);
 		const adapter: MountAdapter = {
-			mount: () => {
+			mount: async () => {
 				throw cyclic;
 			},
 			unmount: async () => {}
@@ -283,7 +290,7 @@ describe('instrument', () => {
 		cyclic.cause = cyclic;
 		let fail = true;
 		const adapter: MountAdapter = {
-			mount: () => {
+			mount: async () => {
 				if (fail) throw cyclic;
 				return {};
 			},
@@ -299,7 +306,9 @@ describe('instrument', () => {
 		runtime.injection('panel').start();
 
 		expect(submits.length).toBeGreaterThan(before);
-		expect(last()?.[0]?.injections?.[0]?.status).toBe('mounted');
+		await vi.waitFor(() => expect(last()?.[0]?.injections?.[0]?.status).toBe('mounted'), {
+			interval: 1
+		});
 	});
 
 	it('keeps the replacement row when a same-name injection is re-applied before the old one settles', async () => {
@@ -311,7 +320,7 @@ describe('instrument', () => {
 		let resolveOldUnmount = () => {};
 		let oldUnmountStarted = false;
 		const oldAdapter: MountAdapter = {
-			mount: () => {
+			mount: async () => {
 				return {};
 			},
 			unmount: () =>

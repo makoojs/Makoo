@@ -17,7 +17,7 @@ import { makooContextKey } from './hooks';
  * ```
  */
 export const svelteAdapter: SvelteMountAdapter = {
-	mount({ component, props, injection, container, listener }) {
+	async mount({ component, props, injection, container, listener }) {
 		return mount(component, {
 			target: container,
 			props,

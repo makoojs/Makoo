@@ -53,7 +53,7 @@ export type InjectionHost = {
 	diagnostic(error: MakooError, name?: string, child?: string): void;
 	getLocks(key: string | readonly string[]): LockView;
 	/** Mounts a component into the target Appearance with the adapter from its declaration. */
-	mount(target: MountTarget, declaration: MountDeclaration): void;
+	mount(target: MountTarget, declaration: MountDeclaration): Promise<void>;
 	readonly observer: DOMObserver;
 };
 

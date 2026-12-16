@@ -27,7 +27,7 @@ const lifecycleErrorsByRoot = new WeakMap<Root, unknown[]>();
  * ```
  */
 export const reactAdapter: ReactMountAdapter = {
-	mount({ component, props, injection, container, listener }) {
+	async mount({ component, props, injection, container, listener }) {
 		const root = createRoot(container, {
 			onUncaughtError(error) {
 				const lifecycleErrors = lifecycleErrorsByRoot.get(root);

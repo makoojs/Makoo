@@ -26,7 +26,7 @@ const lifecycleErrorsByApp = new WeakMap<App<Element>, unknown[]>();
  * ```
  */
 export const vueAdapter: VueMountAdapter = {
-	mount({ component, props, injection, container, listener }) {
+	async mount({ component, props, injection, container, listener }) {
 		const app = createApp(component, props ?? null);
 		app.provide(componentContextKey, { injection, listener });
 		for (const plugin of VuePlugin.getPlugins()) app.use(plugin);

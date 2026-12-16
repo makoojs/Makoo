@@ -94,7 +94,7 @@ describe('PreactAdapter', () => {
 		const container = document.querySelector<HTMLElement>('#host > div');
 
 		expect(container?.textContent).toBe('Badge');
-		expect(badge.status).toBe('mounted');
+		await vi.waitFor(() => expect(badge.status).toBe('mounted'), { interval: 1 });
 
 		badge.stop();
 		await vi.waitFor(
@@ -103,7 +103,7 @@ describe('PreactAdapter', () => {
 		);
 	});
 
-	it('propagates a synchronous mount render failure without cleanup', () => {
+	it('propagates a synchronous mount render failure without cleanup', async () => {
 		const container = document.createElement('div');
 		const injection: ComponentInjection = {
 			kind: 'component',
@@ -122,7 +122,7 @@ describe('PreactAdapter', () => {
 			throw cause;
 		});
 
-		expect(() =>
+		await expect(
 			preactAdapter.mount({
 				component: Badge,
 				props: undefined,
@@ -130,11 +130,11 @@ describe('PreactAdapter', () => {
 				injection,
 				listener: () => ({}) as ListenerInjection
 			})
-		).toThrow(cause);
+		).rejects.toBe(cause);
 		expect(container.textContent).toBe('existing');
 	});
 
-	it('reports a cleanup failure when clearing a failed lifecycle mount throws', () => {
+	it('reports a cleanup failure when clearing a failed lifecycle mount throws', async () => {
 		const container = document.createElement('div');
 		const injection: ComponentInjection = {
 			kind: 'component',
@@ -160,7 +160,7 @@ describe('PreactAdapter', () => {
 			throw unmountCause;
 		});
 
-		expect(() =>
+		await expect(
 			preactAdapter.mount({
 				component: Panel,
 				props: undefined,
@@ -168,14 +168,12 @@ describe('PreactAdapter', () => {
 				injection,
 				listener: () => ({}) as ListenerInjection
 			})
-		).toThrow(
-			expect.objectContaining({
-				code: 'MAKOO_MOUNT_CLEANUP_FAILED',
-				details: { name: 'badge' },
-				cause,
-				errors: [unmountCause]
-			})
-		);
+		).rejects.toMatchObject({
+			code: 'MAKOO_MOUNT_CLEANUP_FAILED',
+			details: { name: 'badge' },
+			cause,
+			errors: [unmountCause]
+		});
 	});
 
 	it('rejects with an unmount failure unchanged', async () => {
@@ -454,7 +452,7 @@ describe('PreactAdapter', () => {
 		};
 
 		expect(adapterOutput).toEqual(directOutput);
-		expect(badge.status).toBe('mounted');
+		await vi.waitFor(() => expect(badge.status).toBe('mounted'), { interval: 1 });
 		expect(badge.lastError).toBeUndefined();
 		badge.stop();
 		await vi.waitFor(() => expect(badge.status).toBe('idle'), { interval: 1 });
@@ -515,7 +513,7 @@ describe('PreactAdapter', () => {
 
 		expect(effectsStarted).toBe(2);
 		expect(adapterOutput).toEqual(directOutput);
-		expect(badge.status).toBe('mounted');
+		await vi.waitFor(() => expect(badge.status).toBe('mounted'), { interval: 1 });
 		expect(badge.lastError).toBeUndefined();
 		adapterCapture.stop();
 		badge.stop();
@@ -556,7 +554,7 @@ describe('PreactAdapter', () => {
 		const caught = core.injection('caught');
 		if (caught.kind !== 'component') throw new Error('Expected a component injection');
 		await vi.waitFor(() => expect(document.querySelector('#host')?.textContent).toBe('caught'));
-		expect(caught.status).toBe('mounted');
+		await vi.waitFor(() => expect(caught.status).toBe('mounted'), { interval: 1 });
 		expect(document.querySelector('#host')?.textContent).toBe('caught');
 		caught.stop();
 		caught.remove();

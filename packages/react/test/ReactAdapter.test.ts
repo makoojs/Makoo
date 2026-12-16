@@ -3,7 +3,7 @@ import {
 	createMakoo,
 	inject,
 	type ListenerInjection,
-	MakooError
+	type MakooError
 } from '@makoojs/core';
 import {
 	Component,
@@ -79,7 +79,7 @@ describe('ReactAdapter', () => {
 		const badge = badgeOf(core);
 
 		await vi.waitFor(() => expect(document.querySelector('#host')?.textContent).toBe('Badge'));
-		expect(badge.status).toBe('mounted');
+		await vi.waitFor(() => expect(badge.status).toBe('mounted'), { interval: 1 });
 
 		badge.stop();
 		await vi.waitFor(() => expect(document.querySelector('#host')?.childElementCount).toBe(0), {
@@ -87,21 +87,22 @@ describe('ReactAdapter', () => {
 		});
 	});
 
-	it('treats a returned root as mounted without waiting for React to commit', () => {
+	it('treats a returned root as mounted without waiting for React to commit', async () => {
 		const core = createMakoo();
 		core.apply([
 			inject({ name: 'badge', injectAt: '#host', adapter: reactAdapter, component: Badge })
 		]);
 
-		expect(badgeOf(core).status).toBe('mounted');
+		expect(badgeOf(core).status).toBe('waiting');
+		await vi.waitFor(() => expect(badgeOf(core).status).toBe('mounted'), { interval: 1 });
 	});
 
-	it('rethrows a createRoot failure unchanged, including a non-Error cause', () => {
+	it('rethrows a createRoot failure unchanged, including a non-Error cause', async () => {
 		reactDomClientMock.createRoot.mockImplementationOnce(() => {
 			throw 'boom';
 		});
 
-		expect(() =>
+		await expect(
 			reactAdapter.mount({
 				component: Badge,
 				props: undefined,
@@ -119,10 +120,10 @@ describe('ReactAdapter', () => {
 				},
 				listener: () => ({}) as ListenerInjection
 			})
-		).toThrow('boom');
+		).rejects.toBe('boom');
 	});
 
-	it('unmounts the created root when render throws and reports a failed cleanup', () => {
+	it('unmounts the created root when render throws and reports a failed cleanup', async () => {
 		const cause = new Error('render failed');
 		const releaseCause = new Error('root unmount failed');
 		reactDomClientMock.root.render.mockImplementationOnce(() => {
@@ -132,8 +133,7 @@ describe('ReactAdapter', () => {
 			throw releaseCause;
 		});
 
-		let thrown: unknown;
-		try {
+		await expect(
 			reactAdapter.mount({
 				component: Badge,
 				props: undefined,
@@ -150,13 +150,8 @@ describe('ReactAdapter', () => {
 					subscribe: () => () => {}
 				},
 				listener: () => ({}) as ListenerInjection
-			});
-		} catch (error) {
-			thrown = error;
-		}
-
-		expect(thrown).toBeInstanceOf(MakooError);
-		expect(thrown).toMatchObject({
+			})
+		).rejects.toMatchObject({
 			code: 'MAKOO_MOUNT_CLEANUP_FAILED',
 			cause,
 			errors: [releaseCause]
@@ -329,7 +324,7 @@ describe('ReactAdapter', () => {
 		};
 
 		expect(adapterOutput).toEqual(directOutput);
-		expect(badge.status).toBe('mounted');
+		await vi.waitFor(() => expect(badge.status).toBe('mounted'), { interval: 1 });
 		expect(badge.lastError).toBeUndefined();
 		directRoot.unmount();
 		badge.stop();
@@ -406,7 +401,7 @@ describe('ReactAdapter', () => {
 
 		expect(adapterOutput).toEqual(directOutput);
 		expect(clicked).toHaveBeenCalledOnce();
-		expect(badge.status).toBe('mounted');
+		await vi.waitFor(() => expect(badge.status).toBe('mounted'), { interval: 1 });
 		expect(badge.lastError).toBeUndefined();
 		directRoot.unmount();
 		badge.stop();
@@ -469,7 +464,7 @@ describe('ReactAdapter', () => {
 		};
 
 		expect(adapterOutput).toEqual(directOutput);
-		expect(badge.status).toBe('mounted');
+		await vi.waitFor(() => expect(badge.status).toBe('mounted'), { interval: 1 });
 		expect(badge.lastError).toBeUndefined();
 		directRoot.unmount();
 		badge.stop();

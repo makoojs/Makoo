@@ -18,7 +18,7 @@ export type MountOptions = {
  * component container, excludes it from self-matching, watches for host-side container
  * removal, calls `adapter.mount`, and registers unmount before container removal.
  */
-export function mount(target: MountTarget, options: MountOptions): void {
+export async function mount(target: MountTarget, options: MountOptions): Promise<void> {
 	const { appearance, name } = target;
 	const { element, scope } = appearance;
 	// Only component kinds mount; their public object is a ComponentInjection or ChildInjection
@@ -48,7 +48,7 @@ export function mount(target: MountTarget, options: MountOptions): void {
 
 	let handle: unknown;
 	try {
-		handle = adapter.mount({ component, injection, props, container, listener });
+		handle = await adapter.mount({ component, injection, props, container, listener });
 	} catch (cause) {
 		const adapterCleanup =
 			isMakooError(cause) && cause.code === 'MAKOO_MOUNT_CLEANUP_FAILED' ? cause : undefined;
@@ -59,6 +59,7 @@ export function mount(target: MountTarget, options: MountOptions): void {
 		});
 	}
 
+	// Teardown waits for this step before running cleanups, so unmount is registered in time and runs first
 	scope.onCleanup(async () => {
 		try {
 			await adapter.unmount(handle);
@@ -66,8 +67,4 @@ export function mount(target: MountTarget, options: MountOptions): void {
 			throw coreErrors.createRecorded('MAKOO_UNMOUNT_FAILED', { details: { name }, cause });
 		}
 	});
-
-	if (!element.isConnected || !container.isConnected || !element.contains(container)) {
-		appearance.leave();
-	}
 }

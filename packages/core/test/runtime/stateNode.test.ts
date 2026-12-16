@@ -48,7 +48,9 @@ function createHarness() {
 		},
 		diagnostic: (error, name, child) => diagnostics.push({ error, name, child }),
 		getLocks: () => ({ isLocked: () => false, lock: () => {} }),
-		mount: (target) => mounts.push(target),
+		mount: async (target) => {
+			mounts.push(target);
+		},
 		observer: createDomObserver(ops.operation)
 	};
 	const spawn = <Injection extends BaseInjection>(
@@ -333,12 +335,12 @@ describe('state node', () => {
 		expect(group.children).toHaveLength(2);
 		expect(mounts.map((target) => target.injection)).toEqual([first, second]);
 		expect(mounts[0].appearance.element).toBe(document.querySelectorAll('.t')[0]);
-		expect(first.status).toBe('mounted');
+		await vi.waitFor(() => expect(first.status).toBe('mounted'));
 
 		first.stop();
 		await vi.waitFor(() => expect(first.status).toBe('idle'));
 		expect(first.status).toBe('idle');
-		expect(second.status).toBe('mounted');
+		await vi.waitFor(() => expect(second.status).toBe('mounted'));
 	});
 
 	it('reads getters of the kind fields at access time', async () => {

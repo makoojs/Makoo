@@ -62,6 +62,7 @@ describe('Preact components mounted by core', () => {
 				})
 			]);
 		});
+		await vi.waitFor(() => expect(panelInjection().status).toBe('mounted'), { interval: 1 });
 	}
 
 	beforeEach(() => {
@@ -175,7 +176,7 @@ describe('Preact components mounted by core', () => {
 		});
 		const badges = core.injection('badges');
 		if (badges.kind !== 'component-each') throw new Error('Expected component-each');
-		expect(badges.children).toHaveLength(1);
+		await vi.waitFor(() => expect(badges.children).toHaveLength(1), { interval: 1 });
 		expect(badges.children[0]?.status).toBe('mounted');
 		expect(element('#host').textContent).toBe('badge');
 		await act(async () => {

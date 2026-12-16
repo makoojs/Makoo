@@ -86,7 +86,7 @@ describe('Preact hook subscriptions at the adapter boundary', () => {
 	async function mount(component: ComponentType): Promise<PreactMountRoot> {
 		let root!: PreactMountRoot;
 		await act(async () => {
-			root = adapter.mount({
+			root = await adapter.mount({
 				component,
 				props: undefined,
 				container,
@@ -315,6 +315,7 @@ describe('Preact hook API', () => {
 		});
 		const each = core.injection('badges');
 		if (each.kind !== 'component-each') throw new Error('Expected a component-each');
+		await vi.waitFor(() => expect(each.children).toHaveLength(1), { interval: 1 });
 		const child = each.children[0];
 		if (!child) throw new Error('Expected a Child injection');
 
@@ -544,7 +545,11 @@ describe('Preact hook API', () => {
 		const component = core.injection('panel');
 		const standalone = core.listener('late');
 		if (component.kind !== 'component') throw new Error('Expected a component injection');
-		expect(document.querySelector('#host p')?.textContent).toBe('waiting/waiting');
+		expect(document.querySelector('#host p')?.textContent).toBe('idle/waiting');
+		await vi.waitFor(
+			() => expect(document.querySelector('#host p')?.textContent).toBe('waiting/waiting'),
+			{ interval: 1 }
+		);
 
 		await act(async () => component.stop());
 		await vi.waitFor(

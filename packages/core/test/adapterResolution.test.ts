@@ -10,8 +10,13 @@ function makeCore(): MakooRuntime {
 	return core;
 }
 
-function makeAdapter(mount = vi.fn(() => 'mounted')): MountAdapter {
-	return { mount, unmount: vi.fn(async () => {}) };
+function makeAdapter(
+	mount: (params: Parameters<MountAdapter['mount']>[0]) => unknown = vi.fn(async () => 'mounted')
+): MountAdapter {
+	return {
+		mount: async (params) => mount(params),
+		unmount: vi.fn(async () => {})
+	};
 }
 
 function tag<T extends object>(component: T, adapterTag: unknown): T {

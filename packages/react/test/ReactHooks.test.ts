@@ -116,15 +116,14 @@ describe('React hook subscriptions at the adapter boundary', () => {
 			}, []);
 			return createElement(component);
 		}
-		roots.push(
-			adapter.mount({
-				component: () => createElement(StrictMode, null, createElement(CommitSignal)),
-				props: undefined,
-				container,
-				injection,
-				listener: () => ({}) as ListenerInjection
-			})
-		);
+		const root = await adapter.mount({
+			component: () => createElement(StrictMode, null, createElement(CommitSignal)),
+			props: undefined,
+			container,
+			injection,
+			listener: () => ({}) as ListenerInjection
+		});
+		roots.push(root);
 		await vi.waitFor(() => expect(committed).toBe(true));
 	}
 	beforeEach(() => {
@@ -344,6 +343,7 @@ describe('React hook API', () => {
 		]);
 		const each = core.injection('badges');
 		if (each.kind !== 'component-each') throw new Error('Expected a component-each');
+		await vi.waitFor(() => expect(each.children).toHaveLength(1), { interval: 1 });
 		const child = each.children[0];
 		if (!child) throw new Error('Expected a Child injection');
 		await vi.waitFor(() => expect(received).toBeDefined());

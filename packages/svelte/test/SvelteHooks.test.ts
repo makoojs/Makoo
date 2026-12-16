@@ -88,8 +88,8 @@ describe('Svelte hook subscriptions at the adapter boundary', () => {
 	let injection: ComponentInjection;
 	let container: HTMLDivElement;
 
-	function mountPanel(props: Record<string, unknown> = {}): SvelteMountRoot {
-		const root = svelteAdapter.mount({
+	async function mountPanel(props: Record<string, unknown> = {}): Promise<SvelteMountRoot> {
+		const root = await svelteAdapter.mount({
 			component: SveltePanel,
 			props,
 			container,
@@ -106,11 +106,11 @@ describe('Svelte hook subscriptions at the adapter boundary', () => {
 		throw coreErrors.createThrowable('MAKOO_INJECTION_NOT_FOUND', { details: { name } });
 	}
 
-	function mountNameSwitch(
+	async function mountNameSwitch(
 		props: Record<string, unknown> = {},
 		listenerLookup: (name: string) => ListenerInjection = lookupSwitchListener
-	): SvelteMountRoot {
-		const root = svelteAdapter.mount({
+	): Promise<SvelteMountRoot> {
+		const root = await svelteAdapter.mount({
 			component: SvelteNameSwitch,
 			props,
 			container,
@@ -190,13 +190,13 @@ describe('Svelte hook subscriptions at the adapter boundary', () => {
 	});
 
 	afterEach(async () => {
-		for (const root of roots.splice(0)) svelteAdapter.unmount(root);
+		for (const root of roots.splice(0)) await svelteAdapter.unmount(root);
 		await Promise.resolve();
 		container.remove();
 	});
 
 	it('does not subscribe to injection or listener state through useInjection', async () => {
-		mountPanel({ title: 'panel' });
+		await mountPanel({ title: 'panel' });
 		expect(componentState.subscriptions).toBe(0);
 		expect(playState.subscriptions).toBe(0);
 		expect(muteState.subscriptions).toBe(0);
@@ -209,7 +209,7 @@ describe('Svelte hook subscriptions at the adapter boundary', () => {
 	});
 
 	it('renders sibling consumers with independent attached listener statuses', async () => {
-		const root = svelteAdapter.mount({
+		const root = await svelteAdapter.mount({
 			component: SvelteSiblingListeners,
 			props: undefined,
 			container,
@@ -232,7 +232,7 @@ describe('Svelte hook subscriptions at the adapter boundary', () => {
 	});
 
 	it('releases every hook subscription after unmount settles', async () => {
-		const root = mountPanel({
+		const root = await mountPanel({
 			attachedName: 'play',
 			secondAttachedName: 'mute',
 			standaloneName: 'late'
@@ -241,7 +241,7 @@ describe('Svelte hook subscriptions at the adapter boundary', () => {
 		expect(muteState.subscriptions).toBe(1);
 		expect(lateState.subscriptions).toBe(1);
 
-		svelteAdapter.unmount(root);
+		await svelteAdapter.unmount(root);
 		roots.splice(roots.indexOf(root), 1);
 		expect(container.innerHTML).toBe('');
 		await Promise.resolve();
@@ -251,7 +251,7 @@ describe('Svelte hook subscriptions at the adapter boundary', () => {
 	});
 
 	it('follows attached and standalone listener name changes', async () => {
-		mountNameSwitch();
+		await mountNameSwitch();
 		expect(container.querySelector('#attached')?.textContent).toBe('play:waiting');
 		expect(container.querySelector('#standalone')?.textContent).toBe('late:waiting');
 
@@ -280,7 +280,7 @@ describe('Svelte hook subscriptions at the adapter boundary', () => {
 	});
 
 	it('uses the current standalone listener for commands', async () => {
-		mountNameSwitch();
+		await mountNameSwitch();
 
 		container.querySelector<HTMLButtonElement>('#stop')?.click();
 		expect(switchLateListener.stop).toHaveBeenCalledTimes(1);
@@ -293,8 +293,8 @@ describe('Svelte hook subscriptions at the adapter boundary', () => {
 		expect(earlyListener.stop).toHaveBeenCalledTimes(1);
 	});
 
-	it('throws during initialization for a missing getter-based attached listener', () => {
-		expect(() => mountNameSwitch({ initialAttachedName: 'missing' })).toThrow(
+	it('throws during initialization for a missing getter-based attached listener', async () => {
+		await expect(mountNameSwitch({ initialAttachedName: 'missing' })).rejects.toMatchObject(
 			expect.objectContaining({
 				code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
 				details: { name: 'panel', listener: 'missing' }
@@ -302,8 +302,8 @@ describe('Svelte hook subscriptions at the adapter boundary', () => {
 		);
 	});
 
-	it('throws during initialization for a missing getter-based standalone listener', () => {
-		expect(() => mountNameSwitch({ initialStandaloneName: 'missing' })).toThrow(
+	it('throws during initialization for a missing getter-based standalone listener', async () => {
+		await expect(mountNameSwitch({ initialStandaloneName: 'missing' })).rejects.toMatchObject(
 			expect.objectContaining({
 				code: 'MAKOO_INJECTION_NOT_FOUND',
 				details: { name: 'missing' }
@@ -323,11 +323,11 @@ describe('Svelte hook subscriptions at the adapter boundary', () => {
 			props: { switchAttachedTo: 'play', switchStandaloneTo: 'missing' },
 			error: { code: 'MAKOO_INJECTION_NOT_FOUND', details: { name: 'missing' } }
 		}
-	] as const)('throws the not-found error when a getter-based name changes to a missing listener', ({
+	] as const)('throws the not-found error when a getter-based name changes to a missing listener', async ({
 		props,
 		error
 	}) => {
-		mountNameSwitch(props);
+		await mountNameSwitch(props);
 		const button = container.querySelector<HTMLButtonElement>('#switch');
 		if (!button) throw new Error('Expected the switch button');
 
@@ -341,7 +341,7 @@ describe('Svelte hook subscriptions at the adapter boundary', () => {
 			if (!gone && name === 'late') return switchLateListener;
 			throw coreErrors.createThrowable('MAKOO_INJECTION_NOT_FOUND', { details: { name } });
 		};
-		mountNameSwitch({}, lookup);
+		await mountNameSwitch({}, lookup);
 		gone = true;
 
 		lateState.publish({ status: 'bound', lastError: undefined });

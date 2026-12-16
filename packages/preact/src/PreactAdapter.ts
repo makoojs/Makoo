@@ -15,7 +15,7 @@ const lifecycleErrorsByContainer = new WeakMap<HTMLElement, unknown[]>();
  * ```
  */
 export const preactAdapter: PreactMountAdapter = {
-	mount({ component, props, injection, container, listener }) {
+	async mount({ component, props, injection, container, listener }) {
 		const mountErrors: unknown[] = [];
 		lifecycleErrorsByContainer.set(container, mountErrors);
 		render(

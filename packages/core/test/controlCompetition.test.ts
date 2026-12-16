@@ -31,10 +31,10 @@ describe('control races and cleanup failure', () => {
 	}
 
 	function adapter(
-		mount: MountAdapter['mount'],
+		mount: (params: Parameters<MountAdapter['mount']>[0]) => unknown,
 		unmount: MountAdapter['unmount'] = async () => {}
 	): MountAdapter {
-		return { mount, unmount };
+		return { mount: async (params) => mount(params), unmount };
 	}
 
 	function hostElement() {
@@ -99,6 +99,49 @@ describe('control races and cleanup failure', () => {
 		expect(panel.status).toBe('idle');
 	});
 
+	it('records partial mount cleanup errors when a pending mount rejects during stop', async () => {
+		const host = hostElement();
+		const frameworkCleanup = new Error('framework cleanup failed');
+		const mountCause = new Error('mount failed');
+		const mountError = coreErrors.createRecorded('MAKOO_MOUNT_CLEANUP_FAILED', {
+			details: { name: 'panel' },
+			cause: mountCause,
+			errors: [frameworkCleanup]
+		});
+		let rejectMount: (cause: unknown) => void = () => {};
+		const mount = vi.fn(
+			() =>
+				new Promise((_, reject) => {
+					rejectMount = reject;
+				})
+		);
+		const core = createMakoo();
+		const plainAdapter = adapter(mount);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
+		const panel = componentOf(core, 'panel');
+		handles.push(panel);
+
+		panel.stop();
+		expect(panel.status).toBe('stopping');
+		rejectMount(mountError);
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
+		expect(panel.lastError).toMatchObject({
+			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
+			errors: expect.arrayContaining([
+				expect.objectContaining({ code: 'MAKOO_MOUNT_FAILED', cause: mountCause }),
+				frameworkCleanup
+			])
+		});
+		expect(panel.lastError?.errors).toHaveLength(2);
+		expect(host.children.length).toBe(0);
+
+		panel.start();
+		expect(panel.status).toBe('waiting');
+		expect(mount).toHaveBeenCalledOnce();
+	});
+
 	it('rejects another injection start called during adapter.mount', async () => {
 		hostElement();
 		const core = createMakoo();
@@ -124,7 +167,7 @@ describe('control races and cleanup failure', () => {
 			category: 'control',
 			details: { call: 'start' }
 		});
-		expect(panel.status).toBe('mounted');
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 	});
 
 	it.each([
@@ -223,7 +266,11 @@ describe('control races and cleanup failure', () => {
 			remove: 'idle'
 		} as const;
 		expect(panel.status).toBe(expected[mode]);
-		expect(statuses).toEqual(['stopping', expected[mode]]);
+		expect(statuses).toEqual(
+			mode === 'restart' || mode === 'fail'
+				? ['stopping', 'waiting', 'mounted']
+				: ['stopping', expected[mode]]
+		);
 		expect(mount).toHaveBeenCalledTimes(mode === 'cancel' || mode === 'remove' ? 1 : 2);
 		expect(document.querySelectorAll('.mount-target div')).toHaveLength(
 			mode === 'cancel' || mode === 'remove' ? 0 : 1
@@ -233,7 +280,7 @@ describe('control races and cleanup failure', () => {
 	it('rejects a start inside adapter.unmount and still removes the container', async () => {
 		const host = hostElement();
 		const core = createMakoo();
-		const mount = vi.fn(() => 'handle');
+		const mount = vi.fn(async () => 'handle');
 		let caught: unknown;
 		const unmount = vi.fn(async () => {
 			try {
@@ -248,6 +295,7 @@ describe('control races and cleanup failure', () => {
 		]);
 		const panel = componentOf(core, 'panel');
 		handles.push(panel);
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		const container = host.querySelector('div');
 		panel.stop();
 		await vi.advanceTimersByTimeAsync(0);
@@ -324,7 +372,7 @@ describe('control races and cleanup failure', () => {
 		expect(unmount).not.toHaveBeenCalled();
 		fail = false;
 		panel.start();
-		expect(panel.status).toBe('mounted');
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		expect(panel.lastError).toBeUndefined();
 	});
 

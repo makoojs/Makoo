@@ -164,7 +164,12 @@ export function match(
 			supervision: options.mode === 'all' ? 'isolate' : 'escalate',
 
 			ended: (outcome) =>
-				onAppearanceEnded(element, hasLeft ? { ...outcome, reason: 'left' } : outcome)
+				onAppearanceEnded(
+					element,
+					hasLeft && outcome.reason === 'stopped'
+						? { ...outcome, reason: 'left' }
+						: outcome
+				)
 		});
 		if (!spawned) return; // born ended: setup never ran
 		entries.set(element, spawned);

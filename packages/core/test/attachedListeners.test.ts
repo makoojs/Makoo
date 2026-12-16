@@ -36,7 +36,7 @@ describe('attached host listeners', () => {
 	function setup(listeners: readonly ListenerDeclaration[], reinject = false) {
 		const core = createMakoo();
 		let panel!: ComponentInjection;
-		const mount = vi.fn(({ injection }: AdapterMountParams) => {
+		const mount = vi.fn(async ({ injection }: AdapterMountParams) => {
 			if (!isComponentInjection(injection)) return;
 			panel = injection;
 		});
@@ -92,6 +92,106 @@ describe('attached host listeners', () => {
 		expect(panel.attachedListeners.subscribe).toBeUndefined();
 	});
 
+	it('starts attached listeners only after mount resolves', async () => {
+		const callback = vi.fn();
+		let resolveMount: (handle: unknown) => void = () => {};
+		const plainAdapter: MountAdapter = {
+			mount: () =>
+				new Promise((resolve) => {
+					resolveMount = resolve;
+				}),
+			unmount: async () => {}
+		};
+		const core = createMakoo();
+		core.apply([
+			inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: plainAdapter,
+				component: {},
+				listeners: [child('play', callback)]
+			})
+		]);
+		const panel = componentOf(core, 'panel');
+		controls.push(panel);
+		const state = listenerOf(panel, 'play');
+
+		expect(state.status).toBe('idle');
+		element('#play').click();
+		expect(callback).not.toHaveBeenCalled();
+
+		resolveMount('handle');
+		await vi.waitFor(() => expect(state.status).toBe('bound'), { interval: 1 });
+		element('#play').click();
+		expect(callback).toHaveBeenCalledOnce();
+	});
+
+	it('does not start attached listeners when mount rejects', async () => {
+		const callback = vi.fn();
+		let rejectMount: (cause: Error) => void = () => {};
+		const plainAdapter: MountAdapter = {
+			mount: () =>
+				new Promise((_, reject) => {
+					rejectMount = reject;
+				}),
+			unmount: async () => {}
+		};
+		const core = createMakoo();
+		core.apply([
+			inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: plainAdapter,
+				component: {},
+				listeners: [child('play', callback)]
+			})
+		]);
+		const panel = componentOf(core, 'panel');
+		controls.push(panel);
+		const state = listenerOf(panel, 'play');
+
+		expect(state.status).toBe('idle');
+		rejectMount(new Error('mount failed'));
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
+		element('#play').click();
+
+		expect(callback).not.toHaveBeenCalled();
+		expect(state.status).toBe('idle');
+	});
+
+	it('does not start attached listeners when stopped during mount', async () => {
+		const callback = vi.fn();
+		let resolveMount: (handle: unknown) => void = () => {};
+		const plainAdapter: MountAdapter = {
+			mount: () =>
+				new Promise((resolve) => {
+					resolveMount = resolve;
+				}),
+			unmount: async () => {}
+		};
+		const core = createMakoo();
+		core.apply([
+			inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: plainAdapter,
+				component: {},
+				listeners: [child('play', callback)]
+			})
+		]);
+		const panel = componentOf(core, 'panel');
+		controls.push(panel);
+		const state = listenerOf(panel, 'play');
+		panel.stop();
+		expect(panel.status).toBe('stopping');
+
+		resolveMount('handle');
+		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
+		element('#play').click();
+		expect(callback).not.toHaveBeenCalled();
+		expect(state.status).toBe('idle');
+	});
+
 	it('keeps late child diagnostics and old controls isolated from a replacement with the same name', async () => {
 		let rejectHandler!: (error: Error) => void;
 		const callback = vi.fn(
@@ -101,7 +201,9 @@ describe('attached host listeners', () => {
 				})
 		);
 		const { core, panel, adapter: plainAdapter } = setup([child('play', callback)]);
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		const oldState = listenerOf(panel, 'play');
+		await vi.waitFor(() => expect(oldState.status).toBe('bound'), { interval: 1 });
 		element('#play').click();
 		panel.remove();
 		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
@@ -117,7 +219,9 @@ describe('attached host listeners', () => {
 		]);
 		const replacement = componentOf(core, 'panel');
 		controls.push(replacement);
+		await vi.waitFor(() => expect(replacement.status).toBe('mounted'), { interval: 1 });
 		const newState = listenerOf(replacement, 'play');
+		await vi.waitFor(() => expect(newState.status).toBe('bound'), { interval: 1 });
 		const snapshot = newState.status;
 		expect(newState).not.toBe(oldState);
 		const cause = new Error('late business failure');
@@ -212,6 +316,7 @@ describe('attached host listeners', () => {
 	it('keeps child views stable across overall reinjection and replaces cancelled bindings', async () => {
 		const callback = vi.fn();
 		const { panel, mount, unmount } = setup([child('play', callback), child('pause')], true);
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		const state = listenerOf(panel, 'play');
 		const notify = vi.fn();
 		const unsubscribe = state.subscribe(notify);
@@ -267,7 +372,7 @@ describe('attached host listeners', () => {
 		const bind = vi.spyOn(element('#play'), 'addEventListener');
 		let panel!: ComponentInjection;
 		const plainAdapter: MountAdapter = {
-			mount({ injection }) {
+			async mount({ injection }) {
 				if (!isComponentInjection(injection)) return;
 				panel = injection;
 				if (action === 'throw') throw new Error('mount failed');
@@ -291,7 +396,7 @@ describe('attached host listeners', () => {
 		expect(listenerOf(panel, 'play').status).toBe('idle');
 	});
 
-	it('isolates child names from other parents and the top-level namespace', () => {
+	it('isolates child names from other parents and the top-level namespace', async () => {
 		const callback = vi.fn();
 		const { core, panel, adapter: plainAdapter } = setup([child('play', callback)]);
 		core.apply([
@@ -304,7 +409,12 @@ describe('attached host listeners', () => {
 				listeners: [child('play', callback)]
 			})
 		]);
-		controls.push(core.listener('play'), componentOf(core, 'other'));
+		const other = componentOf(core, 'other');
+		controls.push(core.listener('play'), other);
+		await vi.waitFor(
+			() => expect([panel.status, other.status]).toEqual(['mounted', 'mounted']),
+			{ interval: 1 }
+		);
 		expect(listenerOf(panel, 'play')).not.toBe(core.listener('play'));
 		element('#play').click();
 		expect(callback).toHaveBeenCalledTimes(3);
@@ -320,7 +430,9 @@ describe('attached host listeners', () => {
 			return Promise.reject(cause);
 		});
 		const { panel, unmount } = setup([child('play', callback)]);
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		const state = listenerOf(panel, 'play');
+		await vi.waitFor(() => expect(state.status).toBe('bound'), { interval: 1 });
 		const snapshot = state.status;
 		const notify = vi.fn();
 		const unsubscribe = state.subscribe(notify);
@@ -358,6 +470,7 @@ describe('attached host listeners', () => {
 
 	it('fails the parent when a child loses its target and its unbind also fails', async () => {
 		const { panel, mount, unmount } = setup([child()]);
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		const play = element('#play');
 		const cause = new Error('cannot unbind');
 		vi.spyOn(play, 'removeEventListener').mockImplementation(() => {
@@ -405,6 +518,7 @@ describe('attached host listeners', () => {
 		true
 	])('aggregates listener and unmount cleanup failures when the host leaves with reinject=%s', async (reinject) => {
 		const { panel, mount, unmount } = setup([child()], reinject);
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		const play = element('#play');
 		const unbindCause = new Error('cannot unbind');
 		const unmountCause = new Error('cannot unmount');
@@ -439,6 +553,7 @@ describe('attached host listeners', () => {
 
 	it('locks the host and the listener target when attached listener cleanup fails during host leave', async () => {
 		const { panel, mount } = setup([child()]);
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		const play = element('#play');
 		const host = element('#host');
 		const cause = new Error('cannot unbind');
@@ -478,6 +593,7 @@ describe('attached host listeners', () => {
 
 	it('notifies the component and attached listeners as their scopes settle', async () => {
 		const { panel } = setup([child()]);
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		const order: string[] = [];
 		panel.subscribe(() => order.push('component'));
 		listenerOf(panel, 'play').subscribe(() => order.push('attached'));
@@ -497,6 +613,7 @@ describe('attached host listeners', () => {
 			return remove(...args);
 		});
 		const { panel, unmount } = setup([child()]);
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		unmount.mockImplementation(async () => {
 			order.push('unmount');
 		});
@@ -507,6 +624,7 @@ describe('attached host listeners', () => {
 
 	it('ends attached listeners before an asynchronous unmount settles', async () => {
 		const { panel, unmount } = setup([child()]);
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		let settleUnmount = () => {};
 		let unmountStarted = false;
 		unmount.mockImplementation(
@@ -536,6 +654,7 @@ describe('attached host listeners', () => {
 			throw cause;
 		});
 		const removePause = vi.spyOn(pause, 'removeEventListener');
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		panel.stop();
 		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
 		expect(panel.status).toBe('failed');
@@ -552,6 +671,7 @@ describe('attached host listeners', () => {
 
 	it('preserves failed listener status and lastError across component stop until next mount', async () => {
 		const { panel } = setup([child('missing')]);
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		const missing = listenerOf(panel, 'missing');
 		await vi.advanceTimersByTimeAsync(50);
 		expect(panel.status).toBe('failed');
@@ -568,7 +688,7 @@ describe('attached host listeners', () => {
 		btn.id = 'missing';
 		document.body.append(btn);
 		panel.start();
-		expect(panel.status).toBe('mounted');
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		expect(missing.status).toBe('bound');
 		expect(missing.lastError).toBeUndefined();
 	});
@@ -607,6 +727,7 @@ describe('attached host listeners', () => {
 			[child('play', callback), child('missing'), child('pause', pauseCallback)],
 			true
 		);
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		const pauseSnapshot = listenerOf(panel, 'pause').status;
 		const state = listenerOf(panel, 'play');
 		const bound = state.status;
@@ -679,7 +800,10 @@ describe('attached host listeners', () => {
 	])('rejects %s before starting any declaration', (invalid, code, path) => {
 		const core = createMakoo();
 		const mount = vi.fn();
-		const plainAdapter: MountAdapter = { mount, unmount: async () => {} };
+		const plainAdapter: MountAdapter = {
+			mount: async (params) => mount(params),
+			unmount: async () => {}
+		};
 		const attached = listen({
 			name: 'play',
 			listenAt: '#play',
@@ -712,7 +836,7 @@ describe('attached host listeners', () => {
 
 	it('uses the same selector validation message for injectAt and listenAt', () => {
 		const core = createMakoo();
-		const plainAdapter: MountAdapter = { mount() {}, unmount: async () => {} };
+		const plainAdapter: MountAdapter = { async mount() {}, unmount: async () => {} };
 		const invalidSelector = '[';
 
 		expect(() =>
@@ -777,7 +901,7 @@ describe('attached host listeners', () => {
 		let panel!: ComponentInjection;
 		let state!: ListenerView;
 		const plainAdapter: MountAdapter = {
-			mount({ injection }) {
+			async mount({ injection }) {
 				if (!isComponentInjection(injection)) return;
 				panel = injection;
 				state = listenerOf(injection, 'play');
@@ -797,7 +921,7 @@ describe('attached host listeners', () => {
 			})
 		]);
 		controls.push(panel);
-		expect(panel.status).toBe('mounted');
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		expect(Object.keys(panel.attachedListeners)).toEqual(['play']);
 		expect(state.status).toBe('bound');
 		expect(Object.keys(state).sort()).toEqual(['lastError', 'status', 'subscribe']);
@@ -814,13 +938,13 @@ describe('attached host listeners', () => {
 		expect(callback).toHaveBeenCalledOnce();
 	});
 
-	it('reports attached listener callback errors as diagnostic only without setting lastError', () => {
+	it('reports attached listener callback errors as diagnostic only without setting lastError', async () => {
 		const core = createMakoo();
 		const cause = new Error('handler exploded');
 		const notices: unknown[] = [];
 		core.observe((notice) => notices.push(notice));
 		const plainAdapter: MountAdapter = {
-			mount: () => 'handle',
+			mount: async () => 'handle',
 			unmount: async () => {}
 		};
 		core.apply([
@@ -843,6 +967,7 @@ describe('attached host listeners', () => {
 		]);
 		const panel = componentOf(core, 'panel');
 		controls.push(panel);
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 		const play = listenerOf(panel, 'play');
 		element('#play').click();
 		expect(play.status).toBe('bound');

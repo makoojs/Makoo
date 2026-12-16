@@ -78,6 +78,7 @@ describe('Vue hook API', () => {
 		]);
 		const each = core.injection('badges');
 		if (each.kind !== 'component-each') throw new Error('Expected a component-each injection');
+		await vi.waitFor(() => expect(each.children).toHaveLength(1), { interval: 1 });
 		const child = each.children[0];
 		if (!child) throw new Error('Expected a Child injection');
 		expect(Object.keys(received ?? {}).sort()).toEqual(['kind', 'name', 'stop']);
@@ -185,7 +186,11 @@ describe('Vue hook API', () => {
 			})
 		]);
 		await nextTick();
-		expect(document.querySelector('#host')?.textContent).toBe('waiting/waiting');
+		expect(document.querySelector('#host')?.textContent).toBe('idle/idle');
+		await vi.waitFor(
+			() => expect(document.querySelector('#host')?.textContent).toBe('waiting/waiting'),
+			{ interval: 1 }
+		);
 
 		const mute = document.createElement('button');
 		mute.id = 'mute';

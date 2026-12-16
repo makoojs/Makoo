@@ -13,10 +13,10 @@ describe('instance observation', () => {
 	});
 
 	function adapter(
-		mount: MountAdapter['mount'] = () => 'handle',
+		mount: (params: Parameters<MountAdapter['mount']>[0]) => unknown = () => 'handle',
 		unmount: MountAdapter['unmount'] = async () => {}
 	): MountAdapter {
-		return { mount, unmount };
+		return { mount: async (params) => mount(params), unmount };
 	}
 
 	it('notifies injection-removed only after a successful remove unregisters the name', async () => {
@@ -75,6 +75,47 @@ describe('instance observation', () => {
 
 		resolveUnmount();
 		await vi.waitFor(() => expect(panel.status).toBe('idle'), { interval: 1 });
+		expect(notices).toEqual([{ type: 'injection-removed', name: 'panel', injection: panel }]);
+	});
+
+	it('holds injection-removed until a pending mount and its unmount settle', async () => {
+		const host = document.createElement('section');
+		host.id = 'host';
+		document.body.append(host);
+		let resolveMount: (handle: unknown) => void = () => {};
+		let resolveUnmount = () => {};
+		let unmountStarted = false;
+		const mount = () =>
+			new Promise((resolve) => {
+				resolveMount = resolve;
+			});
+		const unmount = () =>
+			new Promise<void>((resolve) => {
+				unmountStarted = true;
+				resolveUnmount = resolve;
+			});
+		const core = createMakoo();
+		core.apply([
+			inject({
+				name: 'panel',
+				injectAt: '#host',
+				adapter: adapter(mount, unmount),
+				component: {}
+			})
+		]);
+		const notices: ObservationNotice[] = [];
+		core.observe((notice) => notices.push(notice));
+		const panel = core.injection('panel');
+		if (panel.kind !== 'component') throw new Error('Expected a component');
+
+		panel.remove();
+		expect(notices).toEqual([]);
+		resolveMount('handle');
+		await vi.waitFor(() => expect(unmountStarted).toBe(true), { interval: 1 });
+		expect(notices).toEqual([]);
+		resolveUnmount();
+
+		await vi.waitFor(() => expect(notices).toHaveLength(1), { interval: 1 });
 		expect(notices).toEqual([{ type: 'injection-removed', name: 'panel', injection: panel }]);
 	});
 

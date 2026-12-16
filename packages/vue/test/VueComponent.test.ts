@@ -76,7 +76,7 @@ describe('Vue components mounted by core', () => {
 		]);
 		const container = element('#host').firstElementChild;
 		expect(container?.textContent).toBe('Count:1');
-		expect(panelInjection().status).toBe('mounted');
+		await vi.waitFor(() => expect(panelInjection().status).toBe('mounted'), { interval: 1 });
 		expect(Object.isFrozen(store)).toBe(false);
 
 		store.count = 2;
@@ -106,9 +106,11 @@ describe('Vue components mounted by core', () => {
 				]
 			})
 		]);
-		await nextTick();
 		const text = () => element('#host').textContent;
-		expect(text()).toBe('waiting');
+		await nextTick();
+		expect(text()).toBe('idle');
+		await vi.waitFor(() => expect(panelInjection().status).toBe('mounted'), { interval: 1 });
+		await vi.waitFor(() => expect(text()).toBe('waiting'), { interval: 1 });
 		expect(panelInjection().status).toBe('mounted');
 
 		addButton('play');
@@ -187,7 +189,7 @@ describe('Vue components mounted by core', () => {
 		if (badges.kind !== 'component-each') throw new Error('Expected component-each');
 		await nextTick();
 
-		expect(badges.children).toHaveLength(1);
+		await vi.waitFor(() => expect(badges.children).toHaveLength(1), { interval: 1 });
 		expect(badges.children[0]?.status).toBe('mounted');
 		expect(element('#host').textContent).toBe('badge');
 		const child = badges.children[0];
