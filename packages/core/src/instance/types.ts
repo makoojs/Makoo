@@ -41,7 +41,8 @@ export interface MakooRuntime {
 	 * listener names, or a name already taken in the instance or the batch.
 	 *
 	 * @throws {@link MakooError} `MAKOO_DECLARATION_INVALID`, `MAKOO_INJECTION_NAME_CONFLICT`,
-	 * or `MAKOO_INSTANCE_DISPOSED`.
+	 * `MAKOO_INSTANCE_DISPOSED`, or `MAKOO_CALL_INSIDE_SCOPE_CALLBACK` when called inside a scope
+	 * callback.
 	 */
 	apply(declarations: readonly InjectionDeclaration[]): void;
 	/**

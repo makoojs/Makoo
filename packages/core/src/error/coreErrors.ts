@@ -68,8 +68,7 @@ const coreErrorTable = {
 		message: () => 'Core instance is disposed'
 	},
 
-	// execution：执行失败，写入注入的 lastError（Child 写入自己的 lastError 并发 diagnostic，
-	// 组的 lastError 不变）
+	// execution：执行失败，写入注入的 lastError（Child 写入自己的 lastError，组的 lastError 不变）
 	MAKOO_ATTACHED_LISTENER_FAILED: {
 		category: 'execution',
 		message: (d: { name: string; listener: string }) =>

@@ -97,12 +97,6 @@ export function match(
 	const observerAbort = new AbortController();
 	let waitTimer: ReturnType<typeof setTimeout> | undefined;
 
-	// Entry queries
-	const hasLiveAppearance = () => {
-		for (const entry of entries.values()) if (!entry.scope.isEnded) return true;
-		return false;
-	};
-
 	const isInsideExcludedContainer = (element: Element) => {
 		for (let ancestor: Element | null = element; ancestor; ancestor = ancestor.parentElement)
 			if (excludedContainers.has(ancestor)) return true;
@@ -213,7 +207,7 @@ export function match(
 	// Wait timer
 	const refreshWaitTimer = () => {
 		if (options.mode !== 'first') return;
-		if (hasLiveAppearance() || scope.isEnded) {
+		if (entries.size > 0 || scope.isEnded) {
 			clearTimeout(waitTimer);
 			waitTimer = undefined;
 			return;
@@ -224,7 +218,7 @@ export function match(
 		waitTimer = setTimeout(() => {
 			waitTimer = undefined;
 			context.operation(() => {
-				if (scope.isEnded || hasLiveAppearance()) return;
+				if (scope.isEnded || entries.size > 0) return;
 				scope.fail(
 					coreErrors.createRecorded('MAKOO_TARGET_WAIT_TIMEOUT', {
 						details: {

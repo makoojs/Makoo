@@ -236,6 +236,59 @@ describe('injection target recovery', () => {
 		expect(mount).toHaveBeenCalledTimes(2);
 	});
 
+	it('reports TARGET_DETACHED when unmount outlasts timeout without reinject', async () => {
+		const { panel, host, unmount } = mountInjection(false, 50);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(panel.status).toBe('mounted');
+
+		let finishUnmount!: () => void;
+		unmount.mockImplementation(
+			() =>
+				new Promise<void>((resolve) => {
+					finishUnmount = resolve;
+				})
+		);
+
+		host.remove();
+		await vi.advanceTimersByTimeAsync(100);
+		expect(panel.status).toBe('waiting');
+		expect(panel.lastError).toBeUndefined();
+
+		finishUnmount();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(panel.status).toBe('failed');
+		expect(panel.lastError?.code).toBe('MAKOO_TARGET_DETACHED');
+	});
+
+	it('starts the recovery wait budget only after slow unmount settles', async () => {
+		const { panel, host, unmount } = mountInjection(true, 50);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(panel.status).toBe('mounted');
+
+		let finishUnmount!: () => void;
+		unmount.mockImplementation(
+			() =>
+				new Promise<void>((resolve) => {
+					finishUnmount = resolve;
+				})
+		);
+
+		host.remove();
+		await vi.advanceTimersByTimeAsync(100);
+		expect(panel.status).toBe('waiting');
+		expect(panel.lastError).toBeUndefined();
+
+		finishUnmount();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(panel.status).toBe('waiting');
+
+		await vi.advanceTimersByTimeAsync(49);
+		expect(panel.status).toBe('waiting');
+		await vi.advanceTimersByTimeAsync(1);
+		expect(panel.status).toBe('failed');
+		expect(panel.lastError?.code).toBe('MAKOO_TARGET_WAIT_TIMEOUT');
+	});
+
 	it.each([
 		'stop',
 		'remove'
