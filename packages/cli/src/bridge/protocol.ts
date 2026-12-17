@@ -27,6 +27,7 @@ export type AttachedListenerSnapshot = {
 
 /** One anonymous Child Injection under an Each Injection, in document order. */
 export type ChildSnapshot = {
+	name: string;
 	status: ComponentStatus;
 	lastError?: SerializedMakooError;
 };

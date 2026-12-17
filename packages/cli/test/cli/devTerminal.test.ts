@@ -153,6 +153,59 @@ describe('DevTerminal', () => {
 		expect(String(render.mock.calls.at(-1)?.[0])).toContain('0 new');
 	});
 
+	const eachRow = (count: number): PageRuntimeRow => ({
+		...row(1),
+		injections: [
+			{
+				name: 'badges',
+				kind: 'component-each',
+				status: 'collecting',
+				children: Array.from({ length: count }, (_, index) => ({
+					name: `badges#${index}`,
+					status: 'mounted' as const
+				}))
+			}
+		]
+	});
+	const lastRender = () => String(render.mock.calls.at(-1)?.[0]);
+
+	it('offers e on the injections page only while a group hides Children', async () => {
+		await start();
+		store.replacePage(1, [eachRow(30)]);
+		input.write('e');
+		await Promise.resolve();
+		expect(lastRender()).toContain('Actions');
+		input.write('t');
+		await Promise.resolve();
+		expect(lastRender()).toContain('25 more');
+		expect(lastRender()).toContain(
+			'Press e for more children, t or Esc to return home, or Ctrl+C to stop.'
+		);
+		input.write('e');
+		await Promise.resolve();
+		expect(lastRender()).toContain('10 more');
+		expect(lastRender()).toContain(
+			'Press e for fewer children, t or Esc to return home, or Ctrl+C to stop.'
+		);
+		input.write('e');
+		await Promise.resolve();
+		expect(lastRender()).toContain('25 more');
+		input.write('h');
+		expect(lastRender()).not.toMatch(/\be\b.*children/);
+	});
+
+	it('ignores e when no group hides Children', async () => {
+		await start();
+		store.replacePage(1, [eachRow(5)]);
+		input.write('t');
+		await Promise.resolve();
+		expect(lastRender()).toContain('Press t or Esc to return home, or Ctrl+C to stop.');
+		const renders = render.mock.calls.length;
+		input.write('e');
+		await Promise.resolve();
+		expect(render.mock.calls.length).toBe(renders);
+	});
+
 	it('selects runtimes with n and keeps the selection in range after disconnect', async () => {
 		await start();
 		store.replacePage(1, [row(1)]);

@@ -4,7 +4,7 @@ import { createLogUpdate } from 'log-update';
 import type { LogErrorOptions, Logger, LogOptions, ViteDevServer } from 'vite';
 import type { RuntimeSnapshot } from '../bridge/store';
 import { loadCliVersion } from '../commands/version';
-import { renderInjectionsTable } from './renderInjections';
+import { CHILD_LIMIT, renderInjectionsTable } from './renderInjections';
 import { ansi, colorize } from './terminalColor';
 
 const ENTER_ALT_SCREEN = '\x1B[?1049h';
@@ -22,6 +22,13 @@ export type RuntimeSource = {
 	subscribe(onChange: () => void): () => void;
 };
 
+function keyHint(actions: string[]): string {
+	const last = actions.at(-1);
+	return actions.length > 1
+		? `Press ${actions.slice(0, -1).join(', ')}, or ${last}.`
+		: `Press ${last}.`;
+}
+
 export class DevTerminal {
 	public readonly interactive = Boolean(
 		process.stdin.isTTY && process.stdout.isTTY && !process.env.CI
@@ -30,6 +37,7 @@ export class DevTerminal {
 	private currentView: DevView = 'logs';
 	private previousView: DevView = 'home';
 	private selectedRuntime = 0;
+	private childrenExpanded = false;
 	private runtimeCount = -1;
 	private ready = false;
 	private restarting = false;
@@ -119,12 +127,25 @@ export class DevTerminal {
 					'Press a key to select an action. Press Ctrl+C to stop.'
 				);
 				break;
-			case 'injections':
+			case 'injections': {
+				const hasHiddenChildren = runtimes[this.selectedRuntime]?.injections.some(
+					(injection) =>
+						injection.kind === 'component-each' &&
+						injection.children.length > CHILD_LIMIT
+				);
 				this.draw(
 					this.renderInjections(runtimes),
-					'Press t or Esc to return home. Press Ctrl+C to stop.'
+					keyHint([
+						...(runtimes.length > 1 ? ['n for the next runtime'] : []),
+						...(hasHiddenChildren
+							? [`e for ${this.childrenExpanded ? 'fewer' : 'more'} children`]
+							: []),
+						't or Esc to return home',
+						'Ctrl+C to stop'
+					])
 				);
 				break;
+			}
 			case 'help':
 				this.draw(this.renderHelp(), 'Press h or Esc to return. Press Ctrl+C to stop.');
 				break;
@@ -192,8 +213,7 @@ export class DevTerminal {
 		const runtime = runtimes[this.selectedRuntime];
 		return [
 			`Runtime ${this.selectedRuntime + 1}/${runtimes.length} · Client ${runtime.clientId} · Makoo${runtime.runtimeId}`,
-			renderInjectionsTable([runtime]),
-			...(runtimes.length > 1 ? ['Press n to view the next runtime.'] : [])
+			renderInjectionsTable([runtime], { expanded: this.childrenExpanded })
 		].join('\n\n');
 	}
 
@@ -276,8 +296,16 @@ export class DevTerminal {
 			return;
 		}
 		// Ignore unknown keys without leaving help.
-		if (!['i', 't', 'n', 'l', 'r', 'u', 'o', 'c', 'q'].includes(key.name ?? '')) return;
+		if (!['i', 't', 'n', 'e', 'l', 'r', 'u', 'o', 'c', 'q'].includes(key.name ?? '')) return;
 		if (key.name === 'i' && !this.hasInstallationPage()) return;
+		if (key.name === 'e') {
+			const runtime = this.store.getRuntimeSnapshots()[this.selectedRuntime];
+			const hasHiddenChildren = runtime?.injections.some(
+				(injection) =>
+					injection.kind === 'component-each' && injection.children.length > CHILD_LIMIT
+			);
+			if (this.currentView !== 'injections' || !hasHiddenChildren) return;
+		}
 		if (this.currentView === 'help') this.show(this.previousView);
 		this.actionRunning = true;
 		try {
@@ -287,6 +315,10 @@ export class DevTerminal {
 					break;
 				case 'n':
 					this.selectedRuntime += 1;
+					this.show('injections');
+					break;
+				case 'e':
+					this.childrenExpanded = !this.childrenExpanded;
 					this.show('injections');
 					break;
 				case 'l':

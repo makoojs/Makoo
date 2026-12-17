@@ -13,6 +13,8 @@ type InjectionStatus = ComponentStatus | ComponentEachStatus | ListenerStatus;
 
 const MAX_ERROR_LENGTH = 120;
 const MAX_NAME_LENGTH = 40;
+export const CHILD_LIMIT = 5;
+const EXPANDED_CHILD_LIMIT = 20;
 const COLUMN_GAP = 2;
 const ATTACHED_INDENT = '  ';
 const CHILD_INDENT = `${ATTACHED_INDENT}${ATTACHED_INDENT}`;
@@ -49,7 +51,7 @@ function truncateDisplayName(name: string): string {
 	return `${name.slice(0, MAX_NAME_LENGTH - 1)}…`;
 }
 
-function attachedDisplayName(name: string): string {
+function indentedDisplayName(name: string): string {
 	return `└ ${truncateDisplayName(name)}`;
 }
 
@@ -81,10 +83,6 @@ function kindLabel(injection: InjectionSnapshot): string {
 	return 'standalone listener';
 }
 
-function childDisplayName(index: number): string {
-	return `└ child #${index + 1}`;
-}
-
 type ColumnWidths = { status: number; name: number; indentedName: number };
 
 function columnWidths(injections: InjectionSnapshot[]): ColumnWidths {
@@ -99,14 +97,17 @@ function columnWidths(injections: InjectionSnapshot[]): ColumnWidths {
 				status = Math.max(status, visibleLength(renderStatus(listener.status)));
 				indentedName = Math.max(
 					indentedName,
-					visibleLength(attachedDisplayName(listener.name))
+					visibleLength(indentedDisplayName(listener.name))
 				);
 			}
 		}
 		if (injection.kind === 'component-each') {
-			for (const [index, child] of injection.children.entries()) {
+			for (const child of injection.children) {
 				status = Math.max(status, visibleLength(renderStatus(child.status)));
-				indentedName = Math.max(indentedName, visibleLength(childDisplayName(index)));
+				indentedName = Math.max(
+					indentedName,
+					visibleLength(indentedDisplayName(child.name))
+				);
 			}
 		}
 	}
@@ -135,7 +136,11 @@ function renderIndentedRow(
 	return `${ATTACHED_INDENT}${status}${gap}${name}${gap}${kind}`;
 }
 
-function renderInjectionBlock(injection: InjectionSnapshot, widths: ColumnWidths): string[] {
+function renderInjectionBlock(
+	injection: InjectionSnapshot,
+	widths: ColumnWidths,
+	expanded: boolean
+): string[] {
 	const lines = [renderTopLevelRow(injection, widths)];
 	if (injection.status === 'failed' && injection.lastError) {
 		lines.push(colorize(`${ATTACHED_INDENT}${renderError(injection.lastError)}`, ansi.red));
@@ -145,7 +150,7 @@ function renderInjectionBlock(injection: InjectionSnapshot, widths: ColumnWidths
 			lines.push(
 				renderIndentedRow(
 					{
-						name: attachedDisplayName(listener.name),
+						name: indentedDisplayName(listener.name),
 						status: listener.status,
 						kind: 'attached listener'
 					},
@@ -155,10 +160,15 @@ function renderInjectionBlock(injection: InjectionSnapshot, widths: ColumnWidths
 		}
 	}
 	if (injection.kind === 'component-each') {
-		for (const [index, child] of injection.children.entries()) {
+		const limit = expanded ? EXPANDED_CHILD_LIMIT : CHILD_LIMIT;
+		// Failed Children first so a collapsed list never hides an error
+		const ordered = [...injection.children].sort(
+			(a, b) => Number(b.status === 'failed') - Number(a.status === 'failed')
+		);
+		for (const child of ordered.slice(0, limit)) {
 			lines.push(
 				renderIndentedRow(
-					{ name: childDisplayName(index), status: child.status, kind: 'child' },
+					{ name: indentedDisplayName(child.name), status: child.status, kind: 'child' },
 					widths
 				)
 			);
@@ -166,6 +176,8 @@ function renderInjectionBlock(injection: InjectionSnapshot, widths: ColumnWidths
 				lines.push(colorize(`${CHILD_INDENT}${renderError(child.lastError)}`, ansi.red));
 			}
 		}
+		const hidden = ordered.length - limit;
+		if (hidden > 0) lines.push(colorize(`${ATTACHED_INDENT}… ${hidden} more`, ansi.dim));
 	}
 	return lines;
 }
@@ -201,7 +213,10 @@ function renderSummary(injections: InjectionSnapshot[]): string {
 	return [total, ...counts].join(' · ');
 }
 
-export function renderInjectionsTable(snapshots: RuntimeSnapshot[]): string {
+export function renderInjectionsTable(
+	snapshots: RuntimeSnapshot[],
+	{ expanded = false }: { expanded?: boolean } = {}
+): string {
 	const lines = [colorize('Makoo Injections', ansi.bold, ansi.deepPink), ''];
 
 	if (snapshots.length === 0) {
@@ -233,7 +248,7 @@ export function renderInjectionsTable(snapshots: RuntimeSnapshot[]): string {
 			const widths = columnWidths(runtime.injections);
 			lines.push(renderHeader(widths));
 			for (const injection of runtime.injections) {
-				lines.push(...renderInjectionBlock(injection, widths));
+				lines.push(...renderInjectionBlock(injection, widths, expanded));
 			}
 		}
 		if (runtime.diagnostics.length > 0) {

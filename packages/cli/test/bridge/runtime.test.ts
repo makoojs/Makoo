@@ -119,7 +119,7 @@ describe('instrument', () => {
 		});
 	});
 
-	it('reports component-each children as anonymous status rows', async () => {
+	it('reports component-each children with their names', async () => {
 		const { reporter, last } = fakeReporter();
 		const wrapped = instrument(createMakoo, endpoint, reporter);
 		const runtime = wrapped();
@@ -142,7 +142,10 @@ describe('instrument', () => {
 					name: 'cards',
 					kind: 'component-each',
 					status: 'collecting',
-					children: [{ status: 'mounted' }, { status: 'mounted' }]
+					children: [
+						{ name: 'cards#0', status: 'mounted' },
+						{ name: 'cards#1', status: 'mounted' }
+					]
 				})
 			]);
 		});
