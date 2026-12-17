@@ -1,6 +1,6 @@
 # Core Runtime Lifecycle
 
-Use this file before changing lifecycle, teardown, reinject, or status code in `packages/core` (`runtime/`, `injections/`, `instance/`). `docs/architecture.md` describes the model; this file covers where guards belong.
+Use this file before changing lifecycle, teardown, reinject, or status code in `packages/core` (`runtime/`, `injections/`, `instance/`). `docs/architecture/en/` describes the model; this file covers where guards belong.
 
 ## Reentry points
 

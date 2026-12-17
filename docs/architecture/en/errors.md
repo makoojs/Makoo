@@ -1,0 +1,17 @@
+# Error Model
+
+Errors constructed by Makoo are `MakooError` instances carrying `code`, `category`, and optional `details` (defined per code); uncaught external errors from user code or adapters can still surface directly in `lastError` or `cause`. Categories reflect where an error surfaces and who must act on it, rather than what broke. Every package defines its error table through one helper whose `createThrowable` and `createRecorded` factories constrain codes at compile time to `configuration` / `control` and `execution` / `cleanup` respectively.
+
+| Category | When | Destination | Core Error Codes |
+|---|---|---|---|
+| `configuration` | Adapter resolution fails in `inject()`/`injectEach()`, batch declaration validation fails, or an injection kind misuses internal setup primitives | Thrown synchronously to caller outside `setup`; if uncaught inside a Scope's `setup` or start step, caught by the Scope and fails it without rethrowing | `MAKOO_ADAPTER_UNRESOLVED`, `MAKOO_DECLARATION_INVALID`, `MAKOO_INJECTION_NAME_CONFLICT`, `MAKOO_CALL_OUTSIDE_SETUP`, `MAKOO_CALL_OUTSIDE_MATCH`, `MAKOO_STATE_NODE_ALREADY_BOUND` |
+| `control` | External lookup or control call is invalid for the name or state, or a control call is made inside a scope callback | Thrown synchronously to caller | `MAKOO_ATTACHED_LISTENER_NOT_FOUND`, `MAKOO_CALL_INSIDE_SCOPE_CALLBACK`, `MAKOO_INJECTION_NOT_FOUND`, `MAKOO_INJECTION_REMOVED`, `MAKOO_INSTANCE_DISPOSED` |
+| `execution` | Ends a round or a Child mount | Written to `lastError`, status becomes `failed`, logged to console (Attached Listeners and Children sealing during group teardown do not log separately); a Child failing while its group is live also emits `diagnostic` without affecting its group | `MAKOO_TARGET_WAIT_TIMEOUT`, `MAKOO_TARGET_DETACHED`, `MAKOO_MOUNT_FAILED`, `MAKOO_LISTENER_BIND_FAILED`, `MAKOO_ATTACHED_LISTENER_FAILED` |
+| `cleanup` | A teardown step throws, leaving Core unable to confirm no residue remains | Residue-locks the element; aggregated with any execution error into `MAKOO_INJECTION_CLEANUP_FAILED` on `lastError`; failures settling during `dispose` further aggregate into `MAKOO_INSTANCE_CLEANUP_FAILED` | `MAKOO_UNMOUNT_FAILED`, `MAKOO_CONTAINER_REMOVE_FAILED`, `MAKOO_LISTENER_UNBIND_FAILED`, `MAKOO_MOUNT_CLEANUP_FAILED`, plus the two aggregate codes |
+| `callback` | External code called by Core throws: event handlers (sync throw or rejected Promise), state subscribers, instance observers | Logged to console and emitted as `diagnostic` (observer errors while handling `diagnostic` do not re-emit); status stays unchanged and remaining subscribers still run | `MAKOO_LISTENER_CALLBACK_FAILED`, `MAKOO_STATE_SUBSCRIBER_FAILED`, `MAKOO_INSTANCE_OBSERVER_FAILED` |
+
+Three nuances:
+
+- In `MAKOO_INJECTION_CLEANUP_FAILED`, the original execution error (if any) comes first in `errors`, followed by each cleanup error.
+- When an adapter fails mid-mount and its own partial cleanup also fails (or cannot be confirmed), it may throw or reject with `MAKOO_MOUNT_CLEANUP_FAILED` carrying a non-empty `errors` list; Core folds those cleanup errors into the Scope's cleanup errors and throws `MAKOO_MOUNT_FAILED` with the original `cause`. Because cleanup errors are non-empty, the element is residue-locked and `lastError` becomes `MAKOO_INJECTION_CLEANUP_FAILED` with `MAKOO_MOUNT_FAILED` first in `errors`.
+- If an instance observer throws while handling a `diagnostic` notice, Core logs the error and does not emit another `diagnostic`, preventing recursion.

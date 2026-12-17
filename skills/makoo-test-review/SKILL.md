@@ -67,7 +67,7 @@ List the titles with `pnpm exec vitest list <changed test files>`, then write on
 
 - behavior the change was meant to deliver that no row covers;
 - titles whose assertions check something weaker or different from what the title claims;
-- vocabulary that no longer exists (check `docs/architecture.md`).
+- vocabulary that no longer exists (check `docs/architecture/en/`).
 
 Also answer: would a behavior-preserving refactor break any test, and does at least one test run the real thing end to end (a real build, a real render, a generated scaffold)?
 
