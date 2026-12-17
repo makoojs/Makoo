@@ -170,6 +170,37 @@ describe('control races and cleanup failure', () => {
 		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
 	});
 
+	it('rejects apply called during adapter.mount before registering the batch', async () => {
+		hostElement();
+		const core = createMakoo();
+		let caught: unknown;
+		const plainAdapter = adapter(() => {
+			try {
+				core.apply([
+					listen({ name: 'play', listenAt: '#host', type: 'click', callback() {} })
+				]);
+			} catch (error) {
+				caught = error;
+			}
+			return 'handle';
+		});
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: plainAdapter, component: {} })
+		]);
+		const panel = componentOf(core, 'panel');
+		handles.push(panel);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(caught).toMatchObject({
+			code: 'MAKOO_CALL_INSIDE_SCOPE_CALLBACK',
+			category: 'control',
+			details: { call: 'apply' }
+		});
+		expect(() => core.listener('play')).toThrow(
+			expect.objectContaining({ code: 'MAKOO_INJECTION_NOT_FOUND' })
+		);
+		await vi.waitFor(() => expect(panel.status).toBe('mounted'), { interval: 1 });
+	});
+
 	it.each([
 		'component',
 		'listener'

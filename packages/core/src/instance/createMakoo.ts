@@ -50,7 +50,9 @@ export function createMakoo(): MakooRuntime {
 	const assertOpen = (): void => {
 		if (disposed) throw coreErrors.createThrowable('MAKOO_INSTANCE_DISPOSED');
 	};
-	const assertOutsideScopeCallback = (call: 'start' | 'stop' | 'remove' | 'dispose'): void => {
+	const assertOutsideScopeCallback = (
+		call: 'apply' | 'start' | 'stop' | 'remove' | 'dispose'
+	): void => {
 		if (scopeCallbacks.depth > 0)
 			throw coreErrors.createThrowable('MAKOO_CALL_INSIDE_SCOPE_CALLBACK', {
 				details: { call }
@@ -124,6 +126,7 @@ export function createMakoo(): MakooRuntime {
 	return {
 		apply(declarations) {
 			assertOpen();
+			assertOutsideScopeCallback('apply');
 			operations.operation(() => applyDeclarations(declarations));
 		},
 		injection(name) {

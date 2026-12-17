@@ -49,7 +49,7 @@ export type InjectionHost = {
 	assertOpen(): void;
 	readonly scopeCallbacks: { depth: number };
 	/** Throws `MAKOO_CALL_INSIDE_SCOPE_CALLBACK` while any scope callback of this instance (setup, start steps, cleanup, seal reporting) is on the stack. */
-	assertOutsideScopeCallback(call: 'start' | 'stop' | 'remove' | 'dispose'): void;
+	assertOutsideScopeCallback(call: 'apply' | 'start' | 'stop' | 'remove' | 'dispose'): void;
 	diagnostic(error: MakooError, name?: string, child?: string): void;
 	getLocks(key: string | readonly string[]): LockView;
 	/** Mounts a component into the target Appearance with the adapter from its declaration. */

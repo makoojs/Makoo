@@ -52,7 +52,7 @@ const coreErrorTable = {
 	},
 	MAKOO_CALL_INSIDE_SCOPE_CALLBACK: {
 		category: 'control',
-		message: (d: { call: 'start' | 'stop' | 'remove' | 'dispose' }) =>
+		message: (d: { call: 'apply' | 'start' | 'stop' | 'remove' | 'dispose' }) =>
 			`${d.call}() cannot be called inside a mount, unmount, or cleanup`
 	},
 	MAKOO_INJECTION_NOT_FOUND: {
