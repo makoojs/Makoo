@@ -9,8 +9,7 @@ import {
 	type ListenerView,
 	listen,
 	type MakooRuntime,
-	type MountedInjection,
-	type ObservationNotice
+	type MountedInjection
 } from '@makoojs/core';
 import {
 	type ComponentType,
@@ -388,8 +387,6 @@ describe('React hook API', () => {
 
 		const childCore = createMakoo();
 		cores.push(childCore);
-		const notices: ObservationNotice[] = [];
-		childCore.observe((notice) => notices.push(notice));
 		function Child() {
 			useAttachedListener('play');
 			return null;
@@ -402,21 +399,16 @@ describe('React hook API', () => {
 				component: Child
 			})
 		]);
+		const each = childCore.injection('badges');
+		if (each.kind !== 'component-each') throw new Error('Expected a component-each');
 		await vi.waitFor(() =>
-			expect(notices).toContainEqual(
-				expect.objectContaining({
-					type: 'diagnostic',
-					name: 'badges',
-					child: 'badges#0',
-					error: expect.objectContaining({
-						code: 'MAKOO_MOUNT_FAILED',
-						cause: expect.objectContaining({
-							code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
-							details: { name: 'badges#0', listener: 'play' }
-						})
-					})
-				})
-			)
+			expect(each.children[0]?.lastError).toMatchObject({
+				code: 'MAKOO_MOUNT_FAILED',
+				cause: {
+					code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+					details: { name: 'badges#0', listener: 'play' }
+				}
+			})
 		);
 
 		const standaloneCore = createMakoo();

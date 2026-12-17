@@ -1,6 +1,6 @@
 import { coreErrors } from '../error/coreErrors';
 import type { DOMObserver } from './observer';
-import type { Scope, ScopeOutcome } from './scope/scope';
+import { hasScopeErrors, type Scope, type ScopeOutcome } from './scope/scope';
 
 // Options
 
@@ -68,6 +68,8 @@ export type AppearanceOutcome = Omit<ScopeOutcome, 'reason'> & {
 export type MatchHandle = {
 	/** Live appearances (started, scope still alive) in document order. */
 	appearances(): readonly Element[];
+	/** `all` only: elements whose appearance ended with an error and that are still connected; empty once the match has ended. */
+	failed(): readonly Element[];
 	step(fn: (appearance: Appearance) => void | Promise<void>): void;
 };
 
@@ -84,7 +86,8 @@ export function match(
 	context: MatchContext
 ): MatchHandle {
 	// Entry bookkeeping
-	const entries = new Map<Element, Appearance | 'failed'>();
+	// An `all` appearance that ended with an error stays here until its element leaves
+	const entries = new Map<Element, Appearance>();
 	const steps: ((appearance: Appearance) => void | Promise<void>)[] = [];
 	const excludedContainers = new Set<Element>();
 	let lockedSkipCount = 0;
@@ -96,7 +99,7 @@ export function match(
 
 	// Entry queries
 	const hasLiveAppearance = () => {
-		for (const entry of entries.values()) if (isLiveEntry(entry)) return true;
+		for (const entry of entries.values()) if (!entry.scope.isEnded) return true;
 		return false;
 	};
 
@@ -106,17 +109,14 @@ export function match(
 		return false;
 	};
 
-	const isLiveEntry = (entry: Appearance | 'failed') =>
-		entry !== 'failed' && !entry.scope.isEnded;
-
 	// Matching
 	const scan = () => {
 		if (scope.isEnded) return;
-		// Leave detection: live or failed entries settle once their element leaves the DOM
+		// Leave detection: live entries leave, failed ones are dropped once their element leaves the DOM
 		for (const [element, entry] of [...entries]) {
 			if (element.isConnected) continue;
-			if (entry === 'failed') entries.delete(element);
-			else entry.leave();
+			if (!entry.scope.outcome) entry.leave();
+			else if (entries.delete(element)) context.changed();
 		}
 		lockedSkipCount = 0;
 		// `first` spawns nothing new until the previous Appearance has sealed and left `entries`
@@ -183,9 +183,8 @@ export function match(
 	// Appearance end
 	const onAppearanceEnded = (element: Element, outcome: AppearanceOutcome) => {
 		// A failed element is skipped only while it stays; one that already left can match again on return
-		if (options.mode === 'all' && outcome.reason === 'failed' && element.isConnected)
-			entries.set(element, 'failed');
-		else entries.delete(element);
+		if (options.mode !== 'all' || !element.isConnected || !hasScopeErrors(outcome))
+			entries.delete(element);
 		// `stoppedElements` covers a child's own stop(); the whole WeakSet dies with this match instance,
 		// so group teardown adding entries is harmless.
 		if (options.mode === 'all' && outcome.reason === 'stopped') stoppedElements.add(element);
@@ -254,10 +253,16 @@ export function match(
 		appearances() {
 			const elements: Element[] = [];
 			for (const [element, entry] of entries)
-				if (entry !== 'failed' && entry.scope.isStarted) elements.push(element);
+				if (entry.scope.isStarted) elements.push(element);
 			return elements.sort((a, b) =>
 				a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
 			);
+		},
+		failed() {
+			const elements: Element[] = [];
+			if (scope.isEnded) return elements;
+			for (const [element, entry] of entries) if (entry.scope.outcome) elements.push(element);
+			return elements;
 		},
 		step(fn) {
 			steps.push(fn);

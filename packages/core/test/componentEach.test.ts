@@ -382,8 +382,8 @@ describe('injectEach', () => {
 		expect(first.status).toBe('idle');
 	});
 
-	it('isolates a failed child with failed status and diagnostic without failing the group', async () => {
-		addBadge('a');
+	it('keeps a failed child in children until its element leaves, without a diagnostic or failing the group', async () => {
+		const hostA = addBadge('a');
 		addBadge('b');
 		const notices: ObservationNotice[] = [];
 		let failedChild: ChildInjection | undefined;
@@ -402,27 +402,31 @@ describe('injectEach', () => {
 		const badges = eachInjection(core, 'badges');
 		handles.push(badges);
 
-		await vi.waitFor(() => expect(failedChild?.status).toBe('failed'), { interval: 1 });
-		await vi.waitFor(() => expect(badges.children[0]?.status).toBe('mounted'), {
-			interval: 1
-		});
+		await vi.waitFor(
+			() =>
+				expect(badges.children.map((child) => child.status)).toEqual(['mounted', 'failed']),
+			{ interval: 1 }
+		);
+		expect(badges.children[1]).toBe(failedChild);
 		expect(badges.status).toBe('collecting');
 		expect(badges.lastError).toBeUndefined();
-		expect(badges.children).toHaveLength(1);
-		expect(badges.children[0]?.status).toBe('mounted');
-		expect(failedChild?.status).toBe('failed');
 		expect(failedChild?.lastError).toMatchObject({ code: 'MAKOO_MOUNT_FAILED' });
-		expect(notices).toEqual([
-			expect.objectContaining({
-				type: 'diagnostic',
-				name: 'badges',
-				child: failedChild?.name,
-				error: expect.objectContaining({ code: 'MAKOO_MOUNT_FAILED' })
-			})
-		]);
+		expect(notices).toEqual([]);
 		await vi.waitFor(() => expect(document.querySelectorAll('.badge div')).toHaveLength(1), {
 			interval: 1
 		});
+
+		failedChild?.stop();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(badges.children).toHaveLength(2);
+
+		hostA.remove();
+		await vi.waitFor(
+			() => expect(badges.children.map((child) => child.status)).toEqual(['mounted']),
+			{
+				interval: 1
+			}
+		);
 		badges.stop();
 		await vi.advanceTimersByTimeAsync(0);
 		expect(badges.status).toBe('idle');
@@ -544,15 +548,8 @@ describe('injectEach', () => {
 		expect(childA.lastError).toMatchObject({ code: 'MAKOO_INJECTION_CLEANUP_FAILED' });
 		expect(badges.status).toBe('collecting');
 		expect(badges.lastError).toBeUndefined();
-		expect(badges.children).toEqual([childB]);
-		expect(notices).toEqual([
-			expect.objectContaining({
-				type: 'diagnostic',
-				name: 'badges',
-				child: childA.name,
-				error: expect.objectContaining({ code: 'MAKOO_INJECTION_CLEANUP_FAILED' })
-			})
-		]);
+		expect(badges.children).toEqual([childB, childA]);
+		expect(notices).toEqual([]);
 
 		mount.mockClear();
 		badges.stop();
@@ -607,7 +604,7 @@ describe('injectEach', () => {
 		expect(mount.mock.calls[0]?.[0].container.parentElement?.getAttribute('data-id')).toBe('c');
 	});
 
-	it('locks an element and emits diagnostic when detach triggers a child cleanup failure', async () => {
+	it('locks an element and drops its child when detach triggers a child cleanup failure', async () => {
 		const hostA = addBadge('a');
 		addBadge('b');
 		const notices: ObservationNotice[] = [];
@@ -633,14 +630,7 @@ describe('injectEach', () => {
 		expect(childA.lastError).toMatchObject({ code: 'MAKOO_INJECTION_CLEANUP_FAILED' });
 		expect(badges.status).toBe('collecting');
 		expect(badges.lastError).toBeUndefined();
-		expect(notices).toEqual([
-			expect.objectContaining({
-				type: 'diagnostic',
-				name: 'badges',
-				child: childA.name,
-				error: expect.objectContaining({ code: 'MAKOO_INJECTION_CLEANUP_FAILED' })
-			})
-		]);
+		expect(notices).toEqual([]);
 
 		mount.mockClear();
 		document.body.append(hostA);
@@ -766,14 +756,16 @@ describe('injectEach', () => {
 		]);
 		const badges = eachInjection(core, 'badges');
 		handles.push(badges);
-		await vi.waitFor(() => expect(badges.children).toHaveLength(1), { interval: 1 });
+		const statuses = () => badges.children.map((child) => child.status);
+		await vi.waitFor(() => expect(statuses()).toEqual(['mounted', 'failed']), { interval: 1 });
 		badges.stop();
 		await vi.advanceTimersByTimeAsync(0);
+		expect(badges.children).toEqual([]);
 		failA = false;
 		mount.mockClear();
 		badges.start();
 		expect(badges.status).toBe('collecting');
-		await vi.waitFor(() => expect(badges.children).toHaveLength(2), { interval: 1 });
+		await vi.waitFor(() => expect(statuses()).toEqual(['mounted', 'mounted']), { interval: 1 });
 		expect(mount).toHaveBeenCalledTimes(2);
 	});
 

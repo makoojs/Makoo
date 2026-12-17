@@ -103,13 +103,8 @@ export function createMakoo(): MakooRuntime {
 		assertOpen,
 		assertOutsideScopeCallback,
 		scopeCallbacks,
-		diagnostic: (error, name, child) =>
-			emit({
-				type: 'diagnostic',
-				...(name !== undefined ? { name } : {}),
-				...(child !== undefined ? { child } : {}),
-				error
-			}),
+		diagnostic: (error, name) =>
+			emit({ type: 'diagnostic', ...(name !== undefined ? { name } : {}), error }),
 		getLocks: createResidueLocks(),
 		mount: (target, declaration) =>
 			mount(target, {

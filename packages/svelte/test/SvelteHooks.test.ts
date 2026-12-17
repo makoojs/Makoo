@@ -10,8 +10,7 @@ import {
 	type ListenerView,
 	listen,
 	type MakooError,
-	type MountedInjection,
-	type ObservationNotice
+	type MountedInjection
 } from '@makoojs/core';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -449,11 +448,9 @@ describe('Svelte hook API', () => {
 		});
 	});
 
-	it('rejects attached listener lookup from an Each Child with a diagnostic', async () => {
+	it('rejects attached listener lookup from an Each Child', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		const core = createMakoo();
-		const notices: ObservationNotice[] = [];
-		core.observe((notice) => notices.push(notice));
 		core.apply([
 			injectEach({
 				name: 'badges',
@@ -469,21 +466,12 @@ describe('Svelte hook API', () => {
 
 		await vi.waitFor(
 			() =>
-				expect(notices).toEqual(
-					expect.arrayContaining([
-						expect.objectContaining({
-							type: 'diagnostic',
-							name: 'badges',
-							child: 'badges#0',
-							error: expect.objectContaining({
-								cause: expect.objectContaining({
-									code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
-									details: { name: 'badges#0', listener: 'play' }
-								})
-							})
-						})
-					])
-				),
+				expect(each.children[0]?.lastError).toMatchObject({
+					cause: {
+						code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+						details: { name: 'badges#0', listener: 'play' }
+					}
+				}),
 			{ interval: 1 }
 		);
 	});

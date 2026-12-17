@@ -9,8 +9,7 @@ import {
 	type ListenerView,
 	listen,
 	type MakooRuntime,
-	type MountedInjection,
-	type ObservationNotice
+	type MountedInjection
 } from '@makoojs/core';
 import { type ComponentType, h, render } from 'preact';
 import { useLayoutEffect, useState } from 'preact/hooks';
@@ -361,8 +360,6 @@ describe('Preact hook API', () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		const childCore = createMakoo();
 		cores.push(childCore);
-		const notices: ObservationNotice[] = [];
-		childCore.observe((notice) => notices.push(notice));
 		function Child() {
 			useAttachedListener('play');
 			return null;
@@ -381,21 +378,12 @@ describe('Preact hook API', () => {
 		if (each.kind !== 'component-each') throw new Error('Expected a component-each');
 		await vi.waitFor(
 			() =>
-				expect(notices).toEqual(
-					expect.arrayContaining([
-						expect.objectContaining({
-							type: 'diagnostic',
-							name: 'badges',
-							child: 'badges#0',
-							error: expect.objectContaining({
-								cause: expect.objectContaining({
-									code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
-									details: { name: 'badges#0', listener: 'play' }
-								})
-							})
-						})
-					])
-				),
+				expect(each.children[0]?.lastError).toMatchObject({
+					cause: {
+						code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+						details: { name: 'badges#0', listener: 'play' }
+					}
+				}),
 			{ interval: 1 }
 		);
 	});

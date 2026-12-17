@@ -15,9 +15,8 @@ import type { ListenerInjection } from '../injections/listen/listen';
  *   including ones removed earlier that were still unmounting; `error` is the aggregate
  *   cleanup failure when one or more of them failed.
  * - `diagnostic`: a failure reported outside the caller's control flow: a throwing status
- *   subscriber, event handler or observer handler, or a Child Injection that failed on its own
- *   (its status becomes `failed`); `name` is the owning injection (omitted when there is none),
- *   `child` names the Child Injection the failure belongs to.
+ *   subscriber, event handler or observer handler; `name` is the owning injection (omitted
+ *   when there is none).
  */
 export type ObservationNotice =
 	| {
@@ -26,7 +25,7 @@ export type ObservationNotice =
 			injection: ComponentInjection | ComponentEachInjection | ListenerInjection;
 	  }
 	| { type: 'instance-disposed'; error?: MakooError }
-	| { type: 'diagnostic'; name?: string; child?: string; error: MakooError };
+	| { type: 'diagnostic'; name?: string; error: MakooError };
 
 /** Receives instance notices; a throwing handler is reported and does not stop delivery. */
 export type ObservationHandler = (notice: ObservationNotice) => void;

@@ -305,6 +305,38 @@ describe('match', () => {
 			expect(setup).toHaveBeenNthCalledWith(3, expect.objectContaining({ element: el }));
 		});
 
+		it('lists an element that ended with an error in failed() until it leaves', async () => {
+			document.body.innerHTML = '<div class="t"></div><div class="t"></div>';
+			const { scope, context } = createTestBed();
+			const [bad] = document.querySelectorAll('.t');
+			const handle = matchInScope(scope, '.t', { mode: 'all' }, context, (appearance) => {
+				if (appearance.element === bad) throw new Error('mount exploded');
+			});
+			await flush();
+			expect(handle.failed()).toEqual([bad]);
+			expect(handle.appearances()).toHaveLength(1);
+
+			vi.mocked(context.changed).mockClear();
+			bad.remove();
+			await flush();
+			expect(handle.failed()).toEqual([]);
+			expect(context.changed).toHaveBeenCalled();
+		});
+
+		it('lists no failed element once the match scope has ended', async () => {
+			document.body.innerHTML = '<div class="t"></div>';
+			const { scope, context } = createTestBed();
+			const handle = matchInScope(scope, '.t', { mode: 'all' }, context, () => {
+				throw new Error('mount exploded');
+			});
+			await flush();
+			expect(handle.failed()).toHaveLength(1);
+
+			scope.stop();
+			await flush();
+			expect(handle.failed()).toEqual([]);
+		});
+
 		it('ends an appearance when its element leaves and remounts on return', async () => {
 			document.body.innerHTML = '<div class="t"></div>';
 			const { scope, context } = createTestBed();

@@ -25,7 +25,8 @@ export type ComponentEachStatus = 'idle' | 'collecting' | 'stopping' | 'failed';
  * - `mounted`: mounted and present in `children`.
  * - `stopping`: ending (stopped, host left, or failing), and its teardown (waiting for an
  *   in-flight mount or the adapter's unmount) has not settled yet.
- * - `failed`: mount or cleanup failed; see `lastError`.
+ * - `failed`: mount or cleanup failed; see `lastError`. Stays in `children` while its element
+ *   stays connected and the group keeps running.
  */
 export type ChildStatus = 'idle' | 'mounted' | 'stopping' | 'failed';
 
@@ -44,7 +45,7 @@ export type ChildInjection = {
 
 /**
  * A top-level Each Injection: flattened group control, status, subscription, and a live
- * document-order snapshot of currently mounted Children.
+ * snapshot of its Children: mounted ones in document order, then failed ones.
  */
 export type ComponentEachInjection = {
 	readonly kind: 'component-each';
@@ -74,10 +75,9 @@ export const componentEachKind: InjectionKind<ComponentEachDeclaration, Componen
 		return {
 			expose: {
 				get children() {
-					return (
-						target
-							?.appearances()
-							.map((element) => children.get(element) as ChildInjection) ?? []
+					if (!target) return [];
+					return [...target.appearances(), ...target.failed()].map(
+						(element) => children.get(element) as ChildInjection
 					);
 				}
 			},

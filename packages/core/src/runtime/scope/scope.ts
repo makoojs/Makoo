@@ -107,6 +107,12 @@ export type ScopeOutcome = {
 	readonly cleanupErrors: readonly unknown[];
 };
 
+export function hasScopeErrors(outcome: Omit<ScopeOutcome, 'reason'> | undefined): boolean {
+	return (
+		outcome !== undefined && (outcome.error !== undefined || outcome.cleanupErrors.length > 0)
+	);
+}
+
 export function createScope(
 	options: ScopeOptions & Pick<ScopeTree, 'changed' | 'operation' | 'scopeCallbacks'>
 ): Scope {

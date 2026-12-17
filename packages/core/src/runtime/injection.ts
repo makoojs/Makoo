@@ -50,7 +50,7 @@ export type InjectionHost = {
 	readonly scopeCallbacks: { depth: number };
 	/** Throws `MAKOO_CALL_INSIDE_SCOPE_CALLBACK` while any scope callback of this instance (setup, start steps, cleanup, seal reporting) is on the stack. */
 	assertOutsideScopeCallback(call: 'apply' | 'start' | 'stop' | 'remove' | 'dispose'): void;
-	diagnostic(error: MakooError, name?: string, child?: string): void;
+	diagnostic(error: MakooError, name?: string): void;
 	getLocks(key: string | readonly string[]): LockView;
 	/** Mounts a component into the target Appearance with the adapter from its declaration. */
 	mount(target: MountTarget, declaration: MountDeclaration): Promise<void>;
@@ -108,7 +108,7 @@ export type MountTarget = {
 	readonly name: string;
 };
 
-export type MatchTarget = Pick<MatchHandle, 'appearances'>;
+export type MatchTarget = Pick<MatchHandle, 'appearances' | 'failed'>;
 
 export type OperationContext = Pick<InjectionHost, 'defer' | 'dirty' | 'operation' | 'track'> & {
 	/** Announces a finished removal with `injection-removed` at flush, then stops tracking it. */

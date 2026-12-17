@@ -2,7 +2,7 @@ import { coreErrors } from '../error/coreErrors';
 import type { MakooError } from '../error/MakooError';
 import type { InjectionHost, InjectionStatus, MatchTarget, SetupContext } from './injection';
 import { type Appearance, type MatchHandle, match } from './match';
-import { createScope, type Scope, type ScopeOutcome } from './scope/scope';
+import { createScope, hasScopeErrors, type Scope, type ScopeOutcome } from './scope/scope';
 
 /** The top-level injection's unit: it owns the root scope that `start` and `stop` drive. */
 export type RootStateNode = {
@@ -251,7 +251,7 @@ export function createStateTree(options: {
 							frames.delete(element);
 							const node = appearanceFrame.boundNode;
 							if (!node) return;
-							// A unit isolated under `all` that ends on its own is reported; a parent teardown is not
+							// A unit isolated under `all` that ends on its own is logged; a parent teardown is not
 							node.settle(outcome, mode === 'all' && !frame.scope.isEnded);
 						},
 						isLocked: locks.isLocked,
@@ -261,7 +261,10 @@ export function createStateTree(options: {
 						operation: host.operation
 					}
 				);
-				const target: MatchTarget = { appearances: () => handle.appearances() };
+				const target: MatchTarget = {
+					appearances: () => handle.appearances(),
+					failed: () => handle.failed()
+				};
 				matches.set(target, { handle, frames, scope: frame.scope });
 				round.addHandle(handle);
 				return target;
@@ -332,9 +335,7 @@ export function createStateTree(options: {
 			settle(outcome, isReported) {
 				if (!hasScopeErrors(outcome)) return;
 				lastError = outcomeError(outcome, nodeName);
-				if (!isReported) return;
-				console.error(lastError);
-				host.diagnostic(lastError, name, nodeName);
+				if (isReported) console.error(lastError);
 			}
 		};
 		nodes.push(core);
@@ -497,12 +498,6 @@ function flattenState<Result>(
 
 function hasLiveHandle(handles: readonly MatchHandle[]): boolean {
 	return handles.some((handle) => handle.appearances().length > 0);
-}
-
-function hasScopeErrors(outcome: Omit<ScopeOutcome, 'reason'> | undefined): boolean {
-	return (
-		outcome !== undefined && (outcome.error !== undefined || outcome.cleanupErrors.length > 0)
-	);
 }
 
 /** The execution error, or a cleanup aggregate with the execution error first. */

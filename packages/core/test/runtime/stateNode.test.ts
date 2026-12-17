@@ -19,7 +19,7 @@ function createHarness() {
 		() => {},
 		() => {}
 	);
-	const diagnostics: { error: MakooError; name?: string; child?: string }[] = [];
+	const diagnostics: { error: MakooError; name?: string }[] = [];
 	const mounts: MountTarget[] = [];
 	const scopeCallbacks = { depth: 0 };
 	const removingInjections = new Set<BaseInjection>();
@@ -46,7 +46,7 @@ function createHarness() {
 					details: { call }
 				});
 		},
-		diagnostic: (error, name, child) => diagnostics.push({ error, name, child }),
+		diagnostic: (error, name) => diagnostics.push({ error, name }),
 		getLocks: () => ({ isLocked: () => false, lock: () => {} }),
 		mount: async (target) => {
 			mounts.push(target);
@@ -225,16 +225,7 @@ describe('state node', () => {
 			code: 'MAKOO_CALL_OUTSIDE_SETUP',
 			details: { call }
 		});
-		expect(diagnostics).toEqual([
-			{
-				error: expect.objectContaining({
-					code: 'MAKOO_CALL_OUTSIDE_SETUP',
-					details: { call }
-				}),
-				name: 'group',
-				child: 'child'
-			}
-		]);
+		expect(diagnostics).toEqual([]);
 	});
 
 	it('allows forEach registration on a nested match created inside forEach', async () => {
@@ -357,7 +348,7 @@ describe('state node', () => {
 
 	it('rejects binding the same unit twice', async () => {
 		document.body.innerHTML = '<div class="t"></div>';
-		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const { diagnostics, spawn } = createHarness();
 		const group = spawn((_r, injectionContext) => {
 			const node = injectionContext.stateNode({ name: 'once', active: 'mounted' });
@@ -374,20 +365,18 @@ describe('state node', () => {
 		}, 'collecting');
 		group.start();
 
-		await vi.waitFor(() => expect(diagnostics).toHaveLength(1));
-		expect(diagnostics).toEqual([
-			{
-				error: expect.objectContaining({
+		await vi.waitFor(() =>
+			expect(consoleError).toHaveBeenCalledWith(
+				expect.objectContaining({
 					code: 'MAKOO_STATE_NODE_ALREADY_BOUND',
 					details: { name: 'once' }
-				}),
-				name: 'group',
-				child: 'once'
-			}
-		]);
+				})
+			)
+		);
+		expect(diagnostics).toEqual([]);
 	});
 
-	it('reports an isolated bound unit that fails on its own, but not one ended by its parent', async () => {
+	it('logs an isolated bound unit that fails on its own, but not one ended by its parent', async () => {
 		document.body.innerHTML = '<div class="t"></div>';
 		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const { diagnostics, spawn } = createHarness();
@@ -407,7 +396,7 @@ describe('state node', () => {
 		await vi.waitFor(() => expect(failed.status).toBe('failed'));
 		expect(failed.status).toBe('failed');
 		expect(failed.lastError).toBe(thrown);
-		expect(diagnostics).toEqual([{ error: thrown, name: 'group', child: 'group#0' }]);
+		expect(diagnostics).toEqual([]);
 		expect(consoleError).toHaveBeenCalledWith(thrown);
 
 		failNext = false;
@@ -415,7 +404,7 @@ describe('state node', () => {
 		await vi.waitFor(() => expect(group.children).toHaveLength(2));
 		group.stop();
 		await vi.waitFor(() => expect(group.children[1].status).toBe('idle'));
-		expect(diagnostics).toHaveLength(1);
+		expect(consoleError).toHaveBeenCalledOnce();
 	});
 
 	it('rejects a setup context from another round even while a different setup is running', () => {
