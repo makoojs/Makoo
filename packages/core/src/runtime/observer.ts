@@ -5,7 +5,8 @@ export type DOMObserver = {
 /**
  * The shared MutationObserver of a Core Instance: one observer for the whole document,
  * one delivery wraps all subscribed checks in a single outermost operation.
- * Watches childList and attributes only — text changes never reach a selector match.
+ * Watches childList and attributes only — edits inside a text node are ignored,
+ * while adding or removing a text node is still a childList change.
  */
 export function createDomObserver(operation: (run: () => void) => void): DOMObserver {
 	const subscribers = new Set<() => void>();

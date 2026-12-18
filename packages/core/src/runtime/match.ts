@@ -68,7 +68,7 @@ export type AppearanceOutcome = Omit<ScopeOutcome, 'reason'> & {
 export type MatchHandle = {
 	/** Live appearances (started, scope still alive) in document order. */
 	appearances(): readonly Element[];
-	/** `all` only: elements whose appearance ended with an error and that are still connected; empty once the match has ended. */
+	/** `all` only: elements whose appearance ended with an error while connected, kept until a scan sees them disconnected; empty once the match has ended. */
 	failed(): readonly Element[];
 	step(fn: (appearance: Appearance) => void | Promise<void>): void;
 };
@@ -185,14 +185,12 @@ export function match(
 		if (outcome.cleanupErrors.length) context.lock(element);
 		context.ended(element, outcome);
 		context.changed();
-		if (
-			options.mode === 'first' &&
-			outcome.reason === 'left' &&
-			!outcome.cleanupErrors.length &&
-			!scope.isEnded
-		) {
-			if (options.reinject) scan();
-			else
+		if (outcome.reason === 'left' && !outcome.cleanupErrors.length && !scope.isEnded) {
+			if (options.mode === 'all') {
+				if (element.isConnected) scan();
+			} else if (options.reinject) {
+				scan();
+			} else {
 				scope.fail(
 					coreErrors.createRecorded('MAKOO_TARGET_DETACHED', {
 						details: {
@@ -201,6 +199,7 @@ export function match(
 						}
 					})
 				);
+			}
 		}
 	};
 

@@ -846,4 +846,67 @@ describe('injectEach', () => {
 			expect.objectContaining({ code: 'MAKOO_INJECTION_REMOVED' })
 		);
 	});
+
+	it('remounts a Child when its element reconnects while the previous Child is unmounting', async () => {
+		const el = addBadge('a');
+		let settleUnmount = () => {};
+		let unmountStarted = false;
+		const mount = vi.fn(({ container }: AdapterMountParams) => container);
+		const core = createMakoo();
+		const plainAdapter = adapter(mount, () => {
+			unmountStarted = true;
+			return new Promise<void>((resolve) => {
+				settleUnmount = resolve;
+			});
+		});
+		core.apply([
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
+		]);
+		const badges = eachInjection(core, 'badges');
+		handles.push(badges);
+		await vi.waitFor(() => expect(badges.children).toHaveLength(1), { interval: 1 });
+		const [firstChild] = badges.children;
+
+		el.remove();
+		await vi.waitFor(() => expect(unmountStarted).toBe(true), { interval: 1 });
+		expect(firstChild?.status).toBe('stopping');
+		expect(badges.children).toHaveLength(0);
+
+		document.body.append(el);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(badges.children).toHaveLength(0);
+		expect(mount).toHaveBeenCalledTimes(1);
+
+		settleUnmount();
+		await vi.waitFor(() => expect(badges.children).toHaveLength(1), { interval: 1 });
+		expect(firstChild?.status).toBe('idle');
+		expect(badges.children[0]).not.toBe(firstChild);
+		expect(mount).toHaveBeenCalledTimes(2);
+	});
+
+	it('remounts a Child when only its container is removed while the host stays connected', async () => {
+		addBadge('a');
+		const containers: HTMLElement[] = [];
+		const mount = vi.fn(({ container }: AdapterMountParams) => {
+			containers.push(container);
+			return container;
+		});
+		const unmount = vi.fn(async () => {});
+		const core = createMakoo();
+		const plainAdapter = adapter(mount, unmount);
+		core.apply([
+			injectEach({ name: 'badges', injectAt: '.badge', adapter: plainAdapter, component: {} })
+		]);
+		const badges = eachInjection(core, 'badges');
+		handles.push(badges);
+		await vi.waitFor(() => expect(badges.children).toHaveLength(1), { interval: 1 });
+		const [firstChild] = badges.children;
+
+		containers[0]?.remove();
+		await vi.waitFor(() => expect(mount).toHaveBeenCalledTimes(2), { interval: 1 });
+		expect(unmount).toHaveBeenCalledTimes(1);
+		expect(firstChild?.status).toBe('idle');
+		expect(badges.children).toHaveLength(1);
+		expect(badges.children[0]).not.toBe(firstChild);
+	});
 });

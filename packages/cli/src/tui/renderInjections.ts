@@ -161,7 +161,7 @@ function renderInjectionBlock(
 	}
 	if (injection.kind === 'component-each') {
 		const limit = expanded ? EXPANDED_CHILD_LIMIT : CHILD_LIMIT;
-		// Failed Children first so a collapsed list never hides an error
+		// Failed Children first, so errors show within the row limit
 		const ordered = [...injection.children].sort(
 			(a, b) => Number(b.status === 'failed') - Number(a.status === 'failed')
 		);

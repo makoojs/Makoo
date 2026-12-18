@@ -354,7 +354,7 @@ describe('match', () => {
 			expect(handle.appearances()).toEqual([el]);
 		});
 
-		it('remounts on the next scan when leave() is called but the element still matches', async () => {
+		it('remounts immediately when leave() seals and the element still matches', async () => {
 			document.body.innerHTML = '<div class="t"></div>';
 			const { scope, context } = createTestBed();
 			const el = document.querySelector('.t') as Element;
@@ -370,12 +370,8 @@ describe('match', () => {
 				el,
 				expect.objectContaining({ reason: 'left' })
 			);
-			expect(handle.appearances()).toHaveLength(0);
-
-			document.body.insertAdjacentHTML('beforeend', '<div class="u"></div>');
-			await flush();
 			expect(setup).toHaveBeenCalledTimes(2);
-			expect(handle.appearances()).toHaveLength(1);
+			expect(handle.appearances()).toEqual([el]);
 		});
 
 		it('keeps the stopped reason when appearance cleanup calls leave', async () => {
