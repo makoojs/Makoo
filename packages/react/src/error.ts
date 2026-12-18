@@ -6,13 +6,6 @@ const reactErrorTable = {
 		category: 'configuration',
 		message: () =>
 			'Makoo hooks must be called inside a component tree mounted by the Makoo React adapter'
-	},
-
-	// control：当前状态下不允许的调用，抛出
-	MAKOO_REACT_LISTENER_NOT_FOUND: {
-		category: 'control',
-		message: (d: { name: string; injection: string }) =>
-			`Unknown listener "${d.name}" in "${d.injection}"`
 	}
 } satisfies MakooErrorTable;
 

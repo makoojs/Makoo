@@ -26,19 +26,20 @@ pnpm add @makoojs/react @makoojs/core react react-dom
 
 ## Usage
 
-### Choose the Adapter
+### Mount a Component
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
-import { reactAdapter } from '@makoojs/react';
 import Panel from './Panel';
 
 const core = createMakoo();
 
 core.apply([
-  inject({ name: 'panel', injectAt: 'body', adapter: reactAdapter, component: Panel })
+  inject({ name: 'panel', injectAt: 'body', component: Panel })
 ]);
 ```
+
+When building with `makoo()` from [`@makoojs/cli`](https://www.npmjs.com/package/@makoojs/cli), React components are wired to `reactAdapter` automatically. If you build without `makoo()`, or export the component indirectly (such as a destructured export or one assigned after declaration), pass `adapter: reactAdapter` explicitly.
 
 ### Stop the Injection from a Component
 
@@ -56,7 +57,9 @@ export default function Panel() {
 }
 ```
 
-`useAttachedListener(name)` subscribes to an attached listener's status, while `useListener(name)` subscribes to a standalone listener's `status` and `lastError`. React releases both subscriptions on unmount.
+`useAttachedListener(name)` returns an attached listener's `name` and current `status`. `useListener(name)` returns a standalone listener's `status` and `lastError` along with its `start()`, `stop()`, and `remove()`; it looks up the listener on first render and again only when `name` changes. After the listener is removed, the hook keeps pointing at that registration, and its `start()` throws `MAKOO_INJECTION_REMOVED`. Both hooks re-render the component when the status changes and unsubscribe on unmount.
+
+These hooks must be called inside a component mounted by Makoo; elsewhere they throw `MAKOO_REACT_HOOK_OUTSIDE_COMPONENT`.
 
 ## Documentation
 

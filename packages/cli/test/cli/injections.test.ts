@@ -42,6 +42,26 @@ describe('renderInjectionsTable', () => {
 		expect(plain).toContain('2 injections · 1 mounted · 1 bound');
 	});
 
+	it('renders and counts a stopping Injection', () => {
+		const plain = removeColor(
+			renderInjectionsTable([
+				runtime({
+					injections: [
+						{
+							name: 'panel',
+							kind: 'component',
+							status: 'stopping',
+							attachedListeners: []
+						}
+					]
+				})
+			])
+		);
+		const rows = plain.split('\n').filter((line) => line.includes('●'));
+		expect(rows[0]).toMatch(/^● stopping\s+panel\s+component$/);
+		expect(plain).toContain('1 injection · 1 stopping');
+	});
+
 	it('truncates long injection and attached listener names for display only', () => {
 		const longName = `very-long-injection-name-${'x'.repeat(80)}`;
 		const longAttached = `very-long-attached-listener-${'y'.repeat(80)}`;
@@ -229,6 +249,38 @@ describe('renderInjectionsTable', () => {
 		);
 		expect(plain).not.toContain('Client');
 		expect(plain).toMatch(/\n\n1 injection · 1 bound$/);
+	});
+
+	it('lists failed Children first and caps each group at 5 Children, or 20 when expanded', () => {
+		const snapshot = [
+			runtime({
+				injections: [
+					{
+						name: 'badges',
+						kind: 'component-each',
+						status: 'collecting',
+						children: Array.from({ length: 30 }, (_, index) => ({
+							name: `badges#${index}`,
+							status: index === 12 ? ('failed' as const) : ('mounted' as const)
+						}))
+					}
+				]
+			})
+		];
+		const childRows = (plain: string) =>
+			plain.split('\n').filter((line) => line.includes('└ badges#'));
+
+		const collapsed = removeColor(renderInjectionsTable(snapshot));
+		expect(childRows(collapsed)).toHaveLength(5);
+		expect(childRows(collapsed)[0]).toMatch(/● failed\s+└ badges#12\s+child$/);
+		expect(childRows(collapsed)[1]).toMatch(/└ badges#0\s/);
+		expect(collapsed).toContain('… 25 more');
+		expect(collapsed).not.toContain('press e');
+		expect(collapsed).toContain('31 injections · 29 mounted · 1 collecting · 1 failed');
+
+		const expanded = removeColor(renderInjectionsTable(snapshot, { expanded: true }));
+		expect(childRows(expanded)).toHaveLength(20);
+		expect(expanded).toContain('… 10 more');
 	});
 
 	it('waits for the Runtime Session to reconnect', () => {

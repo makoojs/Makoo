@@ -24,6 +24,7 @@
     "noUncheckedSideEffectImports": true
   },
   "include": [
-    "vite.config.ts"
+    "vitest.config.ts",
+    "packages/*/vitest.config.ts"
   ]
 }

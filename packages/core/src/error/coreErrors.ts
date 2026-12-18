@@ -1,15 +1,33 @@
+import type { UnresolvedAdapterTag } from '../adapter/adapterTag';
 import { defineMakooErrors, type MakooErrorsFor, type MakooErrorTable } from './defineMakooErrors';
 
 const coreErrorTable = {
 	// configuration：声明错误在批处理开始前抛出；setup 内的误用在调用处同步抛出
+	MAKOO_ADAPTER_UNRESOLVED: {
+		category: 'configuration',
+		message: (
+			d: { name: string } & (UnresolvedAdapterTag | { readonly status: 'untagged' })
+		) => {
+			const prefix = `Cannot determine the adapter for "${d.name}"`;
+			switch (d.status) {
+				case 'untagged':
+					return `${prefix}: its component was not tagged by makoo(). Export it from a .vue/.svelte/.tsx/.jsx file, or set "adapter" explicitly.`;
+				case 'ambiguous':
+					return `${prefix}: "${d.file}" imports both ${d.frameworks.join(' and ')}. Set "adapter" explicitly.`;
+				case 'unsupported':
+					return `${prefix}: "${d.file}" is a ${d.framework} component and Makoo has no ${d.framework} adapter. Set "adapter" to a ${d.framework} adapter.`;
+				case 'not-installed':
+					return `${prefix}: "${d.file}" is a ${d.framework} component but ${d.package} is not installed. Install it or set "adapter" explicitly.`;
+			}
+		}
+	},
 	MAKOO_CALL_OUTSIDE_MATCH: {
 		category: 'configuration',
-		message: (d: { call: 'bind' | 'mount' }) =>
-			`${d.call}() must be called synchronously inside a match callback`
+		message: (d: { call: 'bind' }) => `${d.call}() must be called synchronously inside forEach`
 	},
 	MAKOO_CALL_OUTSIDE_SETUP: {
 		category: 'configuration',
-		message: (d: { call: 'bind' | 'launch' | 'match' | 'mount' | 'onCleanup' }) =>
+		message: (d: { call: 'bind' | 'forEach' | 'launch' | 'match' | 'mount' | 'onCleanup' }) =>
 			`${d.call}() must be called synchronously inside a setup`
 	},
 	MAKOO_DECLARATION_INVALID: {
@@ -27,6 +45,16 @@ const coreErrorTable = {
 	},
 
 	// control：当前状态下不允许的调用，抛出
+	MAKOO_ATTACHED_LISTENER_NOT_FOUND: {
+		category: 'control',
+		message: (d: { name: string; listener: string }) =>
+			`Unknown attached listener "${d.listener}" in "${d.name}"`
+	},
+	MAKOO_CALL_INSIDE_SCOPE_CALLBACK: {
+		category: 'control',
+		message: (d: { call: 'apply' | 'start' | 'stop' | 'remove' | 'dispose' }) =>
+			`${d.call}() cannot be called inside a mount, unmount, or cleanup`
+	},
 	MAKOO_INJECTION_NOT_FOUND: {
 		category: 'control',
 		message: (d: { name: string }) => `Unknown injection "${d.name}"`
@@ -40,8 +68,7 @@ const coreErrorTable = {
 		message: () => 'Core instance is disposed'
 	},
 
-	// execution：执行失败，写入注入的 lastError（Child 写入自己的 lastError 并发 diagnostic，
-	// 组的 lastError 不变）
+	// execution：执行失败，写入注入的 lastError（Child 写入自己的 lastError，组的 lastError 不变）
 	MAKOO_ATTACHED_LISTENER_FAILED: {
 		category: 'execution',
 		message: (d: { name: string; listener: string }) =>

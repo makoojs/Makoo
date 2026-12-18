@@ -8,8 +8,9 @@ describe('host listener waiting and recovery', () => {
 		vi.useFakeTimers();
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 	});
-	afterEach(() => {
+	afterEach(async () => {
 		for (const handle of handles.splice(0)) handle.remove();
+		await vi.advanceTimersByTimeAsync(0);
 		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
 		vi.useRealTimers();
@@ -26,11 +27,11 @@ describe('host listener waiting and recovery', () => {
 		const handle = core.listener('play');
 		handles.push(handle);
 		const budget = timeout ?? 15000;
-		vi.advanceTimersByTime(budget - 1);
+		await vi.advanceTimersByTimeAsync(budget - 1);
 		document.body.append(document.createElement('div'));
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		expect(handle.status).toBe('waiting');
-		vi.advanceTimersByTime(1);
+		await vi.advanceTimersByTimeAsync(1);
 		expect(handle.status).toBe('failed');
 		expect(handle.lastError).toMatchObject({
 			code: 'MAKOO_TARGET_WAIT_TIMEOUT',
@@ -40,7 +41,7 @@ describe('host listener waiting and recovery', () => {
 		const button = document.createElement('button');
 		button.className = 'host';
 		document.body.append(button);
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		button.click();
 		expect(callback).not.toHaveBeenCalled();
 		expect(handle.status).toBe('failed');
@@ -76,19 +77,21 @@ describe('host listener waiting and recovery', () => {
 		handles.push(handle);
 		const changes: string[] = [];
 		handle.subscribe(() => changes.push(handle.status));
-		vi.advanceTimersByTime(100);
+		await vi.advanceTimersByTimeAsync(100);
 		parent.remove();
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		first.click();
 		expect(callback).not.toHaveBeenCalled();
 		expect(handle.status).toBe(reinject ? 'waiting' : 'failed');
 		const second = first.cloneNode() as HTMLButtonElement;
 		document.body.append(second);
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		second.click();
 		expect(callback).toHaveBeenCalledTimes(reinject ? 1 : 0);
 		expect(core.listener('play')).toBe(handle);
-		expect(changes).toEqual(reinject ? ['waiting', 'bound'] : ['failed']);
+		expect(changes).toEqual(
+			reinject ? ['waiting', 'bound'] : ['waiting', 'stopping', 'failed']
+		);
 	});
 
 	it('preserves a connected target through same-batch moves and selector or content changes', async () => {
@@ -109,7 +112,7 @@ describe('host listener waiting and recovery', () => {
 		document.body.append(button);
 		button.className = 'renamed';
 		button.textContent = 'changed';
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		button.click();
 		expect(callback).toHaveBeenCalledOnce();
 		expect(handle.status).toBe(snapshot);
@@ -132,22 +135,22 @@ describe('host listener waiting and recovery', () => {
 		]);
 		const handle = core.listener('play');
 		handles.push(handle);
-		vi.advanceTimersByTime(90);
+		await vi.advanceTimersByTimeAsync(90);
 		const button = document.createElement('button');
 		button.className = 'host';
 		document.body.append(button);
-		await Promise.resolve();
-		vi.advanceTimersByTime(1000);
+		await vi.advanceTimersByTimeAsync(0);
+		await vi.advanceTimersByTimeAsync(1000);
 		button.remove();
-		await Promise.resolve();
-		vi.advanceTimersByTime(99);
+		await vi.advanceTimersByTimeAsync(0);
+		await vi.advanceTimersByTimeAsync(99);
 		expect(handle.status).toBe('waiting');
-		vi.advanceTimersByTime(1);
+		await vi.advanceTimersByTimeAsync(1);
 		expect(handle.status).toBe('failed');
 		expect(vi.getTimerCount()).toBe(0);
 		document.body.append(button);
-		await Promise.resolve();
-		vi.advanceTimersByTime(1000);
+		await vi.advanceTimersByTimeAsync(0);
+		await vi.advanceTimersByTimeAsync(1000);
 		button.click();
 		expect(callback).not.toHaveBeenCalled();
 		expect(handle.status).toBe('failed');
@@ -168,7 +171,7 @@ describe('host listener waiting and recovery', () => {
 		button.className = 'host';
 		document.body.append(button);
 		handle[operation]();
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		button.click();
 		expect(callback).not.toHaveBeenCalled();
 		expect(handle.status).toBe('idle');
@@ -213,13 +216,15 @@ describe('host listener waiting and recovery', () => {
 		expect(observers).toHaveLength(2);
 		const disconnects = vi.mocked(observers[0].disconnect).mock.calls.length;
 		first.listener('waiting').stop();
+		await vi.advanceTimersByTimeAsync(0);
 		expect(vi.mocked(observers[0].disconnect).mock.calls.length).toBe(disconnects);
 		button.click();
 		expect(callback).toHaveBeenCalledOnce();
 		first.listener('bound').stop();
+		await vi.advanceTimersByTimeAsync(0);
 		expect(vi.mocked(observers[0].disconnect).mock.calls.length).toBe(disconnects + 1);
 		button.id = 'later';
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		expect(second.listener('waiting').status).toBe('bound');
 		second.listener('waiting').stop();
 		expect(vi.getTimerCount()).toBe(0);
@@ -235,7 +240,7 @@ describe('host listener waiting and recovery', () => {
 		handles.push(core.listener('a'), core.listener('b'));
 		const query = vi.spyOn(document, 'querySelectorAll');
 		for (let index = 0; index < 5; index++) document.body.append(document.createElement('div'));
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		expect(query.mock.calls.map(([selector]) => selector)).toEqual(['#a', '#b']);
 		expect(vi.getTimerCount()).toBe(2);
 	});
@@ -259,9 +264,10 @@ describe('host listener waiting and recovery', () => {
 		const b = document.createElement('button');
 		b.id = 'second';
 		document.body.append(a, b);
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		a.click();
 		b.click();
+		await vi.advanceTimersByTimeAsync(0);
 		expect(firstCallback).toHaveBeenCalledOnce();
 		expect(secondCallback).not.toHaveBeenCalled();
 		expect(second.status).toBe('idle');
@@ -290,16 +296,16 @@ describe('host listener waiting and recovery', () => {
 		const c = document.createElement('button');
 		c.id = 'c';
 		document.body.append(b, c);
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		b.remove();
-		await Promise.resolve();
-		vi.advanceTimersByTime(100);
+		await vi.advanceTimersByTimeAsync(0);
+		await vi.advanceTimersByTimeAsync(100);
 		expect(core.listener('a').status).toBe('idle');
 		expect(core.listener('b').status).toBe('failed');
 		expect(core.listener('c').status).toBe('bound');
 		const replacement = c.cloneNode() as HTMLButtonElement;
 		c.replaceWith(replacement);
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		c.click();
 		replacement.click();
 		expect(callbacks[2]).toHaveBeenCalledOnce();
@@ -321,10 +327,10 @@ describe('host listener waiting and recovery', () => {
 			if (handle.status === 'waiting') handle.stop();
 		});
 		button.remove();
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		const replacement = button.cloneNode() as HTMLButtonElement;
 		document.body.append(replacement);
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		replacement.click();
 		expect(callback).not.toHaveBeenCalled();
 		expect(handle.status).toBe('idle');
@@ -343,11 +349,12 @@ describe('host listener waiting and recovery', () => {
 		]);
 		const handle = core.listener('play');
 		handles.push(handle);
+		await vi.waitFor(() => expect(handle.status).toBe('failed'), { interval: 1 });
 		expect(handle.status).toBe('failed');
 		const button = document.createElement('button');
 		button.className = 'host';
 		document.body.append(button);
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		button.click();
 		expect(callback).not.toHaveBeenCalled();
 		expect(handle.status).toBe('failed');
@@ -361,12 +368,12 @@ describe('host listener waiting and recovery', () => {
 		]);
 		const handle = core.listener('play');
 		handles.push(handle);
-		vi.advanceTimersByTime(99);
+		await vi.advanceTimersByTimeAsync(99);
 		handle.stop();
 		handle.start();
-		vi.advanceTimersByTime(1);
+		await vi.advanceTimersByTimeAsync(1);
 		expect(handle.status).toBe('waiting');
-		vi.advanceTimersByTime(99);
+		await vi.advanceTimersByTimeAsync(99);
 		expect(handle.status).toBe('failed');
 		expect(vi.getTimerCount()).toBe(0);
 	});
@@ -393,7 +400,7 @@ describe('host listener waiting and recovery', () => {
 		handles.push(handle);
 		button.click();
 		button.replaceWith(button.cloneNode());
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		const snapshot = handle.status;
 		reject(new Error('old execution'));
 		await Promise.resolve();
@@ -414,11 +421,11 @@ describe('host listener waiting and recovery', () => {
 		const first = document.createElement('button');
 		first.className = 'host';
 		document.body.append(first);
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		expect(handle.status).toBe('bound');
 		const second = first.cloneNode() as HTMLButtonElement;
 		document.body.append(second);
-		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
 		first.click();
 		second.click();
 		expect(callback).toHaveBeenCalledOnce();

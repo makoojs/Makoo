@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanupTempProjects, trackProject, withCwd } from './utils/tempProject';
 
 const execSyncMock = vi.fn();
+const { generateProjectMock } = vi.hoisted(() => ({
+	generateProjectMock: vi.fn()
+}));
 
 vi.mock('node:child_process', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('node:child_process')>();
@@ -14,6 +17,14 @@ vi.mock('node:child_process', async (importOriginal) => {
 			execSync: (...args: unknown[]) => execSyncMock(...args)
 		},
 		execSync: (...args: unknown[]) => execSyncMock(...args)
+	};
+});
+
+vi.mock('../src/template', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../src/template')>();
+	return {
+		...actual,
+		generateProject: generateProjectMock
 	};
 });
 
@@ -28,6 +39,7 @@ beforeEach(() => {
 	delete process.env.MAKOO_DEBUG_LOCAL_DEPS;
 	execSyncMock.mockReset();
 	execSyncMock.mockReturnValue(Buffer.from(''));
+	generateProjectMock.mockReset();
 });
 
 function mockProjectPrompts(projectName: string, directoryAction?: 'cancel' | 'remove' | 'ignore') {
@@ -59,7 +71,6 @@ describe('createMakoo', () => {
 			'existing-project/keep.txt': 'keep'
 		});
 		const prompts = mockProjectPrompts('existing-project', 'cancel');
-		const generateVueTemplate = vi.fn();
 		const exitSignal = Object.assign(new Error('exit'), { name: 'ExitPromptError' });
 		const exitSpy = vi
 			.spyOn(process, 'exit')
@@ -71,8 +82,6 @@ describe('createMakoo', () => {
 		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
 		vi.doMock('@inquirer/prompts', () => prompts);
-		vi.doMock('../src/template/vue-template', () => ({ generateVueTemplate }));
-		vi.doMock('../src/template/react-template', () => ({ generateReactTemplate: vi.fn() }));
 
 		await withCwd(root, async () => {
 			const { createMakoo } = await import('../src/index');
@@ -80,7 +89,7 @@ describe('createMakoo', () => {
 		});
 
 		expect(exitSpy).toHaveBeenCalledWith(0);
-		expect(generateVueTemplate).not.toHaveBeenCalled();
+		expect(generateProjectMock).not.toHaveBeenCalled();
 		expect(existsSync(path.join(root, 'existing-project', 'keep.txt'))).toBe(true);
 		expect(logSpy).toHaveBeenCalledWith('\x1b[31m\n❌ Operation cancelled.\x1b[0m');
 		expect(errorSpy).not.toHaveBeenCalled();
@@ -91,24 +100,24 @@ describe('createMakoo', () => {
 			'remove-project/keep.txt': 'keep'
 		});
 		const prompts = mockProjectPrompts('remove-project', 'remove');
-		const generateVueTemplate = vi.fn();
 
 		vi.doMock('@inquirer/prompts', () => prompts);
-		vi.doMock('../src/template/vue-template', () => ({ generateVueTemplate }));
-		vi.doMock('../src/template/react-template', () => ({ generateReactTemplate: vi.fn() }));
 
 		await withCwd(root, async () => {
 			const { createMakoo } = await import('../src/index');
 			await createMakoo();
 		});
 
-		expect(generateVueTemplate).toHaveBeenCalledWith(
-			expect.objectContaining({
-				projectName: 'remove-project',
-				dependencyMode: 'npm',
-				framework: 'Vue'
-			})
-		);
+		expect(generateProjectMock).toHaveBeenCalledWith({
+			projectName: 'remove-project',
+			scriptName: 'remove-project',
+			version: '0.0.1',
+			nameSpace: 'npm/makoo',
+			userScriptMatch: 'https://www.google.com/',
+			variant: 'ts',
+			framework: 'Vue',
+			dependencyMode: 'npm'
+		});
 		expect(existsSync(path.join(root, 'remove-project', 'keep.txt'))).toBe(false);
 	});
 
@@ -117,27 +126,28 @@ describe('createMakoo', () => {
 			'ignore-project/keep.txt': 'keep'
 		});
 		const prompts = mockProjectPrompts('ignore-project', 'ignore');
-		const generateVueTemplate = vi.fn((data: { projectName: string }) => {
+		generateProjectMock.mockImplementation((data: { projectName: string }) => {
 			const generatedPath = path.join(root, data.projectName, 'generated.txt');
 			writeFileSync(generatedPath, 'generated', 'utf-8');
 		});
 
 		vi.doMock('@inquirer/prompts', () => prompts);
-		vi.doMock('../src/template/vue-template', () => ({ generateVueTemplate }));
-		vi.doMock('../src/template/react-template', () => ({ generateReactTemplate: vi.fn() }));
 
 		await withCwd(root, async () => {
 			const { createMakoo } = await import('../src/index');
 			await createMakoo();
 		});
 
-		expect(generateVueTemplate).toHaveBeenCalledWith(
-			expect.objectContaining({
-				projectName: 'ignore-project',
-				dependencyMode: 'npm',
-				framework: 'Vue'
-			})
-		);
+		expect(generateProjectMock).toHaveBeenCalledWith({
+			projectName: 'ignore-project',
+			scriptName: 'ignore-project',
+			version: '0.0.1',
+			nameSpace: 'npm/makoo',
+			userScriptMatch: 'https://www.google.com/',
+			variant: 'ts',
+			framework: 'Vue',
+			dependencyMode: 'npm'
+		});
 		expect(readFileSync(path.join(root, 'ignore-project', 'keep.txt'), 'utf-8')).toBe('keep');
 		expect(readFileSync(path.join(root, 'ignore-project', 'generated.txt'), 'utf-8')).toBe(
 			'generated'
@@ -166,8 +176,6 @@ describe('createMakoo', () => {
 		execSyncMock.mockImplementation(() => {
 			throw new Error('command not found');
 		});
-		vi.doMock('../src/template/vue-template', () => ({ generateVueTemplate: vi.fn() }));
-		vi.doMock('../src/template/react-template', () => ({ generateReactTemplate: vi.fn() }));
 
 		await withCwd(root, async () => {
 			const { createMakoo } = await import('../src/index');
@@ -195,8 +203,6 @@ describe('createMakoo', () => {
 		const root = await trackProject({});
 		const prompts = mockProjectPrompts('bun-project');
 		vi.doMock('@inquirer/prompts', () => prompts);
-		vi.doMock('../src/template/vue-template', () => ({ generateVueTemplate: vi.fn() }));
-		vi.doMock('../src/template/react-template', () => ({ generateReactTemplate: vi.fn() }));
 
 		await withCwd(root, async () => {
 			const { createMakoo } = await import('../src/index');
@@ -215,8 +221,6 @@ describe('createMakoo', () => {
 		const root = await trackProject({});
 		const prompts = mockProjectPrompts('cmd-lookup-project');
 		vi.doMock('@inquirer/prompts', () => prompts);
-		vi.doMock('../src/template/vue-template', () => ({ generateVueTemplate: vi.fn() }));
-		vi.doMock('../src/template/react-template', () => ({ generateReactTemplate: vi.fn() }));
 
 		await withCwd(root, async () => {
 			const { createMakoo } = await import('../src/index');

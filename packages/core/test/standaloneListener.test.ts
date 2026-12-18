@@ -60,7 +60,7 @@ describe('standalone host listeners', () => {
 		original.remove();
 	});
 
-	it('publishes merged status changes to subscribers', () => {
+	it('publishes merged status changes to subscribers', async () => {
 		const core = createMakoo();
 		core.apply([listen({ name: 'play', listenAt: '.host', type: 'click', callback() {} })]);
 		const handle = core.listener('play');
@@ -70,13 +70,14 @@ describe('standalone host listeners', () => {
 		});
 		expect(handle.status).toBe('bound');
 		handle.stop();
-		expect(handle.status).toBe('idle');
 		handle.stop();
 		handle.start();
-		expect(statuses).toEqual(['idle', 'bound']);
+		await vi.waitFor(() => expect(handle.status).toBe('bound'), { interval: 1 });
+		expect(statuses).toEqual(['stopping', 'bound']);
 		unsubscribe();
 		handle.remove();
-		expect(statuses).toEqual(['idle', 'bound']);
+		await vi.waitFor(() => expect(handle.status).toBe('idle'), { interval: 1 });
+		expect(statuses).toEqual(['stopping', 'bound']);
 	});
 
 	it.each([
@@ -144,7 +145,7 @@ describe('standalone host listeners', () => {
 		core.listener('play').remove();
 	});
 
-	it('isolates a binding failure from other listeners in the same batch', () => {
+	it('isolates a binding failure from other listeners in the same batch', async () => {
 		const reported = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const core = createMakoo();
 		const [first, second] = document.querySelectorAll<HTMLButtonElement>('.host');
@@ -160,6 +161,7 @@ describe('standalone host listeners', () => {
 			listen({ name: 'healthy', listenAt: '#healthy', type: 'click', callback })
 		]);
 		const broken = core.listener('broken');
+		await vi.waitFor(() => expect(broken.status).toBe('failed'), { interval: 1 });
 		expect(broken.status).toBe('failed');
 		expect(broken.lastError).toMatchObject({
 			code: 'MAKOO_LISTENER_BIND_FAILED',
@@ -182,7 +184,7 @@ describe('standalone host listeners', () => {
 		core.listener('healthy').remove();
 	});
 
-	it('uses the declared event and capture phase and supplies the real host as this', () => {
+	it('uses the declared event and capture phase and supplies the real host as this', async () => {
 		const target = document.querySelector<HTMLButtonElement>('.host');
 		if (!target) throw new Error('missing fixture');
 		const child = document.createElement('span');
@@ -210,6 +212,9 @@ describe('standalone host listeners', () => {
 		expect(seen).toEqual(['host', 'child']);
 		expect(receiver).toBe(target);
 		core.listener('capture').stop();
+		await vi.waitFor(() => expect(core.listener('capture').status).toBe('idle'), {
+			interval: 1
+		});
 		child.dispatchEvent(new Event('custom'));
 		expect(seen).toEqual(['host', 'child', 'child']);
 		core.listener('capture').remove();
@@ -241,12 +246,13 @@ describe('standalone host listeners', () => {
 		await Promise.resolve();
 		expect(core.listener('play')).toBe(replacement);
 		expect(replacement.lastError).toBeUndefined();
+		await vi.waitFor(() => expect(replacement.status).toBe('bound'), { interval: 1 });
 		document.querySelector<HTMLButtonElement>('.host')?.click();
 		expect(callback).toHaveBeenCalledOnce();
 		replacement.remove();
 	});
 
-	it('does not let a subscriber failure interrupt cleanup or other subscribers', () => {
+	it('does not let a subscriber failure interrupt cleanup or other subscribers', async () => {
 		const reported = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const diagnostics: { code?: string; cause?: unknown }[] = [];
 		const core = createMakoo();
@@ -266,8 +272,12 @@ describe('standalone host listeners', () => {
 			statuses.push(handle.status);
 		});
 		handle.remove();
-		expect(statuses).toEqual(['idle']);
-		expect(diagnostics).toEqual([{ code: 'MAKOO_STATE_SUBSCRIBER_FAILED', cause }]);
+		await vi.waitFor(() => expect(handle.status).toBe('idle'), { interval: 1 });
+		expect(statuses).toEqual(['stopping', 'idle']);
+		expect(diagnostics).toEqual([
+			{ code: 'MAKOO_STATE_SUBSCRIBER_FAILED', cause },
+			{ code: 'MAKOO_STATE_SUBSCRIBER_FAILED', cause }
+		]);
 		expect(reported).toHaveBeenCalledWith(
 			expect.objectContaining({ code: 'MAKOO_STATE_SUBSCRIBER_FAILED' })
 		);
@@ -279,7 +289,7 @@ describe('standalone host listeners', () => {
 		unsubscribe();
 	});
 
-	it('binds the first host only and exposes a stable, restartable handle', () => {
+	it('binds the first host only and exposes a stable, restartable handle', async () => {
 		const callback = vi.fn();
 		const declaration = listen({ name: 'play', listenAt: '.host', type: 'click', callback });
 		const [first, second] = document.querySelectorAll<HTMLButtonElement>('.host');
@@ -296,6 +306,7 @@ describe('standalone host listeners', () => {
 		second.click();
 		expect(callback).toHaveBeenCalledTimes(1);
 		handle.stop();
+		await vi.waitFor(() => expect(handle.status).toBe('idle'), { interval: 1 });
 		expect(handle.status).toBe('idle');
 		first.click();
 		expect(callback).toHaveBeenCalledTimes(1);
@@ -303,6 +314,7 @@ describe('standalone host listeners', () => {
 		first.click();
 		expect(callback).toHaveBeenCalledTimes(2);
 		handle.remove();
+		await vi.waitFor(() => expect(handle.status).toBe('idle'), { interval: 1 });
 		first.click();
 		expect(callback).toHaveBeenCalledTimes(2);
 		expect(() => core.listener('play')).toThrow(
@@ -313,7 +325,7 @@ describe('standalone host listeners', () => {
 		);
 	});
 
-	it('unregisters a stopped listener as soon as it is removed', () => {
+	it('unregisters a stopped listener as soon as it is removed', async () => {
 		const core = createMakoo();
 		core.apply([listen({ name: 'play', listenAt: '.host', type: 'click', callback() {} })]);
 		const handle = core.listener('play');
@@ -324,9 +336,10 @@ describe('standalone host listeners', () => {
 		);
 		expect(handle.stop()).toBeUndefined();
 		expect(handle.remove()).toBeUndefined();
+		await vi.waitFor(() => expect(handle.status).toBe('idle'), { interval: 1 });
 	});
 
-	it('frees the name when remove() fails to unbind; a re-apply skips the residue-locked host', () => {
+	it('frees the name when remove() fails to unbind; a re-apply skips the residue-locked host', async () => {
 		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const [first, second] = document.querySelectorAll<HTMLButtonElement>('.host');
 		const stale = vi.fn();
@@ -339,6 +352,7 @@ describe('standalone host listeners', () => {
 
 		handle.remove();
 
+		await vi.waitFor(() => expect(handle.status).toBe('failed'), { interval: 1 });
 		expect(handle.status).toBe('failed');
 		expect(handle.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
 		expect(() => core.listener('play')).toThrow(

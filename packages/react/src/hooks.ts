@@ -1,11 +1,12 @@
-import type {
-	ChildInjection,
-	ComponentInjection,
-	ListenerInjection,
-	ListenerStatus,
-	MountedInjection
+import {
+	type ChildInjection,
+	type ComponentInjection,
+	coreErrors,
+	type ListenerInjection,
+	type ListenerStatus,
+	type MountedInjection
 } from '@makoojs/core';
-import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
+import { createContext, useContext, useMemo, useState, useSyncExternalStore } from 'react';
 import { reactErrors } from './error';
 
 type MakooComponentContextValue = {
@@ -51,17 +52,17 @@ export function useInjection(): MountedInjection {
 /**
  * Returns an attached listener's name and reactive status.
  *
- * @throws `MAKOO_REACT_LISTENER_NOT_FOUND` when the name is missing or called inside a Child.
+ * @throws `MAKOO_ATTACHED_LISTENER_NOT_FOUND` when the name is missing or called inside a Child.
  * @throws `MAKOO_REACT_HOOK_OUTSIDE_COMPONENT` without a Makoo React adapter context.
  */
 export function useAttachedListener(name: string): ReactAttachedListener {
 	const { injection } = useComponentContext();
 	const listener = injection.kind === 'component' ? injection.attachedListeners[name] : undefined;
 	if (!listener) {
-		throw reactErrors.createThrowable('MAKOO_REACT_LISTENER_NOT_FOUND', {
+		throw coreErrors.createThrowable('MAKOO_ATTACHED_LISTENER_NOT_FOUND', {
 			details: {
-				name,
-				injection: injection.name
+				name: injection.name,
+				listener: name
 			}
 		});
 	}
@@ -76,12 +77,20 @@ export function useAttachedListener(name: string): ReactAttachedListener {
 /**
  * Returns a standalone listener with reactive status and lastError and its core commands.
  *
- * @throws `MAKOO_INJECTION_NOT_FOUND` when no standalone listener has that name.
+ * The lookup happens on the first call and again only when `name` changes. After removal, the view
+ * keeps following that registration: its `start()` throws `MAKOO_INJECTION_REMOVED`.
+ *
+ * @throws `MAKOO_INJECTION_NOT_FOUND` when no standalone listener has that name at lookup.
  * @throws `MAKOO_REACT_HOOK_OUTSIDE_COMPONENT` without a Makoo React adapter context.
  */
 export function useListener(name: string): ReactListener {
 	const { listener } = useComponentContext();
-	const found = listener(name);
+	const [resolved, setResolved] = useState(() => ({ name, found: listener(name) }));
+	let found = resolved.found;
+	if (resolved.name !== name) {
+		found = listener(name);
+		setResolved({ name, found });
+	}
 	const status = useSyncExternalStore(
 		found.subscribe,
 		() => found.status,

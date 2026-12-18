@@ -9,6 +9,8 @@ const packageToVersionKey = {
 	'@makoojs/cli': 'cli',
 	'@makoojs/vue': 'vue',
 	'@makoojs/react': 'react',
+	'@makoojs/preact': 'preact',
+	'@makoojs/svelte': 'svelte',
 	'@makoojs/create-makoo': 'create-makoo'
 };
 

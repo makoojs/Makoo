@@ -4,14 +4,14 @@
     "noEmit": false,
     "declaration": true,
     "emitDeclarationOnly": true,
-    "rootDir": "src",
     "tsBuildInfoFile": "../../node_modules/.tmp/tsconfig.package-cli.tsbuildinfo",
     "paths": {
       "@makoojs/core": ["../core"]
     }
   },
   "include": [
-    "src/**/*.ts"
+    "src/**/*.ts",
+    "test/**/*.ts"
   ],
   "exclude": [
     "dist",

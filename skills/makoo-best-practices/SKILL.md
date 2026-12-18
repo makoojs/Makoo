@@ -1,6 +1,6 @@
 ---
 name: makoo-best-practices
-description: Use when building, reviewing, or refactoring Makoo-powered userscript projects and an agent needs high-level guidance for browser entries, injections, host listeners, framework adapters, DOM mounting, reinjection, HMR, or Vue plugin setup.
+description: Use when building, reviewing, or refactoring Makoo-powered userscript projects and an agent needs high-level guidance for browser entries, injections, host listeners, framework adapters (Vue, React, Preact, Svelte), DOM mounting, reinjection, HMR, or Vue plugin setup.
 license: MIT
 ---
 
@@ -12,7 +12,7 @@ Do not use this skill for developing the Makoo framework/monorepo itself; use th
 
 ## Core Rule
 
-`createMakoo()`, adapter imports, `inject()`, and `listen()` provide runtime composition, while framework components contain the product UI. A project may organize the related files like this:
+`createMakoo()`, `inject()`, `injectEach()`, and `listen()` handle runtime composition, while framework components own the UI. A project typically organizes files like this:
 
 ```txt
 src
@@ -23,15 +23,14 @@ src
         `-- style.css
 ```
 
-Create a Core Instance, import the adapter objects in use, declare injections with `inject()` and `listen()`, then hand them to `apply()`. Point `makoo({ entry })` at the chosen application module.
+Create a Core Instance, declare injections with `inject()`, `injectEach()`, and `listen()`, then pass them to `apply()`. Point `makoo({ entry })` at the application module.
 
-Do not use `querySelector()` plus `appendChild()` and framework mount calls as the primary injection flow. Small DOM reads inside components are still appropriate for measurement, focus management, or host-page interop.
+Do not use `querySelector()` plus `appendChild()` and framework mount calls as the primary injection flow. Small DOM reads inside components are still fine for measurement, focus management, or host-page interop.
 
 ## Compose Injections Explicitly
 
 ```ts
 import { createMakoo, inject, listen } from '@makoojs/core';
-import { reactAdapter } from '@makoojs/react';
 import ToolbarButton from './injections/toolbar-button/App';
 
 const core = createMakoo();
@@ -40,7 +39,6 @@ core.apply([
 	inject({
 		name: 'toolbar-button',
 		injectAt: '.toolbar',
-		adapter: reactAdapter,
 		component: ToolbarButton,
 		timeout: 5000,
 		reinject: true,
@@ -62,11 +60,11 @@ core.apply([
 ]);
 ```
 
-Keep `name` stable. Put wait duration in `timeout`, recovery in `reinject`, and component-owned host listeners in `listeners`. Standalone listeners use `listen()` directly in `apply()`.
+Keep `name` stable. Put wait duration in `timeout`, recovery in `reinject`, and component-owned host listeners in `listeners`. Standalone listeners go directly in `apply()` via `listen()`.
 
-When the same component goes on every matching element (list rows, comments, cards), use `injectEach({ name, injectAt, adapter: reactAdapter, component, props })` with the imported adapter object instead of looping `inject()` or observing the DOM yourself. It mounts current and later matches, has no `timeout` / `reinject` / `listeners`, and each mounted component controls only its own Child Injection.
+When the same component belongs on every matching element (list rows, comments, cards), use `injectEach({ name, injectAt, component, props })` instead of looping `inject()` or running your own `MutationObserver`. It mounts current and later matches, has no `timeout` / `reinject` / `listeners`, and each mounted component controls only its own Child Injection.
 
-Control and status live on the instance: `core.injection(name)` for Components and Each Injections (narrow by `kind`) and `core.listener(name)` for Standalone Listeners. Inside a mounted component, use `useInjection()` to stop the owning injection and, for a top-level Component, remove it; use `useAttachedListener(name)` for an attached listener's status and `useListener(name)` for standalone listener controls and reactive state.
+Control and status live on the instance: `core.injection(name)` for Components and Each Injections (narrow by `kind`) and `core.listener(name)` for Standalone Listeners. Inside a mounted component, use `useInjection()` to stop the owning injection (and remove it for a top-level Component), `useAttachedListener(name)` for an attached listener's status, and `useListener(name)` for standalone listener controls and reactive state.
 
 ## Put Component Logic In Framework Files
 
@@ -76,30 +74,31 @@ Keep component state, effects, event handling, rendering, and UI composition in 
 
 Keep imperative DOM creation out of runtime composition code.
 
-## Choose Framework Adapters
+## Framework Adapters
 
-Import the adapter object for each framework and pass it directly in the matching declaration:
+When building with `makoo()` from `@makoojs/cli`, exported components from Vue, React, Preact, and Svelte are wired to their matching adapter (`@makoojs/vue`, `@makoojs/react`, `@makoojs/preact`, or `@makoojs/svelte`) automatically at build time. Mixed-framework projects work the same way as long as each framework's dependency, adapter package, and Vite plugin are installed:
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
-import { reactAdapter } from '@makoojs/react';
-import { vueAdapter } from '@makoojs/vue';
 import ReactPanel from './ReactPanel';
 import VuePanel from './VuePanel.vue';
 
 const core = createMakoo();
 core.apply([
-	inject({ name: 'vue-panel', injectAt: 'body', adapter: vueAdapter, component: VuePanel }),
-	inject({
-		name: 'react-panel',
-		injectAt: '.toolbar',
-		adapter: reactAdapter,
-		component: ReactPanel
-	})
+	inject({ name: 'vue-panel', injectAt: 'body', component: VuePanel }),
+	inject({ name: 'react-panel', injectAt: '.toolbar', component: ReactPanel })
 ]);
 ```
 
-Do not call `createRoot`, `ReactDOM.render`, `createApp`, or `app.mount` as the primary injection flow. Mixed-framework projects import both adapter objects and need both framework dependencies and Vite plugins. Configure userscript external globals only when those dependencies are externalized.
+Pass `adapter` explicitly only when automatic detection cannot apply:
+
+- Building without `makoo()`, or with `autoAdapter: false`.
+- Using a custom `MountAdapter`.
+- Exporting a component indirectly (for example, a destructured export or one assigned after declaration), or importing runtimes from multiple frameworks in the same module.
+
+In those cases `inject()` and `injectEach()` throw `MAKOO_ADAPTER_UNRESOLVED` unless `adapter` is provided.
+
+Do not call framework mount APIs directly (`createApp`, `createRoot`, `render`, `mount`) as the primary injection flow. Configure userscript external globals only for dependencies that are actually externalized.
 
 ## Vue Plugin Setup
 
@@ -107,7 +106,7 @@ Register shared Vue plugins before `apply()`:
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
-import { VuePlugin, vueAdapter } from '@makoojs/vue';
+import { VuePlugin } from '@makoojs/vue';
 import { createPinia } from 'pinia';
 import Panel from './Panel.vue';
 
@@ -115,11 +114,11 @@ VuePlugin.use(createPinia());
 
 const core = createMakoo();
 core.apply([
-	inject({ name: 'panel', injectAt: 'body', adapter: vueAdapter, component: Panel })
+	inject({ name: 'panel', injectAt: 'body', component: Panel })
 ]);
 ```
 
-Import `VuePlugin` from `@makoojs/vue` so registration and the adapter use the same instance. Plugins registered after a mount do not retroactively install on already mounted apps. Use `VuePlugin.clear()` in tests or special runtimes when shared plugin state must be reset.
+Import `VuePlugin` from `@makoojs/vue` so registration and the adapter share the same instance. Plugins registered after a mount do not retroactively install on already mounted apps. Use `VuePlugin.clear()` in tests or special runtimes when shared plugin state must be reset.
 
 ## Keep URL And DOM Rules Separate
 
@@ -144,7 +143,7 @@ Do not use `timeout` as a retry loop. Do not enable `reinject` everywhere by def
 
 Makoo does not manage HMR. Leave cleanup to Vite and the framework plugins:
 
-- Editing a Vue SFC or a React Fast Refresh boundary updates in place; the entry does not re-run.
+- Editing a framework component updates in place through the framework's Vite plugin; the entry does not re-run.
 - Editing the entry or a non-boundary module triggers a full page reload; the old Core Instance dies with the page.
 
 Do not add `import.meta.hot.dispose(() => core.dispose())` in the normal entry. Only dispose manually if you opt into a custom `import.meta.hot.accept()` boundary that recreates the Core Instance.
@@ -154,10 +153,11 @@ Restart the dev server for Vite plugin, alias, or package-resolution changes.
 ## Review Checklist
 
 - `makoo({ entry })` points to the intended application module.
-- The entry creates a Core Instance, imports adapter objects, and calls `apply()`; components own UI behavior.
-- Injections use `name`, an adapter object, `component`, and top-level `timeout` / `reinject` / `listeners`.
+- The entry creates a Core Instance and calls `apply()`; components own UI behavior.
+- Injections use `name`, `component`, and top-level `timeout` / `reinject` / `listeners`.
+- Explicit `adapter` is passed only when building outside `makoo()`, using `autoAdapter: false`, exporting indirectly, or supplying a custom adapter.
 - Per-element repeated UI uses `injectEach()`.
-- React and Vue mounting passes the corresponding adapter objects through declarations.
+- Mixed-framework projects have each framework's dependency, adapter package, and Vite plugin configured.
 - Listener `capture` is chosen deliberately and explicit `false` is preserved.
 - Callbacks stay browser-bundleable.
 - `monkey.userscript.match` covers every target page.

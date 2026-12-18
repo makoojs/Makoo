@@ -1,4 +1,9 @@
-import type { ComponentEachStatus, ComponentStatus, ListenerStatus } from '@makoojs/core';
+import type {
+	ChildStatus,
+	ComponentEachStatus,
+	ComponentStatus,
+	ListenerStatus
+} from '@makoojs/core';
 
 /** Transport endpoint handed to the page runtime; token travels in the ws query. */
 export type DevEndpoint = {
@@ -25,9 +30,10 @@ export type AttachedListenerSnapshot = {
 	status: ListenerStatus;
 };
 
-/** One anonymous Child Injection under an Each Injection, in document order. */
+/** One Child Injection under an Each Injection, in the order of the Each's `children`. */
 export type ChildSnapshot = {
-	status: ComponentStatus;
+	name: string;
+	status: ChildStatus;
 	lastError?: SerializedMakooError;
 };
 

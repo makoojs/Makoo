@@ -102,15 +102,28 @@ describe('makooDev', () => {
 		expect(() => makooDev({ host: '192.168.1.10' })).not.toThrow();
 	});
 
-	it('leaves makoo() responsible only for vite-plugin-monkey', () => {
+	it('adds the adapter tag plugin before vite-plugin-monkey', () => {
 		const plugins = makoo({
 			entry: './src/main.ts',
 			app: { name: 'plugin-test', version: '0.0.1' },
 			monkey: {}
 		});
 
+		expect(plugins[0]?.name).toBe('makoo:adapter-tag');
 		expect(plugins.some((plugin) => plugin.name === 'monkey:config')).toBe(true);
 		expect(plugins.some((plugin) => plugin.name === 'makoo:dev')).toBe(false);
+	});
+
+	it('leaves out the adapter tag plugin when autoAdapter is false', () => {
+		const plugins = makoo({
+			entry: './src/main.ts',
+			app: { name: 'plugin-test', version: '0.0.1' },
+			monkey: {},
+			autoAdapter: false
+		});
+
+		expect(plugins.some((plugin) => plugin.name === 'makoo:adapter-tag')).toBe(false);
+		expect(plugins.some((plugin) => plugin.name === 'monkey:config')).toBe(true);
 	});
 
 	it('resolves the public Core entry through Vite before returning its virtual module', async () => {

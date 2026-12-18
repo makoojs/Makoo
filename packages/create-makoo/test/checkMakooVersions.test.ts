@@ -11,6 +11,8 @@ describe('check-makoo-versions', () => {
 				{ name: '@makoojs/cli', newVersion: '0.3.2' },
 				{ name: '@makoojs/vue', newVersion: '0.1.2' },
 				{ name: '@makoojs/react', newVersion: '0.1.2' },
+				{ name: '@makoojs/preact', newVersion: '0.1.3' },
+				{ name: '@makoojs/svelte', newVersion: '0.1.4' },
 				{ name: '@makoojs/create-makoo', newVersion: '0.1.4' }
 			])
 		).toEqual({
@@ -18,6 +20,8 @@ describe('check-makoo-versions', () => {
 			cli: '^0.3.2',
 			vue: '^0.1.2',
 			react: '^0.1.2',
+			preact: '^0.1.3',
+			svelte: '^0.1.4',
 			'create-makoo': '^0.1.4'
 		});
 	});

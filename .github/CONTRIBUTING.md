@@ -1,18 +1,16 @@
 # Contributing Guide
 
-Thank you for contributing to Makoo. This guide explains the basic workflow to
-follow before submitting changes. More detailed collaboration rules will be
-added as they are confirmed.
+Welcome to Makoo. This guide covers the day-to-day workflow and conventions to keep in mind before opening a PR.
 
-## Development Environment
+## Setup
 
-This repository uses pnpm workspace to manage the monorepo.
+Makoo is a pnpm workspace monorepo:
 
 ```bash
 pnpm install
 ```
 
-Common commands:
+Commands you will use most often:
 
 ```bash
 pnpm build
@@ -24,69 +22,43 @@ pnpm changeset
 ## Project Structure
 
 - `packages/core`: framework-agnostic runtime core.
-- `packages/cli`: CLI, config resolution, Vite integration, and userscript integration.
+- `packages/cli`: CLI commands, config resolution, Vite plugins, and userscript integration.
+- `packages/vue`: Vue adapter and `VuePlugin`.
 - `packages/react`: React adapter.
-- `packages/vue`: Vue adapter and Vue plugin.
-- `packages/create-makoo`: project scaffolding.
-- `apps/docs-website`: documentation website.
+- `packages/preact`: Preact adapter.
+- `packages/svelte`: Svelte adapter.
+- `packages/create-makoo`: interactive project scaffold.
+- `apps/docs-website`: VitePress documentation site.
 
-When implementing changes, keep code within the existing responsibility
-boundaries. Do not put framework-specific logic into `packages/core`.
+Keep changes inside the package that owns the responsibility. Framework-specific code does not belong in `packages/core`.
 
-## Before Opening a Pull Request
+## Local Checks
 
-Before opening a Pull Request, complete the required local verification for the
-type of change.
+Run the checks that match your change before opening a PR. CI runs them too, so catching issues locally saves a round trip.
 
-Code changes must run at least:
+For any code change, run at least:
 
 ```bash
 pnpm test
 ```
 
-Changes involving public APIs, CLI behavior, build outputs, export fields, or
-package dependencies must run:
+If you touched public APIs, CLI behavior, build outputs, `exports`, or package dependencies, build first:
 
 ```bash
 pnpm build
 pnpm test
 ```
 
-Documentation changes must run:
+If you edited documentation, build the site and open it locally with `pnpm docs:dev` to check layout, navigation, and links:
 
 ```bash
 pnpm docs:build
-```
-
-Documentation changes also require manually checking the rendered page to
-confirm that the final result matches the purpose of the change. You can use:
-
-```bash
 pnpm docs:dev
 ```
 
-CI runs build, tests, and documentation build for Pull Requests, but local
-verification is still required before submission.
-
 ## Branch Naming
 
-Branch naming is required. Use this format:
-
-```text
-<type>/<short-description>
-```
-
-Common types:
-
-- `feat`: new feature.
-- `fix`: bug fix.
-- `docs`: documentation change.
-- `test`: test-related change.
-- `refactor`: behavior-preserving refactor.
-- `chore`: tooling, config, dependency, or maintenance change.
-- `ci`: CI/CD-related change.
-
-Examples:
+Name branches as `<type>/<short-description>` in lowercase English with `-` between words:
 
 ```text
 feat/vue-plugin-options
@@ -95,17 +67,19 @@ docs/getting-started
 ci/changesets-release
 ```
 
-Use a short, clear, readable English description. Separate words with `-`.
+Common types:
 
-## Commit Message
+- `feat`: new feature
+- `fix`: bug fix
+- `docs`: documentation
+- `test`: tests
+- `refactor`: behavior-preserving refactor
+- `chore`: tooling, config, dependencies, or maintenance
+- `ci`: CI/CD
 
-Commit messages must follow Conventional Commits:
+## Commit Messages
 
-```text
-<type>: <summary>
-```
-
-Examples:
+Follow Conventional Commits (`<type>: <summary>`) in concise English, using the same types as branch names:
 
 ```text
 feat: add vue plugin options
@@ -114,34 +88,11 @@ docs: update getting started guide
 ci: add changesets release workflow
 ```
 
-Common types should match the branch types: `feat`, `fix`, `docs`, `test`,
-`refactor`, `chore`, and `ci`.
+## Issues and Pull Requests
 
-Use concise English to describe the actual change in the commit.
+Linking an issue is optional. Small fixes, docs edits, and maintenance PRs do not need one. If your PR resolves an existing issue, add `Closes #123` to the description.
 
-## Issue Linking
-
-Pull Requests are not required to link to an issue.
-
-If a PR resolves an existing issue, link it in the PR description:
-
-```text
-Closes #123
-```
-
-Small fixes, documentation changes, and maintenance changes can be submitted
-without an issue.
-
-## Pull Request
-
-Pull Request titles must follow Conventional Commits, using the same format as
-commit messages:
-
-```text
-<type>: <summary>
-```
-
-Examples:
+PR titles use the same Conventional Commits format as commit messages:
 
 ```text
 feat: add vue plugin options
@@ -149,63 +100,32 @@ fix: resolve cli config path
 docs: update getting started guide
 ```
 
-Pull Request descriptions must use the project template. The template is
-maintained separately under `.github`.
+Fill out the PR template under `.github`. The maintainer reviews PRs; make sure CI is green and the Changeset matches your change before merge.
 
-PRs are generally reviewed by the owner. Before merging, make sure CI passes and
-the Changeset matches the scope of the change.
+## Changesets
 
-## Changeset
-
-If a change affects npm package users, create a Changeset before committing:
+If your change affects npm users, add a Changeset before committing:
 
 ```bash
 pnpm changeset
 ```
 
-Common cases that need a Changeset:
+Add one when you fix a bug in a published package, add a feature, change a public API or CLI behavior, or change build outputs, exports, or package dependencies.
 
-- Fixing a bug in an npm package.
-- Adding a feature.
-- Changing a public API.
-- Changing CLI behavior.
-- Changing build outputs, export fields, or package dependencies.
+Skip it for test-only changes, docs-only changes, internal CI/tooling tweaks, or refactors that do not change published package behavior.
 
-Cases that usually do not need a Changeset:
+CI prints a warning (without failing the build) if a publishable package changes without a `.changeset/*.md` file. Do not add a Changeset to an auto-generated `Version Packages` PR.
 
-- Test-only changes.
-- Documentation-only changes.
-- Internal CI or tooling configuration changes.
-- Refactors that do not affect published package behavior.
+## Releases
 
-CI warns when publishable package changes do not include a `.changeset/*.md` file,
-but the warning does not fail the workflow. `Version Packages` PRs are generated
-automatically by Changesets and do not need a manual Changeset.
+Makoo uses Changesets for versioning, changelogs, and npm publishing:
 
-## Versioning and Release
+1. A PR merges into `main`.
+2. The release workflow opens or updates the `Version Packages` PR.
+3. Merging `Version Packages` triggers CI to build, test, and publish the updated packages.
 
-Makoo uses Changesets to manage versions, CHANGELOG files, and npm publishing.
-
-Basic flow:
-
-1. A feature PR is merged into `main`.
-2. The Changesets Release workflow creates or updates a `Version Packages` PR.
-3. Review and merge the `Version Packages` PR.
-4. CI builds, tests, and publishes the npm packages that need publishing.
-
-Do not manually edit package versions unless you are working on a version PR
-generated by Changesets.
+Do not bump package versions by hand outside a Changesets release PR.
 
 ## Documentation
 
-Documentation lives in `apps/docs-website/docs`. After changing documentation,
-you must run:
-
-```bash
-pnpm docs:build
-```
-
-You must also manually check the rendered page and confirm that the content,
-navigation, layout, and links behave as expected.
-
-Documentation deployment is handled by the GitHub Pages workflow.
+Docs live under `apps/docs-website/docs` and deploy via GitHub Pages. After editing docs, run `pnpm docs:build` and inspect the rendered pages in your browser before submitting.

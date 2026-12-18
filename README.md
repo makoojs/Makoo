@@ -4,7 +4,7 @@
 
 <h1 align="center">Makoo</h1>
 
-<p align="center"><em>A framework for building userscripts with Vue or React</em></p>
+<p align="center"><em>A framework for building userscripts with Vue, React, Preact, or Svelte</em></p>
 
 <p align="center">
   <a href="https://github.com/makoojs/Makoo/"><img alt="GitHub Repo stars" src="https://img.shields.io/github/stars/makoojs/Makoo?style=flat-square"></a>
@@ -22,11 +22,11 @@
 
 ---
 
-Makoo is a userscript development framework for Tampermonkey, Violentmonkey, and ScriptCat. You write components in Vue or React and declare where they mount on the page and which page events they listen to; Makoo takes care of waiting for elements to appear, mounting components, recovering after nodes are replaced when `reinject` is enabled, and cleaning up when a feature stops. The dev server, userscript metadata, and builds are provided by [Vite](https://vite.dev/) and [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey).
+Makoo is a userscript development framework for Tampermonkey, Violentmonkey, and ScriptCat. You write components in Vue, React, Preact, or Svelte and declare where they mount on the page and which page events they listen to; Makoo takes care of waiting for elements to appear, mounting components, recovering after nodes are replaced when `reinject` is enabled, and cleaning up when a feature stops. The dev server, userscript metadata, and builds are provided by [Vite](https://vite.dev/) and [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey).
 
 ## Features
 
-- **Component-driven development**: Build the interfaces injected into web pages with Vue or React.
+- **Component-driven development**: Build page UIs with Vue, React, Preact, or Svelte, with framework adapters matched automatically at build time.
 - **Declarative injection**: Declare mount positions and attached listeners; a component and the page events it depends on start and stop together.
 - **Handles dynamic pages**: Waits for asynchronously loaded nodes, and, with `reinject` enabled, remounts automatically after the site replaces a node.
 - **Complete cleanup**: Unmounts components and unbinds events on stop or removal, and reports cleanup failures explicitly.
@@ -39,7 +39,7 @@ Makoo is a userscript development framework for Tampermonkey, Violentmonkey, and
 
 Makoo becomes useful once a script starts to behave like a small frontend application:
 
-- You need to build interfaces with Vue or React to modify existing web pages
+- You need a frontend framework to build interfaces that modify existing web pages
 - There are multiple components or feature modules on the same page
 - Target nodes are removed and recreated by the site, and components and listeners need to recover with them
 - The codebase is growing and needs a clear structure, configuration, and development workflow
@@ -67,7 +67,6 @@ In the entry file, create a Core instance, then declare the component to mount:
 ```ts
 // src/main.ts
 import { createMakoo, inject } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import Panel from './Panel.vue';
 
 const core = createMakoo();
@@ -78,11 +77,12 @@ core.apply([
     name: 'panel',
     // CSS selector of the mount target; waits if the element appears later
     injectAt: 'body',
-    adapter: vueAdapter,
     component: Panel
   })
 ]);
 ```
+
+At build time, `makoo()` detects that `Panel.vue` is a Vue component and wires up `vueAdapter` automatically.
 
 ### Stop the Injection from the Component
 
@@ -102,7 +102,7 @@ const injection = useInjection();
 </template>
 ```
 
-For React, page event listeners, and recovery after node replacement, see the [docs](https://makoojs.github.io/Makoo/).
+For React, Preact, Svelte, page event listeners, and recovery after node replacement, see the [docs](https://makoojs.github.io/Makoo/).
 
 ## Documentation
 
@@ -110,4 +110,4 @@ Start with the [Quick Start](https://makoojs.github.io/Makoo/docs/getting-starte
 
 ## Acknowledgements
 
-Makoo is built on [Vite](https://vite.dev/), [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey), [Vue](https://vuejs.org/), and [React](https://react.dev/). Thanks to these projects.
+Makoo is built on [Vite](https://vite.dev/), [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey), [Vue](https://vuejs.org/), [React](https://react.dev/), [Preact](https://preactjs.com/), and [Svelte](https://svelte.dev/). Thanks to these projects.

@@ -1,8 +1,9 @@
-import { createMakoo, inject, injectEach, listen } from '@makoojs/core';
+import { createMakoo, inject, injectEach, listen, type MakooRuntime } from '@makoojs/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick, watchEffect } from 'vue';
 import * as vueHooks from '../src';
 import { VuePlugin, vueAdapter } from '../src';
+import { disposeAndWait } from './utils/disposeAndWait';
 
 type InjectionView = {
 	kind: string;
@@ -19,20 +20,18 @@ type CommandView = {
 };
 
 describe('Vue hook API', () => {
-	const controls: Array<{ remove(): void }> = [];
+	const cores: MakooRuntime[] = [];
 
-	afterEach(() => {
-		for (const control of controls.splice(0))
-			try {
-				control.remove();
-			} catch {}
+	afterEach(async () => {
+		await Promise.all(cores.splice(0).map(disposeAndWait));
 		vi.useRealTimers();
 		document.body.replaceChildren();
 	});
 
-	it('returns the component commands and stops the component from inside its app', () => {
+	it('returns the component commands and stops the component from inside its app', async () => {
 		document.body.innerHTML = '<section id="host"></section>';
 		const core = createMakoo();
+		cores.push(core);
 		let received: InjectionView | undefined;
 		const Panel = defineComponent({
 			setup() {
@@ -46,8 +45,6 @@ describe('Vue hook API', () => {
 		]);
 		const injection = core.injection('panel');
 		if (injection.kind !== 'component') throw new Error('Expected a component injection');
-		controls.push(injection);
-
 		expect(Object.keys(received ?? {}).sort()).toEqual(['kind', 'name', 'remove', 'stop']);
 		expect(received?.kind).toBe('component');
 		expect(received?.name).toBe('panel');
@@ -55,13 +52,14 @@ describe('Vue hook API', () => {
 		expect(received?.remove).toBe(injection.remove);
 
 		document.querySelector<HTMLButtonElement>('#host button')?.click();
-		expect(injection.status).toBe('idle');
+		await vi.waitFor(() => expect(injection.status).toBe('idle'), { interval: 1 });
 		expect(document.querySelector<HTMLElement>('#host')?.childElementCount).toBe(0);
 	});
 
-	it('returns only the Child stop command and stops that Child from inside its app', () => {
+	it('returns only the Child stop command and stops that Child from inside its app', async () => {
 		document.body.innerHTML = '<section class="badge"></section>';
 		const core = createMakoo();
+		cores.push(core);
 		let received: InjectionView | undefined;
 		const Badge = defineComponent({
 			setup() {
@@ -80,17 +78,16 @@ describe('Vue hook API', () => {
 		]);
 		const each = core.injection('badges');
 		if (each.kind !== 'component-each') throw new Error('Expected a component-each injection');
+		await vi.waitFor(() => expect(each.children).toHaveLength(1), { interval: 1 });
 		const child = each.children[0];
 		if (!child) throw new Error('Expected a Child injection');
-		controls.push(each);
-
 		expect(Object.keys(received ?? {}).sort()).toEqual(['kind', 'name', 'stop']);
 		expect(received?.kind).toBe('component-child');
 		expect(received?.name).toBe('badges#0');
 		expect(received?.stop).toBe(child.stop);
 
 		document.querySelector<HTMLButtonElement>('.badge button')?.click();
-		expect(child.status).toBe('idle');
+		await vi.waitFor(() => expect(child.status).toBe('idle'), { interval: 1 });
 		expect(document.querySelector<HTMLElement>('.badge')?.childElementCount).toBe(0);
 	});
 
@@ -98,6 +95,7 @@ describe('Vue hook API', () => {
 		expect(vueHooks.useAttachedListener).toBeTypeOf('function');
 		document.body.innerHTML = '<section id="host"></section><section class="badge"></section>';
 		const core = createMakoo();
+		cores.push(core);
 		let componentError: unknown;
 		let standaloneNameError: unknown;
 		let childError: unknown;
@@ -151,23 +149,21 @@ describe('Vue hook API', () => {
 		const each = core.injection('badges');
 		if (component.kind !== 'component') throw new Error('Expected a component injection');
 		if (each.kind !== 'component-each') throw new Error('Expected a component-each injection');
-		controls.push(component, each, core.listener('external'));
-
 		expect(componentError).toMatchObject({
-			code: 'MAKOO_VUE_LISTENER_NOT_FOUND',
-			details: { name: 'missing', injection: 'panel' }
+			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+			details: { name: 'panel', listener: 'missing' }
 		});
 		expect(standaloneNameError).toMatchObject({
-			code: 'MAKOO_VUE_LISTENER_NOT_FOUND',
-			details: { name: 'external', injection: 'panel' }
+			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+			details: { name: 'panel', listener: 'external' }
 		});
 		expect(childError).toMatchObject({
-			code: 'MAKOO_VUE_LISTENER_NOT_FOUND',
-			details: { name: 'missing', injection: 'badges#0' }
+			code: 'MAKOO_ATTACHED_LISTENER_NOT_FOUND',
+			details: { name: 'badges#0', listener: 'missing' }
 		});
 	});
 
-	it('connects every attached listener before it is selected by name', async () => {
+	it('exposes every attached listener view during setup and tracks them once mount resolves', async () => {
 		document.body.innerHTML = '<section id="host"></section>';
 		const Panel = defineComponent({
 			setup() {
@@ -177,6 +173,7 @@ describe('Vue hook API', () => {
 			}
 		});
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			inject({
 				name: 'panel',
@@ -188,9 +185,12 @@ describe('Vue hook API', () => {
 				)
 			})
 		]);
-		controls.push(core.injection('panel'));
 		await nextTick();
-		expect(document.querySelector('#host')?.textContent).toBe('waiting/waiting');
+		expect(document.querySelector('#host')?.textContent).toBe('idle/idle');
+		await vi.waitFor(
+			() => expect(document.querySelector('#host')?.textContent).toBe('waiting/waiting'),
+			{ interval: 1 }
+		);
 
 		const mute = document.createElement('button');
 		mute.id = 'mute';
@@ -212,6 +212,7 @@ describe('Vue hook API', () => {
 		document.body.innerHTML = '<section id="host"></section>';
 		vi.useFakeTimers();
 		const core = createMakoo();
+		cores.push(core);
 		type ListenerView = {
 			kind: string;
 			name: string;
@@ -251,7 +252,6 @@ describe('Vue hook API', () => {
 		const listener = core.listener('late');
 		const component = core.injection('panel');
 		if (component.kind !== 'component') throw new Error('Expected a component injection');
-		controls.push(component, listener);
 		await vi.advanceTimersByTimeAsync(10);
 
 		expect(received?.kind).toBe('listener');
@@ -296,6 +296,7 @@ describe('Vue hook API', () => {
 			}
 		});
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			listen({ name: 'save', listenAt: '#save', type: 'click', callback: vi.fn() }),
 			inject({
@@ -308,7 +309,6 @@ describe('Vue hook API', () => {
 				]
 			})
 		]);
-		controls.push(core.injection('panel'), core.listener('save'));
 		await nextTick();
 		const save = received;
 		expect(document.querySelector('#host')?.textContent).toBe('waiting');
@@ -343,6 +343,7 @@ describe('Vue hook API', () => {
 			}
 		});
 		const core = createMakoo();
+		cores.push(core);
 		core.apply([
 			listen({ name: 'save', listenAt: '#save', type: 'click', callback: vi.fn() }),
 			inject({
@@ -360,13 +361,13 @@ describe('Vue hook API', () => {
 				]
 			})
 		]);
-		controls.push(core.listener('save'), core.injection('panel'));
 		expect(missingError).toMatchObject({ code: 'MAKOO_INJECTION_NOT_FOUND' });
 	});
 
 	it('stops updating refs after unmount and gives a restarted component fresh refs', async () => {
 		document.body.innerHTML = '<section id="host"></section>';
 		const core = createMakoo();
+		cores.push(core);
 		const attachedViews: Array<{ status: { value: string } }> = [];
 		const standaloneViews: Array<{ status: { value: string } }> = [];
 		const Panel = defineComponent({
@@ -403,11 +404,11 @@ describe('Vue hook API', () => {
 		const component = core.injection('panel');
 		const standalone = core.listener('late');
 		if (component.kind !== 'component') throw new Error('Expected a component injection');
-		controls.push(component, standalone);
 		await vi.waitFor(() => expect(attachedViews[0]?.status.value).toBe('waiting'));
 		expect(standaloneViews[0]?.status.value).toBe('waiting');
 
 		component.stop();
+		await vi.waitFor(() => expect(component.status).toBe('idle'), { interval: 1 });
 		const late = document.createElement('button');
 		late.id = 'late';
 		document.body.append(late);
@@ -419,15 +420,15 @@ describe('Vue hook API', () => {
 		document.body.append(play);
 		component.start();
 		await vi.waitFor(() => expect(attachedViews.at(-1)?.status.value).toBe('bound'));
-		expect(attachedViews[0]?.status.value).toBe('waiting');
+		expect(attachedViews[0]?.status.value).toBe('idle');
 	});
 });
 
 describe('Vue hook guards', () => {
-	const cores: Array<ReturnType<typeof createMakoo>> = [];
+	const cores: MakooRuntime[] = [];
 
-	afterEach(() => {
-		for (const core of cores.splice(0)) core.dispose();
+	afterEach(async () => {
+		await Promise.all(cores.splice(0).map(disposeAndWait));
 		document.body.replaceChildren();
 		VuePlugin.clear();
 	});

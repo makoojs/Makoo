@@ -1,22 +1,23 @@
 import { coreErrors } from '../error/coreErrors';
 import type { MakooError } from '../error/MakooError';
-import type { InjectionHost, InjectionStatus, MountDeclaration, SetupContext } from './injection';
+import type { InjectionHost, InjectionStatus, MatchTarget, SetupContext } from './injection';
 import { type Appearance, type MatchHandle, match } from './match';
-import { createScope, type Scope, type ScopeOutcome } from './scope';
+import { createScope, hasScopeErrors, type Scope, type ScopeOutcome } from './scope/scope';
 
 /** The top-level injection's unit: it owns the root scope that `start` and `stop` drive. */
 export type RootStateNode = {
-	readonly hasErrors: boolean;
 	readonly isRunning: boolean;
-	readonly isTransitioning: boolean;
+	/** The root scope has started ending but has not sealed yet. */
+	readonly isStopping: boolean;
 	readonly scope: Scope | undefined;
 	/** Drops a settled root scope: status becomes idle, lastError is kept. */
 	consume(): void;
-	flatten(...sources: object[]): object;
+	/** Copies `commands` and the kind's `expose` by descriptor and adds this unit's state. */
+	flatten(commands: object): object;
 	run(roundSetup: (setupContext: SetupContext) => void, injection: object): void;
 };
 
-/** A state unit: one status / lastError / subscribe triple, derived from the scope it is bound to. */
+/** A state unit: one status / lastError / subscribe triple, derived from its bound appearance scope or launched child scope. */
 export type StateNode<Status extends InjectionStatus = InjectionStatus> = {
 	readonly name: string;
 	readonly view: StateView<Status>;
@@ -36,8 +37,9 @@ export type StateNode<Status extends InjectionStatus = InjectionStatus> = {
 
 /** The state units of one top-level injection: a root unit plus nested units notified after it. */
 export type StateTree = {
-	readonly root: RootStateNode;
 	deliver(): void;
+	/** Creates the root unit once the kind has created its `expose`; its fields join the root snapshot. */
+	root(expose: object): RootStateNode;
 	stateNode<
 		Active extends 'mounted' | 'bound',
 		Waiting extends 'idle' | 'waiting' = 'waiting'
@@ -45,7 +47,7 @@ export type StateTree = {
 		name: string;
 		active: Active;
 		waiting?: Waiting;
-	}): StateNode<Active | Waiting | 'idle' | 'failed'>;
+	}): StateNode<Active | Waiting | 'idle' | 'stopping' | 'failed'>;
 };
 
 export type StateView<Status> = {
@@ -58,12 +60,11 @@ type NodeCore = {
 	readonly isRetired: boolean;
 	readonly name: string;
 	deliver(): void;
-	markReady(): void;
 	settle(outcome: Omit<ScopeOutcome, 'reason'>, isReported: boolean): void;
 };
 
 type NodeSource =
-	| { readonly appearance: Appearance; isReady: boolean; readonly kind: 'bound' }
+	| { readonly appearance: Appearance; readonly kind: 'bound' }
 	| { readonly handles: MatchHandle[]; readonly kind: 'launched'; readonly scope: Scope };
 
 type Round = {
@@ -73,11 +74,19 @@ type Round = {
 };
 
 type SetupFrame = {
-	readonly bound?: (node: NodeCore) => void;
+	boundNode?: NodeCore;
 	injection: object;
 	readonly round: Round;
 	readonly scope: Scope;
 	readonly appearance?: Appearance;
+};
+
+type AppearanceFrame = SetupFrame & { readonly appearance: Appearance };
+
+type MatchRecord = {
+	readonly handle: MatchHandle;
+	readonly frames: Map<Element, AppearanceFrame>;
+	readonly scope: Scope;
 };
 
 type StateNotifier = {
@@ -89,6 +98,7 @@ type StateNotifier = {
 type StateSnapshot = {
 	readonly status: InjectionStatus;
 	readonly lastError: MakooError | undefined;
+	readonly fields: readonly unknown[];
 };
 
 export function createStateTree(options: {
@@ -102,7 +112,9 @@ export function createStateTree(options: {
 	const nodes: NodeCore[] = [];
 	const diagnostic = (error: MakooError) => host.diagnostic(error, name);
 
-	const root = (() => {
+	let root: { deliver(): void; node: RootStateNode };
+
+	function createRoot(expose: object) {
 		let lastError: MakooError | undefined;
 		let handles: MatchHandle[] = [];
 		let scope: Scope | undefined;
@@ -114,18 +126,19 @@ export function createStateTree(options: {
 				active,
 				active === 'collecting' ? active : 'waiting'
 			);
-		const notifier = createStateNotifier(`"${name}"`, () => ({ status: derive(), lastError }));
+		const notifier = createStateNotifier(`"${name}"`, () => ({
+			status: derive(),
+			lastError,
+			fields: Object.values(expose)
+		}));
 		return {
 			deliver: () => notifier.deliver(diagnostic),
 			node: {
-				get hasErrors() {
-					return hasScopeErrors(scope?.outcome);
-				},
 				get isRunning() {
 					return scope !== undefined && !scope.isEnded;
 				},
-				get isTransitioning() {
-					return scope?.isTransitioning ?? false;
+				get isStopping() {
+					return scope?.isEnded === true && !scope.outcome;
 				},
 				get scope() {
 					return scope;
@@ -133,8 +146,9 @@ export function createStateTree(options: {
 				consume() {
 					scope = undefined;
 				},
-				flatten: (...sources: object[]) =>
-					flattenState(sources, derive, () => lastError, notifier),
+				// Copy by descriptor so getters in `expose` (e.g. a live list) stay live
+				flatten: (commands: object) =>
+					flattenState([commands, expose], derive, () => lastError, notifier),
 				run(roundSetup: (setupContext: SetupContext) => void, injection: object) {
 					lastError = undefined;
 					handles = [];
@@ -144,10 +158,11 @@ export function createStateTree(options: {
 						addHandle: (h) => handles.push(h)
 					};
 					createScope({
+						changed,
+						scopeCallbacks: host.scopeCallbacks,
+						operation: host.operation,
 						setup: (rootScope) => {
-							// Assign before setup so stop()/remove() called inside setup can reach it.
-							// This is the only assignment: reassigning from the createScope return value
-							// after setup completes would clobber any round launched reentrantly during setup.
+							// Assign before setup so status reads during setup reflect this round.
 							scope = rootScope;
 							const previous = currentFrame;
 							currentFrame = { injection, round, scope: rootScope };
@@ -162,45 +177,81 @@ export function createStateTree(options: {
 								lastError = outcomeError(outcome, name);
 								console.error(lastError);
 							}
-							changed();
 						}
 					});
 					changed();
 				}
 			} as RootStateNode
 		};
-	})();
+	}
 
 	function createSetupContext(round: Round): SetupContext {
 		const locks = host.getLocks(round.lockKey);
+		const matches = new Map<MatchTarget, MatchRecord>();
+		const addStep = (
+			call: 'forEach' | 'mount',
+			target: MatchTarget,
+			fn: (frame: AppearanceFrame) => void | Promise<void>
+		): void => {
+			const frame = currentFrame;
+			const record = matches.get(target);
+			if (!record || frame?.scope !== record.scope)
+				throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', {
+					details: { call }
+				});
+			record.handle.step((appearance) => {
+				const element = appearance.element;
+				let appearanceFrame = record.frames.get(element);
+				if (!appearanceFrame) {
+					appearanceFrame = {
+						injection: frame.injection,
+						round,
+						scope: appearance.scope,
+						appearance
+					};
+					record.frames.set(element, appearanceFrame);
+				}
+				const previous = currentFrame;
+				currentFrame = appearanceFrame;
+				try {
+					return fn(appearanceFrame);
+				} finally {
+					currentFrame = previous;
+				}
+			});
+		};
 		return {
 			diagnostic,
-			match(mode: 'first' | 'all', selector: string, ...rest: unknown[]) {
+			match(
+				mode: 'first' | 'all',
+				selector: string,
+				declaration?: { readonly reinject?: boolean; readonly timeout?: number }
+			) {
 				const frame = currentFrame;
 				if (frame?.round !== round)
 					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', {
 						details: { call: 'match' }
 					});
-				const [declaration, appearanceSetup] = (
-					mode === 'first' ? rest : [{}, rest[0]]
-				) as [
-					{ readonly reinject?: boolean; readonly timeout?: number },
-					(element: Element) => void
-				];
-				const boundNodes = new Map<Element, NodeCore>();
+				const frames = new Map<Element, AppearanceFrame>();
 				const handle = match(
 					frame.scope,
 					selector,
 					mode === 'first'
-						? { mode, reinject: declaration.reinject, timeout: declaration.timeout }
+						? {
+								mode,
+								reinject: declaration?.reinject,
+								timeout: declaration?.timeout
+							}
 						: { mode },
 					{
 						changed,
 						ended(element, outcome) {
-							const node = boundNodes.get(element);
+							const appearanceFrame = frames.get(element);
+							if (!appearanceFrame) return;
+							frames.delete(element);
+							const node = appearanceFrame.boundNode;
 							if (!node) return;
-							boundNodes.delete(element);
-							// A unit isolated under `all` that ends on its own is reported; a parent teardown is not
+							// A unit isolated under `all` that ends on its own is logged; a parent teardown is not
 							node.settle(outcome, mode === 'all' && !frame.scope.isEnded);
 						},
 						isLocked: locks.isLocked,
@@ -208,41 +259,29 @@ export function createStateTree(options: {
 						name: round.name,
 						observer: host.observer,
 						operation: host.operation
-					},
-					(appearance) => {
-						const previous = currentFrame;
-						currentFrame = {
-							bound: (node) => boundNodes.set(appearance.element, node),
-							injection: frame.injection,
-							round,
-							scope: appearance.scope,
-							appearance
-						};
-						try {
-							appearanceSetup(appearance.element);
-						} finally {
-							currentFrame = previous;
-						}
-						boundNodes.get(appearance.element)?.markReady();
 					}
 				);
+				const target: MatchTarget = {
+					appearances: () => handle.appearances(),
+					failed: () => handle.failed()
+				};
+				matches.set(target, { handle, frames, scope: frame.scope });
 				round.addHandle(handle);
+				return target;
 			},
-			mount(declaration: MountDeclaration) {
-				const frame = currentFrame;
-				if (frame?.round !== round)
-					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', {
-						details: { call: 'mount' }
-					});
-				if (!frame.appearance)
-					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_MATCH', {
-						details: { call: 'mount' }
-					});
-				host.mount(
-					{ appearance: frame.appearance, injection: frame.injection, name: round.name },
-					declaration
-				);
-			},
+			forEach: (target, fn) =>
+				addStep('forEach', target, (frame) => fn(frame.appearance.element)),
+			mount: (target, declaration) =>
+				addStep('mount', target, (frame) =>
+					host.mount(
+						{
+							appearance: frame.appearance,
+							injection: frame.injection,
+							name: round.name
+						},
+						declaration
+					)
+				),
 			onCleanup(fn) {
 				if (currentFrame?.round !== round)
 					throw coreErrors.createThrowable('MAKOO_CALL_OUTSIDE_SETUP', {
@@ -252,7 +291,7 @@ export function createStateTree(options: {
 					});
 				currentFrame.scope.onCleanup(fn);
 			}
-		} as SetupContext;
+		};
 	}
 
 	function stateNode(nodeOptions: {
@@ -270,7 +309,7 @@ export function createStateTree(options: {
 			return current?.kind === 'bound'
 				? deriveStatus(
 						current.appearance.scope,
-						() => current.isReady,
+						() => current.appearance.scope.isStarted,
 						nodeOptions.active,
 						waiting
 					)
@@ -283,24 +322,20 @@ export function createStateTree(options: {
 		};
 		const notifier = createStateNotifier(`"${nodeName}" in "${name}"`, () => ({
 			status: derive(),
-			lastError
+			lastError,
+			fields: []
 		}));
 
 		const core: NodeCore = {
 			name: nodeName,
 			get isRetired() {
-				return source?.kind === 'bound' && source.appearance.scope.isEnded;
+				return source?.kind === 'bound' && source.appearance.scope.outcome !== undefined;
 			},
 			deliver: () => notifier.deliver(diagnostic),
-			markReady() {
-				if (source?.kind === 'bound') source.isReady = true;
-			},
 			settle(outcome, isReported) {
 				if (!hasScopeErrors(outcome)) return;
 				lastError = outcomeError(outcome, nodeName);
-				if (!isReported) return;
-				console.error(lastError);
-				host.diagnostic(lastError, name, nodeName);
+				if (isReported) console.error(lastError);
 			}
 		};
 		nodes.push(core);
@@ -324,9 +359,9 @@ export function createStateTree(options: {
 							name: nodeName
 						}
 					});
-				source = { appearance: frame.appearance, isReady: false, kind: 'bound' };
+				source = { appearance: frame.appearance, kind: 'bound' };
 				frame.injection = injection;
-				frame.bound?.(core);
+				frame.boundNode = core;
 			},
 			flatten: (fields) => flattenState([fields], derive, () => lastError, notifier),
 			launch(roundSetup, escalateAs) {
@@ -358,13 +393,13 @@ export function createStateTree(options: {
 					},
 					ended: (outcome) => {
 						if (hasScopeErrors(outcome)) lastError = outcomeError(outcome, nodeName);
-						changed();
 					},
 					errorHandles: { escalateAs }
 				});
 				changed();
 			},
 			stop() {
+				host.assertOutsideScopeCallback('stop');
 				host.operation(() => {
 					if (!source) return;
 					if (source.kind === 'bound') source.appearance.scope.stop();
@@ -376,9 +411,6 @@ export function createStateTree(options: {
 	}
 
 	return {
-		get root() {
-			return root.node;
-		},
 		deliver() {
 			root.deliver();
 			for (const node of [...nodes]) {
@@ -387,13 +419,17 @@ export function createStateTree(options: {
 				if (node.isRetired) nodes.splice(nodes.indexOf(node), 1);
 			}
 		},
+		root(expose) {
+			root = createRoot(expose);
+			return root.node;
+		},
 		stateNode: stateNode as StateTree['stateNode']
 	};
 }
 
 function createStateNotifier(owner: string, getSnapshot: () => StateSnapshot): StateNotifier {
 	const subscribers = new Set<() => void>();
-	let lastDelivered: StateSnapshot = { status: 'idle', lastError: undefined };
+	let lastDelivered = getSnapshot();
 
 	return {
 		subscribe(fn) {
@@ -402,9 +438,18 @@ function createStateNotifier(owner: string, getSnapshot: () => StateSnapshot): S
 		},
 		deliver(diagnostic) {
 			const snapshot = getSnapshot();
+			const previous = lastDelivered;
 			if (
-				lastDelivered.status === snapshot.status &&
-				lastDelivered.lastError === snapshot.lastError
+				previous.status === snapshot.status &&
+				previous.lastError === snapshot.lastError &&
+				snapshot.fields.every((value, index) => {
+					const before = previous.fields[index];
+					// A live list getter returns a fresh array on every read: compare its members
+					return Array.isArray(value) && Array.isArray(before)
+						? value.length === before.length &&
+								value.every((item, i) => item === before[i])
+						: value === before;
+				})
 			)
 				return;
 			lastDelivered = snapshot;
@@ -429,8 +474,9 @@ function deriveStatus<Status extends InjectionStatus>(
 	isLive: () => boolean,
 	active: Status,
 	waiting: Status
-): Status | 'failed' | 'idle' {
+): Status | 'failed' | 'idle' | 'stopping' {
 	if (scope && !scope.isEnded) return isLive() ? active : waiting;
+	if (scope && !scope.outcome) return 'stopping';
 	return hasScopeErrors(scope?.outcome) ? 'failed' : 'idle';
 }
 
@@ -452,12 +498,6 @@ function flattenState<Result>(
 
 function hasLiveHandle(handles: readonly MatchHandle[]): boolean {
 	return handles.some((handle) => handle.appearances().length > 0);
-}
-
-function hasScopeErrors(outcome: Omit<ScopeOutcome, 'reason'> | undefined): boolean {
-	return (
-		outcome !== undefined && (outcome.error !== undefined || outcome.cleanupErrors.length > 0)
-	);
 }
 
 /** The execution error, or a cleanup aggregate with the execution error first. */

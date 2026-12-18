@@ -7,14 +7,19 @@ import type { ListenerDeclaration } from './declaration';
 /**
  * The availability of a host listener.
  *
- * - `idle`: not started yet, or stopped.
- * - `waiting`: looking for the listener target.
+ * - `idle`: not started yet, or stopped. A standalone listener's `start()` (including the one
+ *   `apply` issues) leaves it here while a removed injection with the same name is still tearing
+ *   down; it starts once that one settles.
+ * - `waiting`: looking for the listener target, or waiting for the previous binding's leave
+ *   teardown to settle.
  * - `bound`: the event listener is attached to the target.
+ * - `stopping`: ending, and its cleanup has not settled yet. For a standalone listener that has
+ *   not been removed or disposed, a `start()` issued now runs once the cleanup settles.
  * - `failed`: the last run ended in an execution failure or a cleanup failure; see
  *   `lastError`. A standalone listener may start again after a cleanup failure; the
  *   affected element stays residue-locked.
  */
-export type ListenerStatus = 'idle' | 'waiting' | 'bound' | 'failed';
+export type ListenerStatus = 'idle' | 'waiting' | 'bound' | 'stopping' | 'failed';
 
 /**
  * A standalone host listener: the flattened control, status and subscription of one
@@ -51,9 +56,8 @@ export const listenerKind: InjectionKind<ListenerDeclaration, ListenerInjection>
  * for attached listeners.
  */
 export function setupListener(setupContext: SetupContext, declaration: ListenerDeclaration): void {
-	setupContext.match('first', declaration.listenAt, declaration, (element) =>
-		bindListener(element, declaration, setupContext)
-	);
+	const target = setupContext.match('first', declaration.listenAt, declaration);
+	setupContext.forEach(target, (element) => bindListener(element, declaration, setupContext));
 }
 
 function bindListener(

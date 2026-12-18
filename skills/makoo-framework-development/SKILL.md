@@ -9,12 +9,12 @@ Makoo is a pre-1.0, same-repository, lockstep-maintained project. Judge architec
 
 ## Workflow
 
-1. **Locate the owning boundary.** Read the target package's implementation, sibling files, tests, and public exports. For `packages/core`, read `docs/architecture.md` and use its terms. Read [references/project-map.md](references/project-map.md) when a change spans packages, adds files, changes public exports, or leaves ownership unclear. Done when you can name the package and file that own the change.
+1. **Locate the owning boundary.** Read the target package's implementation, sibling files, tests, and public exports. Read [references/project-map.md](references/project-map.md) when a change spans packages, adds files, changes public exports, or leaves ownership unclear. Done when you can name the package and file that own the change.
 2. **Pass the current-need gate** (below) for every field, branch, guard, file, and abstraction you add. Done when each addition has a named current requirement and consumer.
 3. **Implement** within the conventions below. For lifecycle, cancellation, recovery, or status-transition code in `packages/core` (`runtime/`, `injections/`, `instance/`), read [references/core-runtime.md](references/core-runtime.md) first.
 4. **Test.** Done when every added or changed branch has a test that reaches it through public behavior and fails when that branch is removed.
 5. **Verify**, smallest scope first:
-   - `pnpm test <path>`
+   - `pnpm test <path>` (use `pnpm test --project <name>` for a single package)
    - `pnpm exec tsc --noEmit -p packages/<pkg>/tsconfig.json` when types or signatures change (`--noEmit` keeps `.d.ts` files out of source directories)
    - `pnpm exec biome check <changed files>`
    - `pnpm build` when public APIs, exports, build output, or dependencies change
@@ -65,10 +65,10 @@ When unsolicited scope or a rejected design is removed, return the work to the o
 ## Implementation Conventions
 
 - TypeScript with ESM and named exports; barrel exports only at package entrypoints. Biome owns formatting and import order.
-- Core terminology comes from `docs/architecture.md`. Elsewhere, reuse the names the package already uses.
+- Reuse the terminology and names the package already uses.
 - Use explicit names for booleans, state transitions, structured types, and recursive traversals. Declare recursive traversal at module scope and pass context through parameters.
 - Keep shared or semantically important defaults centralized.
-- Create errors through the package's `defineMakooErrors` table: each code pins `category` and `message(details)` once, and call sites use `createThrowable` (thrown), `createRecorded` (status/diagnostic), or `create`, passing one input object with `details`, `cause`, and `errors` side by side. The message says what happened and to whom, `code` identifies the problem, `details` holds structured context, `cause` holds the underlying throw, and `errors` holds aggregate children.
+- Create errors through the package's `defineMakooErrors` table: each code pins `category` and `message(details)` once, and call sites use `createThrowable` (configuration and control errors, thrown), `createRecorded` (execution and cleanup errors, recorded in status), or `create` (callback errors, delivered as diagnostics), passing one input object with `details`, `cause`, and `errors` side by side. The message says what happened and to whom, `code` identifies the problem, `details` holds structured context, `cause` holds the underlying throw, and `errors` holds aggregate children.
 - Validate input at the boundary and return normalized values without mutating caller input.
 - Keep simple control flow continuous. Extract a function when it names a domain concept, is reused, isolates a testable algorithm, or removes real duplication or nesting.
 - Write a comment only for intent, an invariant, or subtle behavior the code cannot show.

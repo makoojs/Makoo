@@ -1,10 +1,11 @@
-import type {
-	ChildInjection,
-	ComponentInjection,
-	ListenerInjection,
-	ListenerStatus,
-	MakooError,
-	MountedInjection
+import {
+	type ChildInjection,
+	type ComponentInjection,
+	coreErrors,
+	type ListenerInjection,
+	type ListenerStatus,
+	type MakooError,
+	type MountedInjection
 } from '@makoojs/core';
 import {
 	computed,
@@ -22,7 +23,6 @@ import { vueErrors } from './error';
 export type VueComponentContext = {
 	readonly injection: ComponentInjection | ChildInjection;
 	readonly listener: (name: string) => ListenerInjection;
-	readonly subscriptions: Set<() => void>;
 };
 
 export const componentContextKey: InjectionKey<VueComponentContext> = Symbol('makoo-component');
@@ -60,7 +60,7 @@ export function useInjection(): MountedInjection {
 /**
  * Returns an attached listener's name and reactive status.
  *
- * @throws `MAKOO_VUE_LISTENER_NOT_FOUND` when the name is missing or called inside a Child.
+ * @throws `MAKOO_ATTACHED_LISTENER_NOT_FOUND` when the name is missing or called inside a Child.
  * @throws `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` without a Makoo Vue adapter context.
  * @throws `MAKOO_VUE_HOOK_OUTSIDE_SCOPE` without an active effect scope.
  */
@@ -70,15 +70,15 @@ export function useAttachedListener(name: string): VueAttachedListener {
 	const injection = context.injection;
 	const listener = injection.kind === 'component' ? injection.attachedListeners[name] : undefined;
 	if (!listener) {
-		throw vueErrors.createThrowable('MAKOO_VUE_LISTENER_NOT_FOUND', {
+		throw coreErrors.createThrowable('MAKOO_ATTACHED_LISTENER_NOT_FOUND', {
 			details: {
-				name,
-				injection: injection.name
+				name: injection.name,
+				listener: name
 			}
 		});
 	}
 	const statusSnapshot = shallowRef(listener.status);
-	subscribeInScope(listener, context, () => {
+	subscribeInScope(listener, () => {
 		statusSnapshot.value = listener.status;
 	});
 	return { name, status: computed(() => statusSnapshot.value) };
@@ -86,6 +86,9 @@ export function useAttachedListener(name: string): VueAttachedListener {
 
 /**
  * Returns a standalone listener with reactive status and last-error refs and core commands.
+ *
+ * The lookup happens once, during setup. After removal, the view keeps following that registration:
+ * its `start()` throws `MAKOO_INJECTION_REMOVED`.
  *
  * @throws `MAKOO_INJECTION_NOT_FOUND` when no standalone listener has that name.
  * @throws `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` without a Makoo Vue adapter context.
@@ -97,7 +100,7 @@ export function useListener(name: string): VueListener {
 	const listener = context.listener(name);
 	const statusSnapshot = shallowRef(listener.status);
 	const errorSnapshot = shallowRef(listener.lastError);
-	subscribeInScope(listener, context, () => {
+	subscribeInScope(listener, () => {
 		statusSnapshot.value = listener.status;
 		errorSnapshot.value = listener.lastError;
 	});
@@ -114,7 +117,6 @@ export function useListener(name: string): VueListener {
 
 function subscribeInScope(
 	source: { subscribe(listener: () => void): () => void },
-	context: VueComponentContext,
 	sync: () => void
 ): void {
 	let released = false;
@@ -125,10 +127,8 @@ function subscribeInScope(
 	const release = () => {
 		if (released) return;
 		released = true;
-		context.subscriptions.delete(release);
 		unsubscribe();
 	};
-	context.subscriptions.add(release);
 	onScopeDispose(release);
 }
 

@@ -10,36 +10,22 @@ import type { ComponentDeclaration } from './declaration';
 /**
  * The run phase of a component.
  *
- * - `idle`: not started yet, or stopped.
- * - `waiting`: looking for the mount target, or mounting into it.
+ * - `idle`: not started yet, or stopped. A `start()` (including the one `apply` issues)
+ *   leaves it here while a removed injection with the same name is still tearing down;
+ *   it starts once that one settles.
+ * - `waiting`: looking for the mount target, mounting into it, or waiting for the previous
+ *   appearance to finish tearing down (host leave or an escalated failure from an attached
+ *   listener).
  * - `mounted`: mounted, with every attached listener started.
+ * - `stopping`: its own run is ending (from `stop()`, `remove()`, `dispose()`, or after an
+ *   escalated failure finishes appearance teardown), and asynchronous teardown (e.g. waiting for
+ *   an in-flight mount, attached listeners, or the adapter's unmount on `stop()`/`remove()`/
+ *   `dispose()`) has not settled yet. Unless removed or disposed, a `start()` issued now runs
+ *   once teardown settles.
  * - `failed`: the last run ended in an execution failure or a cleanup failure; see
  *   `lastError`.
  */
-export type ComponentStatus = 'idle' | 'waiting' | 'mounted' | 'failed';
-
-/** Rejects attached listeners with duplicate names or their own `reinject`. */
-function checkListeners(declaration: ComponentDeclaration): void {
-	const names = new Set<string>();
-	declaration.listeners?.forEach((listener, index) => {
-		if (names.has(listener.name)) {
-			throw coreErrors.createThrowable('MAKOO_INJECTION_NAME_CONFLICT', {
-				details: {
-					name: listener.name,
-					at: `listeners[${index}]`
-				}
-			});
-		}
-		if ('reinject' in listener && listener.reinject !== undefined) {
-			throw coreErrors.createThrowable('MAKOO_DECLARATION_INVALID', {
-				details: {
-					reason: `Attached listeners inherit the component recovery setting (listeners[${index}].reinject)`
-				}
-			});
-		}
-		names.add(listener.name);
-	});
-}
+export type ComponentStatus = 'idle' | 'waiting' | 'mounted' | 'stopping' | 'failed';
 
 /**
  * A top-level component injection: flattened control, status, subscription, and read-only
@@ -64,6 +50,29 @@ export type ListenerView = {
 	readonly lastError: MakooError | undefined;
 	subscribe(fn: () => void): () => void;
 };
+
+/** Rejects attached listeners with duplicate names or their own `reinject`. */
+function checkListeners(declaration: ComponentDeclaration): void {
+	const names = new Set<string>();
+	declaration.listeners?.forEach((listener, index) => {
+		if (names.has(listener.name)) {
+			throw coreErrors.createThrowable('MAKOO_INJECTION_NAME_CONFLICT', {
+				details: {
+					name: listener.name,
+					at: `listeners[${index}]`
+				}
+			});
+		}
+		if ('reinject' in listener && listener.reinject !== undefined) {
+			throw coreErrors.createThrowable('MAKOO_DECLARATION_INVALID', {
+				details: {
+					reason: `Attached listeners inherit the component recovery setting (listeners[${index}].reinject)`
+				}
+			});
+		}
+		names.add(listener.name);
+	});
+}
 
 /** The `inject` injection kind: `first`-mode match + shared `mount` + attached listeners. */
 export const componentKind: InjectionKind<ComponentDeclaration, ComponentInjection> = {
@@ -103,8 +112,9 @@ export const componentKind: InjectionKind<ComponentDeclaration, ComponentInjecti
 		return {
 			expose: { attachedListeners: Object.freeze(attachedListeners) },
 			setup(setupContext) {
-				setupContext.match('first', declaration.injectAt, declaration, () => {
-					setupContext.mount(declaration);
+				const target = setupContext.match('first', declaration.injectAt, declaration);
+				setupContext.mount(target, declaration);
+				setupContext.forEach(target, () => {
 					for (const listener of listeners)
 						listener.node.launch(
 							(listenerContext) =>
