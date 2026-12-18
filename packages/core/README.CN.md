@@ -85,7 +85,7 @@ core.apply([
 
 ### 控制注入与读取状态
 
-通过名称获取注入对象：组件注入和 Each 注入使用 `core.injection(name)`，独立监听使用 `core.listener(name)`。可以通过 `kind` 区分组件 (`component`) 和 Each 注入 (`component-each`)。Each 注入通过 `children` 按文档顺序列出当前已挂载的子注入，成员变化时会通知订阅者。
+通过名称获取注入对象：组件注入和 Each 注入使用 `core.injection(name)`，独立监听使用 `core.listener(name)`。可以通过 `kind` 区分组件 (`component`) 和 Each 注入 (`component-each`)。Each 注入通过 `children` 按文档顺序列出已挂载的子注入，其后是不排序的失败子注入（保留到扫描观察到元素断开或组停止为止）；成员进出列表时会通知订阅者。
 
 ```ts
 const panel = core.injection('panel');

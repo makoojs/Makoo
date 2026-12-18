@@ -4,11 +4,11 @@ Use this file when a change spans packages, adds files, or needs a check on wher
 
 ## Package Responsibilities
 
-- `packages/core`: framework-agnostic runtime. `docs/architecture/en/README.md` defines its vocabulary.
+- `packages/core`: framework-agnostic runtime.
   - `instance/`: `createMakoo`, batch `apply`, registry lookup, disposal, instance observation, and residue locks (`residue.ts`).
-  - `runtime/`: Scope tree (`scope.ts`), state tree and status derivation (`stateNode.ts`), injection object, operations and flush (`injection.ts`), `match` / Appearance (`match.ts`), the shared DOM observer (`observer.ts`), and selector validation.
+  - `runtime/`: Scope tree (`scope/`), state tree and status derivation (`stateNode.ts`), injection object, operations and flush (`injection.ts`), `match` / Appearance (`match.ts`), the shared DOM observer (`observer.ts`), and selector validation.
   - `injections/`: the three injection kinds (`inject/`, `injectEach/`, `listen/`, each with `declaration.ts`), the kind table (`kinds.ts`), and component mounting (`mount.ts`).
-  - `adapter/`: the `MountAdapter` contract and `MountedInjection`.
+  - `adapter/`: the `MountAdapter` contract, `MountedInjection`, and resolving the adapter tag that `makoo()` adds at build time, read when `inject()` / `injectEach()` is called (`adapterTag.ts`).
   - `error/`: `MakooError`, `isMakooError`, `defineMakooErrors`, and `coreErrors`.
 - `packages/cli`: config types and resolution (`config/`), project commands (`commands/`), the Vite plugins (`vite/`), the dev bridge (`bridge/`: devframe server, `RuntimeStore`, protocol, and the page-side instrument `runtime.ts`), the dev terminal (`tui/`), and `monkey/` aliases over userscript manager APIs.
   - Keep `entry`, application metadata, and monkey options separate in resolved config.

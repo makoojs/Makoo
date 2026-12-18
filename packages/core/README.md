@@ -85,7 +85,7 @@ core.apply([
 
 ### Control Injections and Read Status
 
-Get injections by name with `core.injection(name)` for Components and Each Injections, or `core.listener(name)` for Standalone Listeners. Use `kind` to distinguish a Component (`component`) from an Each Injection (`component-each`). An Each Injection lists its currently mounted Children in document order through `children`, and notifies subscribers when that list changes.
+Get injections by name with `core.injection(name)` for Components and Each Injections, or `core.listener(name)` for Standalone Listeners. Use `kind` to distinguish a Component (`component`) from an Each Injection (`component-each`). An Each Injection lists its mounted Children in document order through `children`, followed by failed Children (unsorted), each kept until a scan observes its element disconnected or the group stops; subscribers are notified when members enter or leave the list.
 
 ```ts
 const panel = core.injection('panel');

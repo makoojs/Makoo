@@ -9,7 +9,6 @@ A userscript development framework for Tampermonkey, Violentmonkey, and ScriptCa
 - `packages/cli`: config resolution, project commands, and the Vite plugin.
 - `packages/create-makoo`: project scaffold and templates.
 - `apps/docs-website/docs/`: public documentation site source (VitePress).
-- Root `docs/`: internal architecture docs, not published.
 - `skills/`: Makoo-specific agent skills.
 
 ## Commands
@@ -22,6 +21,5 @@ A userscript development framework for Tampermonkey, Violentmonkey, and ScriptCa
 
 ## Conventions
 
-- Before changing `packages/core`, read `docs/architecture/en/README.md` and the architecture file it lists for the area you change, and use their terminology.
 - Read `skills/makoo-framework-development/SKILL.md` before changing the framework itself.
 - Do not create, edit, or delete changesets unless explicitly asked.
