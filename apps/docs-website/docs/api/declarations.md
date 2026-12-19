@@ -1,6 +1,6 @@
 # Declarations
 
-The APIs on this page are imported from `@makoojs/core`. `inject()`, `injectEach()`, and `listen()` only create declaration objects; they don't access the DOM, register, or start anything. Declarations are validated and run only after they are passed to [`core.apply()`](./instance.md#apply).
+The APIs on this page are imported from `@makoojs/core`. `inject()`, `injectEach()`, and `listen()` create declaration objects without accessing the DOM, registering, or starting anything. `inject()` and `injectEach()` resolve `adapter` immediately when called; remaining validation and startup happen when declarations are passed to [`core.apply()`](./instance.md#apply).
 
 ## `inject()`
 
@@ -14,13 +14,11 @@ function inject<TComponent = unknown, TProps = unknown>(
 
 ```ts
 import { inject, listen } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import Toolbar from './Toolbar.vue';
 
 const toolbar = inject({
   name: 'toolbar',
   injectAt: '#header',
-  adapter: vueAdapter,
   component: Toolbar,
   props: { compact: true },
   timeout: 30000,
@@ -37,14 +35,22 @@ const toolbar = inject({
 | --- | --- | --- | --- |
 | `name` | `string` | Required | Injection name, unique among the top-level injections of the same Core instance |
 | `injectAt` | `string` | Required | CSS selector of the mount target |
-| `adapter` | `MountAdapter<TComponent, TProps>` | Required | The adapter object that mounts the component, such as `vueAdapter` or `reactAdapter` |
+| `adapter` | `MountAdapter<TComponent, TProps>` | Build-time tag from `makoo()` | Adapter object that mounts the component (such as `vueAdapter` or `reactAdapter`); pass explicitly to override detection or when `makoo()` cannot tag the component |
 | `component` | `TComponent` | Required | The framework component to mount |
 | `props` | `TProps` | `undefined` | Props passed as-is to the root component |
 | `timeout` | `number` | `15000` | Wait budget for each search for the mount target, in milliseconds |
 | `reinject` | `boolean` | `false` | Whether to search and mount again after the mount target or component container becomes invalid; also determines whether attached listeners can recover |
 | `listeners` | Array of `listen()` declarations | `[]` | Attached listeners, started and stopped with each mount of the component |
 
-The `adapter` field takes the adapter object itself, not a name. `TComponent` and `TProps` are inferred from the adapter, so `component` and `props` are type-checked against the adapter's own typing; how strict that check is depends on how narrowly the adapter types its component and props.
+When `adapter` is omitted, `inject()` reads the tag written by `makoo()` at build time. If neither an explicit `adapter` nor a resolved tag is present, `inject()` throws `MAKOO_ADAPTER_UNRESOLVED` immediately. When `adapter` is passed explicitly, `TComponent` and `TProps` are inferred from it so `component` and `props` are type-checked against that adapter:
+
+```ts
+import { inject } from '@makoojs/core';
+import { vueAdapter } from '@makoojs/vue';
+import Toolbar from './Toolbar.vue';
+
+const toolbar = inject({ name: 'toolbar', injectAt: '#header', adapter: vueAdapter, component: Toolbar });
+```
 
 ### Field Constraints
 
@@ -74,13 +80,11 @@ function injectEach<TComponent = unknown, TProps = unknown>(
 
 ```ts
 import { injectEach } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import Badge from './Badge.vue';
 
 const badges = injectEach({
   name: 'badges',
   injectAt: '.comment .author',
-  adapter: vueAdapter,
   component: Badge,
   props: { compact: true }
 });
@@ -92,11 +96,11 @@ const badges = injectEach({
 | --- | --- | --- | --- |
 | `name` | `string` | Required | Injection name, unique among the top-level injections of the same Core instance |
 | `injectAt` | `string` | Required | CSS selector; every matching element gets its own Child Injection |
-| `adapter` | `MountAdapter<TComponent, TProps>` | Required | The adapter object that mounts the component, such as `vueAdapter` or `reactAdapter` |
+| `adapter` | `MountAdapter<TComponent, TProps>` | Build-time tag from `makoo()` | Adapter object that mounts the component; pass explicitly to override detection or when `makoo()` cannot tag the component |
 | `component` | `TComponent` | Required | The framework component to mount on each element |
 | `props` | `TProps` | `undefined` | Props passed as-is to every mounted component; all of them receive the same object |
 
-`injectEach()` has no `timeout`, `reinject`, or `listeners`. Like `inject()`, the adapter object drives the type checking of `component` and `props`.
+`injectEach()` has no `timeout`, `reinject`, or `listeners`. Like `inject()`, it resolves `adapter` immediately (throwing `MAKOO_ADAPTER_UNRESOLVED` on failure), and an explicit `adapter` drives the type checking of `component` and `props`.
 
 ### Matching and Mounting
 
@@ -156,11 +160,17 @@ Putting the return value directly into `apply()` makes it a standalone listener;
 
 ```ts
 type ComponentDeclaration<TComponent = unknown, TProps = unknown> = Readonly<
-  ComponentInput<TComponent, TProps> & { kind: 'component' }
+  ComponentInput<TComponent, TProps> & {
+    adapter: MountAdapter<TComponent, TProps>;
+    kind: 'component';
+  }
 >;
 
 type ComponentEachDeclaration<TComponent = unknown, TProps = unknown> = Readonly<
-  ComponentEachInput<TComponent, TProps> & { kind: 'component-each' }
+  ComponentEachInput<TComponent, TProps> & {
+    adapter: MountAdapter<TComponent, TProps>;
+    kind: 'component-each';
+  }
 >;
 
 type ListenerDeclaration = Readonly<ListenerInput & { kind: 'listener' }>;

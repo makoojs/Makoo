@@ -4,7 +4,7 @@
 
 ## `reactAdapter`
 
-共享的 React 组件适配器，传给组件声明的 `adapter` 字段。
+共享的 React 组件适配器。用 `makoo()` 构建时会自动为 React 组件打上此标记；需要覆盖自动识别或组件未被标记时，显式传给声明的 `adapter` 字段。
 
 ```ts
 const reactAdapter: ReactMountAdapter;
@@ -21,9 +21,9 @@ core.apply([
 ]);
 ```
 
-适配器是普通对象，同一个对象服务所有 Core 实例和注入。每次挂载时，它在组件容器上调用 `createRoot()` 并用 `root.render()` 渲染组件；`render()` 返回即算挂载成功，不等待首次 commit 或 effect。卸载时调用 `root.unmount()`。
+适配器是普通对象，同一个对象服务所有 Core 实例和注入。每次挂载时，它在组件容器上调用 `createRoot()`，用 `root.render()` 渲染组件，并在首次 commit 完成后兑现。卸载时调用 `root.unmount()`。
 
-因此组件首次渲染时，状态通常已经是 `mounted`。渲染期间抛出的错误（包括 hooks 找不到名字）由 React 自己处理，不会让这次挂载失败；注入保持 `mounted`。要明白这意味着什么：未被捕获的渲染错误会让 React 丢弃整个 root，而适配器无从得知，于是注入仍然报告 `mounted`，尽管 UI 已经消失。需要兜底时使用 Error Boundary——它只捕获后代的错误，因此 boundary 必须位于可能抛错的代码之上，例如作为传给声明的组件的根部。
+首次 commit 期间出现未捕获错误（例如首次渲染中 hook 抛错）时，适配器会通过 `onUncaughtError` 捕获它，调用 `root.unmount()` 清理并以该错误 reject，由 Core 记录为 `MAKOO_MOUNT_FAILED`（若 `root.unmount()` 也抛错，适配器以 `MAKOO_MOUNT_CLEANUP_FAILED` reject，Core 将其记录为 `MAKOO_INJECTION_CLEANUP_FAILED`）。首次 commit 之后、后续渲染中的未捕获错误会通过 `reportError()` 报告，不会让这次挂载失败；需要兜底 UI 时请使用 Error Boundary。
 
 声明中的 `props` 作为组件的 props 传入。
 
@@ -74,11 +74,11 @@ import { useAttachedListener } from '@makoojs/react';
 
 export default function Panel() {
   const { status: searchStatus } = useAttachedListener('search-submit');
-  return <p>搜索框:{searchStatus}</p>;
+  return <p>搜索框：{searchStatus}</p>;
 }
 ```
 
-- 组件未声明该名字的监听时，或在 Each 子注入内调用时（子注入没有附属监听），抛出 `MAKOO_REACT_LISTENER_NOT_FOUND`。
+- 组件未声明该名字的监听时，或在 Each 子注入内调用时（子注入没有附属监听），抛出 `MAKOO_ATTACHED_LISTENER_NOT_FOUND`（来自 `@makoojs/core`）。
 - 状态变化时组件重新渲染。`lastError` 不在此视图中；在组件外或通过注入对象读取。
 
 ### `useListener()` {#uselistener}
@@ -102,14 +102,14 @@ export default function ShortcutToggle() {
 
   return (
     <button type="button" onClick={() => (shortcut.status === 'idle' ? shortcut.start() : shortcut.stop())}>
-      快捷键:{shortcut.status}
+      快捷键：{shortcut.status}
     </button>
   );
 }
 ```
 
 - 没有该名字的独立监听时（名字不存在、属于组件或 Each 注入，或只是附属监听）抛出 `MAKOO_INJECTION_NOT_FOUND`。
-- 查找在每次渲染时重新进行。监听被移除后若存在同名替代，下一次渲染会取到替代；若不存在，那次渲染抛出 `MAKOO_INJECTION_NOT_FOUND`——因此移除监听可能让使用它的组件下一次渲染失败。
+- 查找在首次调用时执行，之后仅在 `name` 变化时重新查找。监听被移除后，视图继续跟随原登记：调用它的 `start()` 会抛出 `MAKOO_INJECTION_REMOVED`。
 - `status` 或 `lastError` 变化时组件重新渲染。
 - 命令方法作用于监听本身；在组件内停止它不影响组件。
 - 组件卸载只释放订阅；监听继续运行。
@@ -121,7 +121,6 @@ export default function ShortcutToggle() {
 | 错误码 | 抛出时机 |
 | --- | --- |
 | `MAKOO_REACT_HOOK_OUTSIDE_COMPONENT` | 在 Makoo 挂载的 React 树之外调用 Makoo hooks |
-| `MAKOO_REACT_LISTENER_NOT_FOUND` | `useAttachedListener()` 找不到该名字的附属监听 |
 
 ## 类型
 

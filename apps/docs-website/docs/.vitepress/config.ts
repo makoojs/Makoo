@@ -58,7 +58,9 @@ const enApiSidebar = [
 		text: 'Frameworks',
 		items: [
 			{ text: 'Vue', link: '/api/vue' },
-			{ text: 'React', link: '/api/react' }
+			{ text: 'React', link: '/api/react' },
+			{ text: 'Preact', link: '/api/preact' },
+			{ text: 'Svelte', link: '/api/svelte' }
 		]
 	},
 	{
@@ -122,7 +124,9 @@ const zhApiSidebar = [
 		text: '框架',
 		items: [
 			{ text: 'Vue', link: '/zh/api/vue' },
-			{ text: 'React', link: '/zh/api/react' }
+			{ text: 'React', link: '/zh/api/react' },
+			{ text: 'Preact', link: '/zh/api/preact' },
+			{ text: 'Svelte', link: '/zh/api/svelte' }
 		]
 	},
 	{

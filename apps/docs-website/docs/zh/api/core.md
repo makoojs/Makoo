@@ -42,13 +42,12 @@
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import Panel from './Panel.vue';
 
 const core = createMakoo();
 core.apply([
-  inject({ name: 'panel', injectAt: 'body', adapter: vueAdapter, component: Panel })
+  inject({ name: 'panel', injectAt: 'body', component: Panel })
 ]);
 ```
 
-在 Vue 和 React 组件内使用的 API 见 [Vue](./vue.md) 和 [React](./react.md)。
+组件内使用的 API 见 [Vue](./vue.md)、[React](./react.md)、[Preact](./preact.md) 和 [Svelte](./svelte.md)。

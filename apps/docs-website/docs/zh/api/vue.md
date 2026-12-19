@@ -4,7 +4,7 @@
 
 ## `vueAdapter`
 
-共享的 Vue 组件适配器，传给组件声明的 `adapter` 字段。
+共享的 Vue 组件适配器。用 `makoo()` 构建时会自动为 Vue 组件打上此标记；需要覆盖自动识别或组件未被标记时，显式传给声明的 `adapter` 字段。
 
 ```ts
 const vueAdapter: VueMountAdapter;
@@ -21,7 +21,7 @@ core.apply([
 ]);
 ```
 
-适配器是普通对象，同一个对象服务所有 Core 实例和注入。每次挂载时，它调用 `createApp(component, props)` 创建独立的 Vue 应用，安装 [`VuePlugin`](#vueplugin) 中登记的插件，然后挂载进组件容器。卸载时调用 `app.unmount()`。
+适配器是普通对象，同一个对象服务所有 Core 实例和注入。每次挂载时，它调用 `createApp(component, props)` 创建独立的 Vue 应用，安装 [`VuePlugin`](#vueplugin) 中登记的插件，然后挂载进组件容器。挂载期间出错时，适配器会调用 `app.unmount()` 清理并以原始错误 reject（清理也失败时以 `MAKOO_MOUNT_CLEANUP_FAILED` reject）。卸载时调用 `app.unmount()`。
 
 声明中的 `props` 作为根组件的 props 传入，组件用 `defineProps()` 接收。
 
@@ -84,7 +84,7 @@ const { status: searchStatus } = useAttachedListener('search-submit');
 </template>
 ```
 
-- 组件未声明该名字的监听时，或在 Each 子注入内调用时（子注入没有附属监听），抛出 `MAKOO_VUE_LISTENER_NOT_FOUND`。
+- 组件未声明该名字的监听时，或在 Each 子注入内调用时（子注入没有附属监听），抛出 `MAKOO_ATTACHED_LISTENER_NOT_FOUND`（来自 `@makoojs/core`）。
 - `status` ref 只读，跟踪监听直到作用域销毁。`lastError` 不在此视图中；在组件外或通过注入对象读取。
 
 ### `useListener()` {#uselistener}
@@ -154,14 +154,10 @@ VuePlugin.use(createPinia());
 
 `vueErrors` 是 Vue 适配器的错误表；`VueErrorCode` 是其错误码的联合类型，`VueError<C>` 按错误码窄化错误。见[错误](./errors.md#错误表与类型化错误)。
 
-| 错误码 | 抛出或报告时机 |
+| 错误码 | 抛出时机 |
 | --- | --- |
 | `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` | 组合式函数在没有 Makoo Vue 适配器注入上下文时调用 |
 | `MAKOO_VUE_HOOK_OUTSIDE_SCOPE` | 注入上下文可用但没有活动的 effect 作用域，例如在插件中通过 `app.runWithContext()` 调用 |
-| `MAKOO_VUE_LISTENER_NOT_FOUND` | `useAttachedListener()` 找不到该名字的附属监听 |
-| `MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED` | Vue 挂载中途失败且无法确认清理 |
-
-失败发生在 `app.mount()` 开始之后时（例如某个子组件的 `setup` 抛错），Vue 无法卸载半成品组件树。适配器释放它创建的订阅，然后抛出 `MAKOO_MOUNT_CLEANUP_FAILED`，`errors` 中放入 `MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED`。之后按[适配器契约](./adapters.md#挂载失败)处理：注入的 `lastError` 是聚合的 `MAKOO_INJECTION_CLEANUP_FAILED`，包含 `MAKOO_MOUNT_FAILED` 和这个未确认清理的错误，元素获得残留锁。如果错误发生在插件安装期间（`app.mount()` 之前），原始错误直接作为挂载失败报告，注入可以再次启动。
 
 ## 类型
 
