@@ -59,10 +59,11 @@ async function buildProject(includeReactAdapter: boolean): Promise<BuiltProject>
 			import ParenDefault from './ParenDefault.tsx';
 			import SeqDefault from './SeqDefault.tsx';
 			import { SeqConst } from './SeqConst.tsx';
+			import { ArrowPanel, FunctionPanel, ClassPanel } from './Anonymous.tsx';
 			export {
 				Panel, External, Badge, Mixed, Reactive, Plain, Def, Same, TreeUsed, defKeys,
 				decl, Early, earlyStatus, inner, live, swap, NamedDefault, self, ParenDefault, SeqDefault,
-				SeqConst
+				SeqConst, ArrowPanel, FunctionPanel, ClassPanel
 			};
 		`,
 		'src/Panel.vue': `
@@ -144,6 +145,13 @@ async function buildProject(includeReactAdapter: boolean): Promise<BuiltProject>
 		`,
 		'src/SeqConst.tsx': `
 			export const SeqConst = (0, () => <div />);
+		`,
+		'src/Anonymous.tsx': `
+			export const ArrowPanel = () => <span />;
+			export const FunctionPanel = function () {
+				return <span />;
+			};
+			export const ClassPanel = class {};
 		`,
 		'src/NamedDefault.tsx': `
 			export default function NamedDefault() {
@@ -306,6 +314,16 @@ describe('adapter tag build integration', () => {
 			file: 'src/Def.tsx'
 		});
 		expect(result.exports.defKeys).toEqual(['default']);
+	});
+
+	it('keeps the binding name of an anonymous function or class', () => {
+		const result = requireBuild(built);
+		const names = ['ArrowPanel', 'FunctionPanel', 'ClassPanel'].map(
+			(name) => (result.exports[name] as { name: string }).name
+		);
+
+		expect(names).toEqual(['ArrowPanel', 'FunctionPanel', 'ClassPanel']);
+		expect(getAdapterTag(result.exports, 'ArrowPanel')).toMatchObject({ framework: 'react' });
 	});
 
 	it('preserves the Vue tag when an imported value is re-exported', () => {

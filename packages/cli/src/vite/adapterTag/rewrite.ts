@@ -14,7 +14,8 @@ export type SourceEdit = {
 
 /**
  * Module AST → edits that wrap each exported own definition in a pure tag call. Destructured and
- * uninitialized bindings have no value at their definition to wrap, so they stay untagged.
+ * uninitialized bindings have no value at their definition to wrap, so they stay untagged. An
+ * anonymous function or class initializing a binding keeps that binding's name.
  */
 export function tagEdits(program: Program): readonly SourceEdit[] {
 	const exported = ownExportNames(program);
@@ -26,7 +27,15 @@ export function tagEdits(program: Program): readonly SourceEdit[] {
 		if (declaration.type === 'VariableDeclaration') {
 			for (const { id, init } of declaration.declarations) {
 				if (id.type !== 'Identifier' || init === null || !exported.has(id.name)) continue;
-				edits.push(...insertAround(init, tagOpen, tagClose));
+				// An anonymous function takes its `name` from the binding; as a call argument it would not.
+				const isAnonymous =
+					init.type === 'ArrowFunctionExpression' ||
+					((init.type === 'FunctionExpression' || init.type === 'ClassExpression') &&
+						!init.id);
+				const close = isAnonymous
+					? `), __makoo_tag_value, ${JSON.stringify(id.name)})`
+					: tagClose;
+				edits.push(...insertAround(init, tagOpen, close));
 			}
 		} else if (
 			(declaration.type === 'FunctionDeclaration' ||

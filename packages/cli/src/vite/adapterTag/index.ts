@@ -8,11 +8,14 @@ const resolvedTagRuntimeId = `\0${tagRuntimeId}`;
 
 const tagRuntime = `
 const key = Symbol.for('makoo.adapter');
-export function tagComponent(value, tag) {
+export function tagComponent(value, tag, name) {
 	if (typeof value === 'function' || (typeof value === 'object' && value !== null)) {
 		try {
 			if (value[key] === undefined) value[key] = tag;
 		} catch {}
+	}
+	if (name !== undefined && value.name === '') {
+		Object.defineProperty(value, 'name', { value: name, configurable: true });
 	}
 	return value;
 }
