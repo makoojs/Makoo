@@ -1,6 +1,6 @@
 {
   "name": "@makoojs/preact",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Preact adapter for the Makoo userscript development framework",
   "type": "module",
   "license": "MIT",

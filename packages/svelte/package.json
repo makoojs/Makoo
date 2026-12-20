@@ -1,6 +1,6 @@
 {
   "name": "@makoojs/svelte",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Svelte adapter for the Makoo userscript development framework",
   "type": "module",
   "license": "MIT",
