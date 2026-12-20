@@ -1,14 +1,14 @@
 ---
-description: Start, stop, or remove injections inside and outside components, control Each Child Injections, and dispose an instance.
+description: Start, stop, or remove injections from outside or inside components, manage Each Child Injections, and dispose a Core instance.
 ---
 
 # Control Injections
 
-Controlling an injection means controlling the run that mounts a component to the page DOM. This page explains how to call control methods outside a component, inside a component, and for an Each Injection.
+You can control injections and standalone listeners from outside components through the Core instance, or stop an injection from inside its mounted component using framework hooks.
 
 ## Start or Stop an Injection Outside a Component
 
-Retrieve a Component or Each Injection with `core.injection(name)`, and a standalone listener with `core.listener(name)`. The object provides control methods directly:
+Look up a Component or Each Injection with `core.injection(name)`, or a standalone listener with `core.listener(name)`, and call its control methods directly:
 
 ```ts
 const panel = core.injection('panel');
@@ -19,11 +19,11 @@ console.log(panel.status, panel.lastError);
 panel.start();
 ```
 
-`start()`, `stop()`, and `remove()` return `void`. Read `status` and `lastError` after a call. Looking up a name that does not exist throws `MAKOO_INJECTION_NOT_FOUND`.
+`start()`, `stop()`, and `remove()` return `void` and update `status` and `lastError` on the object. Looking up an unregistered name throws `MAKOO_INJECTION_NOT_FOUND`.
 
 ### Example: Toggle a Panel from the Script Manager Menu
 
-Registering a command in the script manager menu lets you toggle the panel from outside its component:
+Use `gmMenu.register()` to toggle a panel from the script manager's menu:
 
 ```ts
 import { gmMenu } from '@makoojs/cli/monkey';
@@ -37,7 +37,7 @@ gmMenu.register('Show / hide panel', () => {
 
 ## Close a Component from Inside Itself
 
-Inside a component, use `useInjection()` to get the control methods for the current injection. Both examples stop the owning injection when the button is clicked:
+Call `useInjection()` inside a component to access control methods for its owning injection:
 
 ::: code-group
 ```vue [Vue]
@@ -59,22 +59,39 @@ export default function Panel() {
   return <button type="button" onClick={injection.stop}>Close</button>;
 }
 ```
+```tsx [Preact]
+import { useInjection } from '@makoojs/preact';
+
+export default function Panel() {
+  const injection = useInjection();
+  return <button type="button" onClick={injection.stop}>Close</button>;
+}
+```
+```svelte [Svelte]
+<script lang="ts">
+import { useInjection } from '@makoojs/svelte';
+
+const injection = useInjection();
+</script>
+
+<button type="button" onclick={injection.stop}>Close</button>
+```
 :::
 
-After a component stops, it is unmounted and cannot call `start()` itself. To reopen it, code outside the component retrieves the injection object and calls `start()`.
+Calling `stop()` unmounts the component, so it cannot call `start()` on itself afterward. To reopen it, call `core.injection(name).start()` from outside the component.
 
 ## Choose Whether to Stop or Remove
 
 | Method | Result |
 | --- | --- |
-| `stop()` | Ends the current run but keeps the registration, so it can be started again |
-| `remove()` | Ends the run and unregisters the injection, freeing the name for a later injection |
+| `stop()` | Stops the current run and unmounts the component while keeping the registration so `start()` can be called again |
+| `remove()` | Stops the run and unregisters the injection; the name is released immediately for future declarations |
 
-`remove()` marks the injection as removed immediately, then unregisters it from the instance when the current call ends. It does not return a Promise that waits for cleanup to finish. Cleanup errors are written to `lastError` and reported to the console.
+`remove()` releases the name right away and returns `void`. If cleanup is asynchronous, `status` stays `stopping` until cleanup settles, at which point the instance emits `injection-removed`. Any cleanup errors are recorded on `lastError` and logged to the console.
 
 ## Control Each Child Injections
 
-An Each Injection exposes its current Child Injections in document order through `children`. Read the property again to get the latest list:
+An Each Injection exposes its active Child Injections on `children` (mounted Children in document order, followed by failed Children). Read `children` again whenever you need the latest snapshot:
 
 ```ts
 const badges = core.injection('badges');
@@ -87,17 +104,15 @@ if (badges.kind === 'component-each') {
 }
 ```
 
-A Child Injection only has `stop()`, not `start()` or `remove()`. A stopped or ended Child Injection is removed from `children`. The element of a Child Injection stopped with `stop()` is not mounted again until the whole Each Injection is stopped and restarted; for other cases, see [Injection Lifecycle](./lifecycle.md#each-injections-and-child-injections).
+A Child Injection only provides `stop()`, not `start()` or `remove()`. A Child that unmounts when its element is removed or is stopped exits `children`; a failed Child stays in the list until its element leaves the DOM or the group stops. After `stop()` is called on a Child, its host element will not be mounted again until the parent Each Injection is stopped and restarted; for other cases, see [Injection Lifecycle](./lifecycle.md#each-injections-and-child-injections).
 
-Child Injection names use the format `groupName#sequence`, for example `badges#0`; the sequence starts at 0, increases, and is never reused.
+Child Injection names follow the pattern `groupName#sequence` (for example `badges#0`), where the sequence starts at 0 and increments without reuse.
 
-An Each Injection's `subscribe()` does not notify when `children` changes; see [Read Injection Status](./status.md) for its notification conditions.
+Subscribing to an Each Injection with `subscribe()` notifies you when a Child enters or leaves `children`, but not when the same Children only change DOM order; see [Read Injection Status](./status.md).
 
 ## Change an Injection's Configuration
 
-To change the configuration of an injection with the same name, remove the old object, apply a new declaration, and look up the new object:
-
-The following code assumes that `core` exists and `inject`, `Panel`, and `vueAdapter` are imported.
+To replace the configuration of a registered injection, call `remove()` on the existing object, pass the new declaration to `core.apply()`, and look up the new object:
 
 ```ts
 const oldPanel = core.injection('panel');
@@ -107,7 +122,6 @@ core.apply([
   inject({
     name: 'panel',
     injectAt: '#new-container',
-    adapter: vueAdapter,
     component: Panel
   })
 ]);
@@ -115,22 +129,22 @@ core.apply([
 const newPanel = core.injection('panel');
 ```
 
-The old object stays bound to the old injection and does not switch to controlling the new object.
+`oldPanel` remains bound to the removed registration and never controls `newPanel`. The new declaration can be applied immediately; if the old injection is still finishing async cleanup, the new injection stays `idle` until that cleanup completes.
 
 ## Dispose the Core Instance
 
-Call `dispose()` to stop and remove the instance's injections:
+Call `dispose()` to stop and remove all injections registered on the instance:
 
 ```ts
 core.dispose();
 ```
 
-`dispose()` returns `void`. If cleanup fails, Core reports the error to the console and sends an `instance-disposed` notice through `observe()`.
+`dispose()` returns `void`, and repeated calls are ignored. Once all removals settle (including any earlier `remove()` calls still finishing cleanup), Core emits `instance-disposed` through `observe()`. If any cleanup fails during disposal, Core logs an aggregate `MAKOO_INSTANCE_CLEANUP_FAILED` error to the console and attaches it to the notice.
 
-`dispose()` can be called repeatedly; later calls do nothing. After disposal, calling `apply()`, `injection()`, `listener()`, or `observe()` throws `MAKOO_INSTANCE_DISPOSED`.
+After disposal, calling `apply()`, `injection()`, `listener()`, or `observe()` throws `MAKOO_INSTANCE_DISPOSED`.
 
 ## Next Steps
 
-- [Read Injection Status](./status.md): subscribe to status inside or outside a component, and read errors and attached listener status.
-- [Injection Lifecycle](./lifecycle.md): see how status changes on stop, removal, and cleanup failure.
+- [Read Injection Status](./status.md): subscribe to status changes inside or outside components, and inspect errors and attached listeners.
+- [Injection Lifecycle](./lifecycle.md): review status transitions during stop, removal, and cleanup failure.
 - [Core API](../api/core.md): look up instance methods and injection object types.

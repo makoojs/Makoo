@@ -1,14 +1,14 @@
 ---
-description: Diagnose problems with script installation, injection status, listener errors, and cleanup failures.
+description: Diagnose common issues with script installation, injection status, listener callbacks, and cleanup failures.
 ---
 
 # Troubleshooting
 
-When a script does not work as expected, first check the development server, script installation, and URL matching. Then check injection status and the browser console.
+When a script does not behave as expected, verify the dev server, script installation, and `@match` URL pattern first, then inspect the injection object's `status`, `lastError`, and the browser console.
 
 ## Read Injection Errors
 
-Subscribe to an injection object in the browser entry to view its current status and error:
+Subscribe to an injection object in your browser entry to log status transitions and errors:
 
 ```ts
 const panel = core.injection('panel');
@@ -17,7 +17,7 @@ const unsubscribe = panel.subscribe(() => {
 });
 ```
 
-To inspect callback diagnostics, subscribe to instance notices:
+To catch exceptions thrown inside event handlers or status subscribers, subscribe to instance observation notices:
 
 ```ts
 const unsubscribeDiagnostics = core.observe((notice) => {
@@ -25,88 +25,94 @@ const unsubscribeDiagnostics = core.observe((notice) => {
 });
 ```
 
-Call the returned unsubscribe functions when you finish investigating. The browser console also shows run and cleanup errors. Expand `MakooError` to inspect `cause` and the aggregated errors in `errors`. See the [Errors API](../api/errors.md) for error codes.
+Call the returned unsubscribe functions once you finish debugging. Execution and cleanup errors are also logged to the browser console; expand `MakooError` to inspect `cause` and the aggregated child errors in `errors`. For all error codes, see the [Errors API](../api/errors.md).
 
 ## The Development Server Did Not Start
 
-Check the first error in the terminal. Confirm that dependencies are installed, the entry file exists, and the command is running in the project directory. If the port is in use, choose another port or close the process using it.
+Check the first error printed in the terminal: verify that dependencies are installed, the `entry` file exists, and the command is running from your project root. If the port is already in use, pick another port or stop the conflicting process.
 
-`makooDev()` uses a bridge port separate from Vite, `9999` by default. If the port is in use, Vite can still run, but the terminal does not show injection status. Set another port with `makooDev({ port: 9998 })`.
+`makooDev()` uses a dedicated bridge port (`9999` by default) separate from Vite. If that port is occupied, Vite continues serving your script, but the terminal cannot display live injection status; configure a different port with `makooDev({ port: 9998 })`.
 
 ## The Install Page Opened, but the Page Has No Component
 
-The install page is only for installing the script. Confirm that the script manager finished installing the script and that it is enabled, then open a URL matched by `@match`. After changing `@match`, check whether the script metadata in the script manager has been updated.
+The local install URL only registers the userscript with your script manager. After installing and enabling the script, navigate to a target URL matched by `@match` to see your component. If you updated `@match`, make sure the script header in your script manager reflects the change.
 
 ## The Script Did Not Run
 
-- Open the script manager's popup menu and confirm that the script is running on the current page.
-- Check the browser console for module loading failures or errors thrown by the entry.
-- Confirm that `pnpm dev` is still running. The development script needs it to load code.
+- Open your script manager's extension popup and verify that the script is enabled and active on the current tab.
+- Check the browser console for module load errors or uncaught exceptions thrown in your entry.
+- During development, confirm that `pnpm dev` is still running in your terminal.
 
 ## `apply()` Throws an Error
 
-Configuration errors are thrown synchronously by `apply()`, and none of the declarations in the batch start. Check the error `code`, confirm that declaration names are unique and selectors are valid, and make sure the declarations were created by `inject()`, `injectEach()`, or `listen()`.
+When `apply()` detects a configuration error (such as duplicate names, invalid CSS selectors, or malformed declaration objects), it throws synchronously and starts none of the declarations in that batch.
 
-Pass the adapter object directly to the declaration, for example `adapter: vueAdapter`. If the component type does not match the adapter, confirm that `component` and `adapter` belong to the same framework.
+If `inject()` or `injectEach()` throws `MAKOO_ADAPTER_UNRESOLVED` at the call site (before `core.apply()` runs), inspect `error.details.status`:
+
+- `untagged`: the component has no build-time tag at its definition site. Export the component directly from its defining module or pass `adapter` explicitly.
+- `ambiguous`: multiple framework tags were detected in the same module. Split the components into separate modules or pass `adapter` explicitly.
+- `unsupported`: the component's framework has no built-in adapter (for example Solid). Pass a custom adapter implementing `MountAdapter`; see the [Adapter API](../api/adapters.md#mountadapter).
+- `not-installed`: install the missing adapter package named in `details.package`.
+
+See [How Adapters Are Resolved](./concepts.md#how-adapters-are-resolved).
 
 ## The Component Did Not Appear
 
-Read the injection object's `status` and `lastError`:
+Inspect `status` and `lastError` on the injection object:
 
-- `waiting`: the mount target has not been found. Run `document.querySelector('your injectAt')` in the console to check the selector.
-- `failed` and `MAKOO_TARGET_WAIT_TIMEOUT`: the target did not appear before the wait limit. Check `injectAt` or adjust `timeout`.
-- `failed` and `MAKOO_MOUNT_FAILED`: the component failed while mounting. Expand `cause` to see the original exception in the component code.
-- `failed` and `MAKOO_ATTACHED_LISTENER_FAILED`: an attached-listener failure ended the component round. Check the cause in `lastError`.
-- `mounted`: the component is mounted. Check whether host CSS covers or hides it and whether the component container is inside the expected mount target.
+- `waiting`: no element matching `injectAt` has been found yet, or the adapter's `mount()` Promise is still pending. Test your selector in the browser console with `document.querySelector('your injectAt')`.
+- `failed` with `MAKOO_TARGET_WAIT_TIMEOUT`: the target element did not appear before `timeout` elapsed. Check `injectAt` or increase `timeout`.
+- `failed` with `MAKOO_MOUNT_FAILED`: the component threw while mounting. Inspect `lastError.cause` for the underlying component exception.
+- `failed` with `MAKOO_ATTACHED_LISTENER_FAILED`: an attached listener timed out or failed, stopping the owning component. Check `lastError` for details.
+- `mounted`: the component is mounted in the DOM. Check whether host page CSS hides or overlaps the element, and verify that the component container sits inside the expected host target.
+- In an Each Injection, a failed Child stays in `children` while its host element remains in the DOM (inspect `lastError` on that Child directly) and does not emit an instance `diagnostic` notice.
 
-When cleanup fails, the error code is `MAKOO_INJECTION_CLEANUP_FAILED`, and the cleanup errors are listed in `lastError.errors`.
+If the error code is `MAKOO_INJECTION_CLEANUP_FAILED`, cleanup failed and individual cleanup errors are listed in `lastError.errors`.
 
 ## The Component Disappeared After Mounting
 
-When the mount target or component container becomes disconnected from the page, an injection without `reinject` fails with `MAKOO_TARGET_DETACHED`. To recover automatically, set `reinject: true` in the component declaration. See [Handle Node Replacement](./reinject.md).
+When a mount target or component container is removed from the DOM, an injection without `reinject` enters `failed` with `MAKOO_TARGET_DETACHED`. Set `reinject: true` on the declaration if the host page replaces nodes dynamically; see [Handle Node Replacement](./reinject.md).
+
+While cleaning up an old mount during `reinject` recovery, `status` stays `waiting`; while stopping via `stop()`, `remove()`, or `dispose()`, `status` stays `stopping` until async cleanup finishes. If `status` remains stuck in either state, check whether a custom adapter's `unmount()` Promise or cleanup callback never resolved.
 
 ## The Listener Did Not Fire
 
-- `waiting`: the listener target has not appeared. Check `listenAt`.
-- `failed` and `MAKOO_TARGET_WAIT_TIMEOUT`: the listener target did not appear before the wait limit.
-- `failed` and `MAKOO_TARGET_DETACHED`: the target left the page and recovery is disabled.
-- `bound` but the callback did not run: confirm that the event occurred on the target or one of its descendants. If the site stops event propagation, try `capture: true`.
-- The callback ran and then errored: check the console for the error. The listener stays bound, and callback errors are not written to `lastError`.
+- `waiting`: no element matching `listenAt` has appeared yet.
+- `failed` with `MAKOO_TARGET_WAIT_TIMEOUT`: the listener target did not appear within the wait timeout.
+- `failed` with `MAKOO_TARGET_DETACHED`: the listener target was removed from the DOM without `reinject: true`.
+- `bound` but the callback never runs: verify that the event fires on the target element or one of its descendants; if the host page calls `stopPropagation()`, try setting `capture: true` on `listen()`.
+- The callback ran and threw an error: check the console for `MAKOO_LISTENER_CALLBACK_FAILED`. The listener remains bound and callback errors are not written to `lastError`.
 
-An attached listener starts looking for its target only after its component mounts. It is not bound while the component is `waiting`.
+Note that attached listeners only begin searching for their targets after the owning component finishes mounting; they are not bound while the component is `waiting`.
 
 ## A Component Hook Throws
 
-Calling `useAttachedListener(name)` inside an Each Child Injection or with a name that is not declared by the current component throws `MAKOO_VUE_LISTENER_NOT_FOUND` or `MAKOO_REACT_LISTENER_NOT_FOUND`. Confirm that the name matches an attached listener in the component declaration and call the hook at the top level of the component.
+- `MAKOO_ATTACHED_LISTENER_NOT_FOUND`: `useAttachedListener(name)` was called inside an Each Child Injection, or `name` is not declared in the current component's `listeners`.
+- `MAKOO_INJECTION_NOT_FOUND`: `useListener(name)` only looks up standalone listeners; passing an unknown name or an attached listener's name throws this error.
+- Calling a hook outside a Makoo-mounted component or outside component initialization throws a framework-specific context error; see [Error Categories and Handling](./errors.md).
 
-`useListener(name)` reads a standalone listener. If that name does not exist or belongs to an attached listener, it throws `MAKOO_INJECTION_NOT_FOUND`.
+## The Component Is Skipped on the Same Element After Cleanup Fails
 
-## The Component No Longer Mounts on the Same Element After Cleanup Fails
+When cleanup fails (`MAKOO_INJECTION_CLEANUP_FAILED`), Core cannot guarantee that old components, containers, or listeners were cleanly removed, so it places a **residue lock** on the affected DOM elements to prevent overlapping mounts.
 
-Cleanup failure adds a **residue lock** to the affected elements to prevent a new component from overlapping with old resources. The error object's code is `MAKOO_INJECTION_CLEANUP_FAILED`; the specific cleanup errors are in `MakooError.errors`.
-
-After fixing the cleanup problem, you can call `start()`. Starting is allowed, but elements with residue locks are skipped. Reloading the page clears residue locks.
-
-Locks are scoped by injection name. Removing an injection and calling `apply()` again with the same name does not clear its locks; an injection with a different name is unaffected.
-
-When a Vue component throws while mounting, for example when a child component's `setup` throws, Core cannot confirm that Vue fully cleaned up, so the element is locked too. In this case, `lastError.code` is `MAKOO_INJECTION_CLEANUP_FAILED`. `lastError.errors` includes `MAKOO_MOUNT_FAILED` (whose `cause` is the original mount error) and `MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED`. Fix the component error, then reload the page.
+After fixing the underlying cleanup bug, `start()` can be called, but locked elements are skipped. Residue locks are scoped per injection name (removing and re-applying an injection under the same name preserves the lock, whereas a different name is unaffected). Reload the page or create a new Core instance to clear residue locks.
 
 ## The Component or Callback Runs Twice
 
-- Enable only one copy of the script in the script manager. For example, do not enable the development script and the build output at the same time.
-- Confirm that `createMakoo()` and `apply()` run only once in the entry.
-- If you defined a custom Vite hot update boundary, call `dispose()` to destroy the old instance as described in [Hot Updates](./hmr.md).
+- Make sure only one copy of the script is enabled in your script manager (disable the `server:...` dev script when testing a production build).
+- Confirm that `createMakoo()` and `apply()` execute only once in your entry module.
+- If you added a custom `import.meta.hot.accept()` boundary in the module that creates your Core instance, call `core.dispose()` inside `import.meta.hot.dispose()`; see [Hot Updates](./hmr.md).
 
 ## GM APIs Are Unavailable
 
-Import `@makoojs/cli/monkey` from browser code, not from `vite.config.ts`. Confirm that the script manager is running the script on the current page and that the build output's metadata declares the required permissions. The development script always declares `@grant *`; if a GM API is unavailable after building, check the corresponding `@grant`.
+Import `@makoojs/cli/monkey` in browser modules, never in `vite.config.ts`. If a GM API works in `pnpm dev` (which declares `@grant *`) but fails in your production build, check that the generated `.user.js` header includes the required `@grant` entry.
 
 ## Preview Shows Old Content
 
-`preview` does not compile source code. Run `build` again before `preview`, confirm that both use the same `outDir`, and check that the script manager is running the newly built script.
+`makoo preview` serves existing build output without recompiling source files. Run `pnpm build` before `pnpm preview`, make sure both use the same `outDir`, and reinstall the updated script in your script manager.
 
 ## Next Steps
 
-- [Local Development](./development.md): view injections and diagnostics in the terminal.
-- [Handle Node Replacement](./reinject.md): configure recovery after a target leaves.
+- [Local Development](./development.md): inspect live injection status and diagnostics in the terminal.
+- [Handle Node Replacement](./reinject.md): configure automatic recovery when targets are replaced.
 - [Read Injection Status](./status.md): subscribe to `status`, `lastError`, and listener status.

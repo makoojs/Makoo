@@ -1,33 +1,45 @@
 ---
-description: 将 Makoo 接入现有 Vite 项目并在网页中运行组件注入。
+description: 将 Makoo 手动集成到现有 Vite 项目中，配置插件、命令与入口文件。
 ---
 
 # 接入已有项目
 
-本页适用于已经有 Vite 项目、想加入 Makoo 的情况。新项目请直接用[创建第一个 Makoo 脚本](./getting-started.md)中的脚手架。
+如果已有现成的 Vite 项目，可以按以下步骤手动接入 Makoo。新项目建议直接通过脚手架初始化，见[创建第一个 Makoo 脚本](./getting-started.md)。
 
-前提：项目使用 ESM（`package.json` 中有 `"type": "module"`），Node.js 为 20.19 及以上的 20.x，或 22.12 及以上（21.x 不支持）。
+环境与版本要求：
 
-版本要求：`vite` 8.2.2 及以上的 8.x，`vue` 3.3 及以上，`react` 与 `react-dom` 19 及以上。
+- 项目启用 ESM（`package.json` 中设置 `"type": "module"`）
+- Node.js：20.19 及以上的 20.x，或 22.12 及以上（不支持 21.x）
+- Vite：8.2.2 及以上的 8.x
+- 框架版本：Vue `>=3.3`、React 与 React DOM `>=19`、Preact `>=10`，或 Svelte `^5.13.0`
 
 ## 1. 安装依赖
 
 ::: code-group
 ```sh [Vue]
 pnpm add @makoojs/core @makoojs/vue vue
-pnpm add -D @makoojs/cli vite @vitejs/plugin-vue typescript
+pnpm add -D @makoojs/cli vite esbuild @vitejs/plugin-vue typescript @types/node vue-tsc
 ```
 ```sh [React]
 pnpm add @makoojs/core @makoojs/react react react-dom
-pnpm add -D @makoojs/cli vite @vitejs/plugin-react typescript @types/react @types/react-dom
+pnpm add -D @makoojs/cli vite esbuild @vitejs/plugin-react typescript @types/node @types/react @types/react-dom
+```
+```sh [Preact]
+pnpm add @makoojs/core @makoojs/preact preact
+pnpm add -D @makoojs/cli vite esbuild @preact/preset-vite typescript @types/node
+```
+```sh [Svelte]
+pnpm add @makoojs/core @makoojs/svelte svelte
+pnpm add -D @makoojs/cli vite esbuild @sveltejs/vite-plugin-svelte svelte-check typescript @types/node
 ```
 :::
 
 ## 2. 配置 Vite
 
-在 `vite.config.ts` 中加入 `makoo()`。下面是 Vue 项目的配置，React 项目把 `vue()` 换成 `@vitejs/plugin-react` 的 `react()`：
+在 `vite.config.ts` 中注册框架插件与 `makoo()`：
 
-```ts
+::: code-group
+```ts [Vue]
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { makoo, makooDev } from '@makoojs/cli';
@@ -44,14 +56,66 @@ export default defineConfig({
   ]
 });
 ```
+```ts [React]
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { makoo, makooDev } from '@makoojs/cli';
 
-`makooDev()` 是可选的，用于在开发终端查看注入状态，见[本地开发](./development.md)。字段说明见[项目配置](./configuration.md)。
+export default defineConfig({
+  plugins: [
+    react(),
+    makoo({
+      entry: './src/main.ts',
+      app: { name: 'my-script', version: '0.0.1' },
+      monkey: { userscript: { match: ['https://example.com/*'] } }
+    }),
+    makooDev()
+  ]
+});
+```
+```ts [Preact]
+import { defineConfig } from 'vite';
+import preact from '@preact/preset-vite';
+import { makoo, makooDev } from '@makoojs/cli';
 
-`vite.config.ts` 运行在 Node 中。`document`、GM API 等浏览器代码只能写在入口及其导入的模块里。
+export default defineConfig({
+  plugins: [
+    preact(),
+    makoo({
+      entry: './src/main.ts',
+      app: { name: 'my-script', version: '0.0.1' },
+      monkey: { userscript: { match: ['https://example.com/*'] } }
+    }),
+    makooDev()
+  ]
+});
+```
+```ts [Svelte]
+import { defineConfig } from 'vite';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { makoo, makooDev } from '@makoojs/cli';
+
+export default defineConfig({
+  plugins: [
+    svelte(),
+    makoo({
+      entry: './src/main.ts',
+      app: { name: 'my-script', version: '0.0.1' },
+      monkey: { userscript: { match: ['https://example.com/*'] } }
+    }),
+    makooDev()
+  ]
+});
+```
+:::
+
+- `makoo()` 负责脚本打包，并在编译时为导出的组件打上框架标记，使 `inject()` 和 `injectEach()` 能够自动识别适配器。完整配置项见[项目配置](./configuration.md)。
+- `makooDev()` 为可选插件，用于在开发终端查看实时注入状态，详见[本地开发](./development.md)。
+- `vite.config.ts` 运行在 Node 环境中，`document`、GM API 等浏览器端代码只能写在 `entry` 入口及其导入的模块内。
 
 ## 3. 添加项目命令
 
-在 `package.json` 的 `scripts` 中加入：
+在 `package.json` 的 `scripts` 中配置命令：
 
 ```json
 {
@@ -68,31 +132,49 @@ export default defineConfig({
 ::: code-group
 ```ts [Vue]
 import { createMakoo, inject } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import App from './App.vue';
 
 const core = createMakoo();
 core.apply([
-  inject({ name: 'app', injectAt: 'body', adapter: vueAdapter, component: App })
+  inject({ name: 'app', injectAt: 'body', component: App })
 ]);
 ```
 ```ts [React]
 import { createMakoo, inject } from '@makoojs/core';
-import { reactAdapter } from '@makoojs/react';
 import App from './App';
 
 const core = createMakoo();
 core.apply([
-  inject({ name: 'app', injectAt: 'body', adapter: reactAdapter, component: App })
+  inject({ name: 'app', injectAt: 'body', component: App })
+]);
+```
+```ts [Preact]
+import { createMakoo, inject } from '@makoojs/core';
+import App from './App';
+
+const core = createMakoo();
+core.apply([
+  inject({ name: 'app', injectAt: 'body', component: App })
+]);
+```
+```ts [Svelte]
+import { createMakoo, inject } from '@makoojs/core';
+import App from './App.svelte';
+
+const core = createMakoo();
+core.apply([
+  inject({ name: 'app', injectAt: 'body', component: App })
 ]);
 ```
 :::
 
-TypeScript 项目还需要在一个被 `tsconfig` 包含的声明文件（例如 `src/vite-env.d.ts`）中引用 Vite 的类型声明，以便导入图片等资源：
+TypeScript 项目还需在 `tsconfig` 包含的声明文件（如 `src/vite-env.d.ts`）中引入 Vite 客户端类型，以支持静态资源导入：
 
 ```ts
 /// <reference types="vite/client" />
 ```
+
+Svelte 项目可使用 `svelte-check --tsconfig ./tsconfig.app.json` 检查 `.svelte` 文件，在 `tsconfig.app.json` 中将 `types` 设为 `["svelte", "vite/client"]`，并确保 `include` 覆盖上述声明文件（如 `src/vite-env.d.ts` 或 `env.d.ts`）、`src/**/*.ts` 与 `src/**/*.svelte`。
 
 ## 5. 运行
 
@@ -100,10 +182,10 @@ TypeScript 项目还需要在一个被 `tsconfig` 包含的声明文件（例如
 pnpm dev
 ```
 
-从终端打印的地址安装开发脚本，再打开 `@match` 匹配的网页，组件应出现在页面上。没有出现时，按[常见问题](./troubleshooting.md)逐步检查。
+打开终端打印的本地地址安装开发脚本，再访问 `@match` 匹配的网页，组件即可挂载显示。若未显示，请按[常见问题](./troubleshooting.md)排查。
 
 ## 下一步
 
-- [挂载组件](./injection.md)：选择挂载目标并配置组件声明。
-- [本地开发](./development.md)：在终端查看注入状态。
-- [项目配置](./configuration.md)：调整 userscript 元信息和构建选项。
+- [挂载组件](./injection.md)：选取挂载目标并配置组件声明。
+- [本地开发](./development.md)：在终端查看注入状态与诊断信息。
+- [项目配置](./configuration.md)：配置 userscript 元信息与构建选项。

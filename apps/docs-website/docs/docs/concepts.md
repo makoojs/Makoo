@@ -1,14 +1,14 @@
 ---
-description: Learn about injections, mount targets, component containers, adapters, and listener types.
+description: Understand declarations, injection objects, mount targets, component containers, adapters, and host listeners.
 ---
 
 # Core Concepts
 
-Makoo uses **injections** to manage mounting components to the page DOM. This page explains the relationships between declarations, injection objects, adapters, listeners, and status.
+In Makoo, mounting a component into the host page DOM or binding a host DOM event is managed as an **injection**.
 
 ## From Declarations to Injections
 
-A Makoo project has two parts:
+A Makoo project spans build time in Node and runtime in the browser:
 
 ```text
 Node: vite.config.ts → makoo() → development script or .user.js
@@ -16,78 +16,82 @@ Node: vite.config.ts → makoo() → development script or .user.js
 Browser: src/main.ts → createMakoo() → apply([...]) → find targets → mount components / bind events
 ```
 
-The toolchain compiles the project into a userscript that a script manager can install, and `@match` determines which URLs it runs on. After the script enters the page, `inject()`, `injectEach()`, and `listen()` create declarations. Core starts looking for page elements, mounting components, or binding events only after the declarations are passed to `core.apply()`.
+At build time, the toolchain compiles your project into a userscript whose `@match` header controls which URLs the script manager runs it on. Inside the page, `inject()`, `injectEach()`, and `listen()` create plain declaration objects. Core begins searching for host DOM elements, mounting components, and binding events only when those declarations are passed to `core.apply()`.
 
-`@match` matches URLs; `injectAt` and `listenAt` match elements within a page. These are two different conditions.
+`@match` filters page URLs, while `injectAt` and `listenAt` select DOM elements inside a matched page.
 
 ## Three Injection Types
 
-- **Component Injection**: mounts one Vue or React component on the first matching element and manages its attached listeners.
-- **Each Injection**: mounts the same component on every matching element. An Each Injection has one name, and `children` lists its current Child Injections in document order.
-- **Standalone Listener**: a host event listener that belongs directly to the Core instance and is not attached to a component.
+- **Component Injection (`component`)**: mounts a single Vue, React, Preact, or Svelte component on the first matching host element and manages its attached listeners.
+- **Each Injection (`component-each`)**: mounts a component on every matching host element under a single group name and exposes each mounted instance through `children`.
+- **Standalone Listener (`listener`)**: binds a host DOM event directly on the Core instance without a component.
 
-Injection names are unique within one Core instance; names in different instances do not conflict. Retrieve a Component or Each Injection with `core.injection(name)`, and a standalone listener with `core.listener(name)`.
+Injection names are unique within a single Core instance and isolated across different instances. Look up Component and Each Injections with `core.injection(name)`, and standalone listeners with `core.listener(name)`.
 
 ## Injection Objects
 
-Components, Each Injections, and standalone listeners all expose status and control methods through one flat object. A top-level object has `kind`, `name`, `status`, `lastError`, `start()`, `stop()`, `remove()`, and `subscribe()`. Control methods return `void`. The results of `start()` and `stop()` are shown in `status` and `lastError`; after `remove()`, the name is no longer registered on the instance.
+Component Injections, Each Injections, and standalone listeners all expose their state and controls on a flat object with `kind`, `name`, `status`, `lastError`, `start()`, `stop()`, `remove()`, and `subscribe()`:
 
 ```ts
-// Assume core is an existing Core instance.
 const panel = core.injection('panel');
 panel.stop();
 console.log(panel.status, panel.lastError);
 ```
 
-An object is bound to the injection it was retrieved from. After that injection is removed, the old object does not switch to controlling a later injection with the same name.
+- `start()`, `stop()`, and `remove()` return `void`; their outcome is reflected in `status` and `lastError`, and `remove()` frees the name immediately.
+- Each injection object stays permanently bound to the registration it was created for: after `remove()`, it will never control a new injection registered later under the same name.
+- An Each Injection's `children` lists mounted Children in document order, followed by any failed Children in unspecified order. Each Child (`kind: 'component-child'`) has `name`, `status`, `lastError`, `stop()`, and `subscribe()`, without `start()`, `remove()`, or a top-level registered name.
 
-Each Injection's `children` contains Child Injections with `kind: 'component-child'`, `name`, `status`, `lastError`, `stop()`, and `subscribe()`. A Child Injection has no `start()` or `remove()`, and is not registered under a separate name.
+## How Adapters Are Resolved
 
-## Pass Adapters as Objects
+Most declarations omit `adapter`. The `makoo()` Vite plugin tags supported component exports at build time (`autoAdapter` defaults to `true`; see [Vite Configuration](../api/vite.md#makoooptions)), and `inject()` or `injectEach()` resolves the adapter from that tag when called.
 
-Declarations receive the framework adapter object directly. Use `vueAdapter` for Vue components and `reactAdapter` for React components:
+Pass `adapter` explicitly to override build-time detection:
 
 ```ts
 import { inject } from '@makoojs/core';
 import { vueAdapter } from '@makoojs/vue';
-import { reactAdapter } from '@makoojs/react';
-import VuePanel from './VuePanel.vue';
-import ReactPanel from './ReactPanel';
+import Panel from './Panel.vue';
 
-const declarations = [
-  inject({ name: 'vue-panel', injectAt: 'body', adapter: vueAdapter, component: VuePanel }),
-  inject({ name: 'react-panel', injectAt: 'body', adapter: reactAdapter, component: ReactPanel })
-];
+inject({ name: 'panel', injectAt: 'body', component: Panel, adapter: vueAdapter });
 ```
 
-Both frameworks can be used in the same project or Core instance. Pass the correct adapter object to each declaration.
+Destructured exports (such as `export const { Panel } = components`) and uninitialized exports assigned later (such as `export let Panel; Panel = createPanel();`) have no component value at their definition site to tag, so they require an explicit `adapter`. If no adapter can be resolved, `inject()` or `injectEach()` throws `MAKOO_ADAPTER_UNRESOLVED` at the call site; see [Declaration Options](../api/declarations.md).
 
-`useInjection()` inside a component provides control methods for its owning injection, but not the component's own status. `useAttachedListener()` reads attached listener status, and `useListener()` reads standalone listener status. Read a component's own status from its injection object outside the component.
+Because each declaration resolves its adapter independently, a single Core instance can mount components from different frameworks side by side.
+
+Inside a component, `useInjection()` provides control methods for the owning injection without exposing the component's own `status` (read component status outside via `core.injection(name)`). `useAttachedListener()` reads attached listener status, and `useListener()` reads and controls standalone listeners.
 
 ## Attached and Standalone Listeners
 
-A host listener binds to a page element, such as a site's own button, video, or input. Vue or React handles events on elements inside a component.
+Host listeners bind to elements owned by the host page (such as site buttons, inputs, or video elements), whereas events inside your component tree are handled by your component framework.
 
-- An **attached listener** is written in `inject({ listeners: [...] })`, belongs to the component, and starts and stops with it. Read its status through the Component Injection object's `attachedListeners` or `useAttachedListener(name)` inside the component.
-- A **standalone listener** is written directly in `core.apply([...])` and has its own name and control methods. It can keep running after a component closes.
+- **Attached listeners** are declared inside `inject({ listeners: [...] })`, belong to that component, and start and stop with it. Inspect their status via `injection.attachedListeners` outside the component or `useAttachedListener(name)` inside it.
+- **Standalone listeners** are passed directly to `core.apply([...])` with their own name and control methods, and continue running even when components are closed.
 
-Use an attached listener when an event matters only while a component is shown. Use a standalone listener when it must still receive events after the component closes. An attached listener's failure propagates upward and ends the owning component's round; a standalone listener's failure affects only itself. See [How Failure Affects the Layer Above](./lifecycle.md#how-failure-affects-the-layer-above).
+Use an attached listener when an event is relevant only while a component is mounted; use a standalone listener when the listener must stay active while components are closed (such as a shortcut that reopens a panel). Attached listener failures propagate up and stop their owning component, whereas standalone listener failures affect only themselves; see [How Failure Affects the Layer Above](./lifecycle.md#how-failure-affects-the-layer-above).
 
 ## Mount Targets and Component Containers
 
-The page element found by `injectAt` is the **mount target**. Core creates a **component container** inside the mount target, then the adapter mounts the component into that container. During cleanup, Core removes the container without removing other content from the mount target.
+The host element matched by `injectAt` is the **mount target**. Rather than mounting directly onto the mount target, Core appends a dedicated **component container** inside the mount target and hands that container to the framework adapter. During cleanup, Core removes only the component container, leaving the mount target's existing children intact.
 
 ## Status Describes Availability
 
-- Components: `idle`, `waiting`, `mounted`, `failed`
-- Each Injections: `idle`, `collecting`, `failed`
-- Child Injections: `idle`, `mounted`, `failed`
-- Listeners: `idle`, `waiting`, `bound`, `failed`
+Status values by object kind:
 
-Status describes whether an injection is currently running, not business events on the page. Clicking a page element does not change a listener's `bound` status. When an event handler throws, Makoo reports a diagnostic and does not write the callback error to the listener's `lastError`.
+- **Component Injections**: `idle`, `waiting`, `mounted`, `stopping`, `failed`
+- **Each Injections**: `idle`, `collecting`, `stopping`, `failed`
+- **Child Injections**: `idle`, `mounted`, `stopping`, `failed`
+- **Listeners (standalone / attached)**: `idle`, `waiting`, `bound`, `stopping`, `failed`
+
+`status` reflects whether an injection or listener is currently active in the DOM, not business events on the page:
+
+- Firing a click or input event on the page does not change a listener's `bound` status.
+- When an event callback throws, Makoo logs the error and emits an instance `diagnostic` notice without modifying the listener's `lastError` or `bound` status.
+- A failed Child stays in `children` while its element remains connected; Child failure does not emit a diagnostic.
 
 ## Next Steps
 
-- [Mount Components](./injection.md): declare one component or create Child Injections for matching elements.
-- [Control Injections](./control.md) and [Read Injection Status](./status.md): learn about flat objects' control methods and status.
-- [Injection Lifecycle](./lifecycle.md): learn how a round ends when page elements change.
+- [Mount Components](./injection.md): declare single components or mount across multiple elements with `injectEach()`.
+- [Control Injections](./control.md) and [Read Injection Status](./status.md): work with control methods and status subscriptions.
+- [Injection Lifecycle](./lifecycle.md): trace how an injection mounts, detects DOM removal, and cleans up.

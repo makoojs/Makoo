@@ -1,53 +1,51 @@
 ---
-description: Configure how components and listeners recover after a page replaces their mount targets.
+description: Configure reinject so components and listeners automatically recover when the host page replaces their target elements.
 ---
 
 # Handle Node Replacement
 
-When a single-page app switches views or re-renders a list, it may remove a mount target and create a new element. This page explains how to make components and listeners recover after their targets are replaced.
+When a single-page app switches routes or re-renders a list, it often destroys existing DOM nodes and inserts new ones. By default, an injection fails when its target element is removed from the DOM; setting `reinject: true` tells Makoo to look for a replacement target and recover automatically.
 
 ## Confirm the Target Has Left
 
-Read the injection object's status and error directly:
+Inspect `status` and `lastError` on the injection object:
 
 ```ts
 const toolbar = core.injection('toolbar');
 console.log(toolbar.status, toolbar.lastError?.code);
 ```
 
-`MAKOO_TARGET_DETACHED` means the mount target or component container has become disconnected from the page. If an attached listener target leaves and cannot be recovered, the owning component ends with `MAKOO_ATTACHED_LISTENER_FAILED`.
+- `MAKOO_TARGET_DETACHED`: the mount target (or listener target) was removed from the page DOM, or the host page removed or moved the component container out of the mount target.
+- `MAKOO_ATTACHED_LISTENER_FAILED`: an attached listener's target was removed without recovery enabled, stopping the owning component.
 
 ## Make the Component Mount Again
 
-Set `reinject: true` in the component declaration:
-
-The following snippet assumes that `core` exists and `inject`, `vueAdapter`, and `Toolbar` are imported.
+Set `reinject: true` on the component declaration:
 
 ```ts
 inject({
   name: 'toolbar',
   injectAt: '#header .actions',
-  adapter: vueAdapter,
   component: Toolbar,
   reinject: true
 });
 ```
 
-After the mount target or component container leaves, Core cleans up the old round and looks for a new target. If the target is temporarily missing, the injection status is `waiting`; after `timeout`, it fails with `MAKOO_TARGET_WAIT_TIMEOUT`.
+When the mount target or component container leaves the DOM, Core unmounts and cleans up the old component, then searches for a new element matching `injectAt`:
 
-Remounting creates a new component instance and resets its internal state. Keep data that needs to persist outside the component, then pass it in through props or shared data.
+- While cleaning up the old mount, waiting for a new target, and awaiting the adapter's `mount()` Promise, `status` stays `waiting`.
+- Once the new target is found and mounted, `status` returns to `mounted`; if no target appears before `timeout`, the injection enters `failed` with `MAKOO_TARGET_WAIT_TIMEOUT`.
 
-If a replacement target is found immediately after cleanup succeeds, the status may go directly to `mounted` during the same call. Subscribers are not guaranteed to see a temporary `waiting` status.
+Remounting creates a fresh component instance and resets local component state. Keep state that must survive remounts outside the component and pass it in via `props` or an external store.
 
 ## Make an Attached Listener Rebind
 
-An attached listener uses its owning component's `reinject` setting and cannot set this field separately. When recovery is enabled on the component and an attached listener's target is replaced, Core looks for the target and binds the listener again. The following snippet assumes `inject`, `listen`, `reactAdapter`, `PlayerPanel`, and `onPlay` are imported:
+Attached listeners inherit their owning component's `reinject` setting and cannot configure `reinject` separately. When the component has `reinject: true` and an attached listener's target is replaced, Core automatically searches for the new target and rebinds the event:
 
 ```ts
 inject({
   name: 'player-panel',
   injectAt: 'body',
-  adapter: reactAdapter,
   component: PlayerPanel,
   reinject: true,
   listeners: [
@@ -61,13 +59,11 @@ inject({
 });
 ```
 
-If attached-listener recovery fails, the owning component ends with `MAKOO_ATTACHED_LISTENER_FAILED`.
+If an attached listener times out or fails while rebinding, the owning component stops with `MAKOO_ATTACHED_LISTENER_FAILED`.
 
 ## Make a Standalone Listener Rebind
 
-Set `reinject: true` on the standalone listener:
-
-The following snippet assumes `listen` is imported and `onKey` is defined.
+Set `reinject: true` directly on a standalone `listen()` declaration:
 
 ```ts
 listen({
@@ -79,13 +75,15 @@ listen({
 });
 ```
 
-The status and errors of a standalone listener affect only that listener. By default, recovery is disabled, and when its target leaves it fails with `MAKOO_TARGET_DETACHED`.
+A standalone listener's recovery and failure affect only that listener. Without `reinject: true`, removing its target from the DOM causes the listener to fail with `MAKOO_TARGET_DETACHED`.
 
 ## How Each Child Injections Handle Leaving
 
-An Each Injection has no `reinject` or wait timeout. After a Child Injection leaves the page cleanly, it becomes `idle` and retires from `children`. A new matching element that appears later gets a new Child Injection.
+Each Injections do not use `reinject` or a wait timeout; instead, they continuously watch the DOM for matching elements:
 
-If an element is reinserted after leaving the page but before Core observes that it is disconnected, the existing Child Injection continues running. See [Injection Lifecycle](./lifecycle.md).
+- When a matched element is removed from the DOM, its Child Injection unmounts and is removed from `children`.
+- When the old Child finishes cleanup, if that element is still connected (or has been reinserted), the Each Injection creates a new Child Injection for it.
+- If an element is reinserted before Core observes that it is disconnected, the existing Child Injection continues running. See [Injection Lifecycle](./lifecycle.md#each-injections-and-child-injections).
 
 ## Next Steps
 

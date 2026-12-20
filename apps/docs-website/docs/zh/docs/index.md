@@ -1,21 +1,21 @@
 ---
-description: Makoo 用注入把组件挂载到网页 DOM，并管理宿主事件监听和页面变化时的收尾。
+description: Makoo 将前端组件挂载到宿主网页 DOM，并统一管理宿主事件监听与节点变化时的资源清理。
 ---
 
 # Makoo 文档
 
-Makoo 用**注入**（把组件挂载到网页 DOM）为用户脚本添加页面功能。你用 Vue 或 React 编写组件，再声明挂载位置和要监听的宿主事件。Makoo 负责等待元素出现、挂载组件、绑定事件，并在网页替换节点或功能停止时清理。开发服务和 userscript 构建由 Vite 与 `vite-plugin-monkey` 提供。
+Makoo 是面向 Tampermonkey、Violentmonkey 和 ScriptCat 的用户脚本开发框架。你使用 Vue、React、Preact 或 Svelte 编写组件，声明挂载位置与需要监听的宿主事件；Makoo 负责等待目标节点出现、挂载组件、绑定事件，并在宿主页面替换节点或功能停止时自动清理。本地开发服务与脚本构建基于 Vite 和 `vite-plugin-monkey`。
 
-支持 Tampermonkey、Violentmonkey 和 ScriptCat。你需要了解 JavaScript、CSS 选择器，以及所选框架的组件写法。
+使用 Makoo 前，需要了解 JavaScript、CSS 选择器，以及所选框架的组件写法。
 
 ## 从这里开始
 
-第一次使用，请按顺序完成两篇教程：
+初次接触 Makoo，建议按顺序跑通以下两篇教程：
 
-1. [创建第一个 Makoo 脚本](./getting-started.md)：创建项目、安装开发脚本，在网页上看到第一个组件。
-2. [构建一个可开关的工具面板](./tutorial.md)：监听网页标题，关闭并重新打开面板。
+1. [创建第一个 Makoo 脚本](./getting-started.md)：通过脚手架初始化项目、安装开发脚本，在网页上挂载第一个组件。
+2. [构建一个可开关的工具面板](./tutorial.md)：监听宿主页面元素，实现面板的关闭与快捷键重开。
 
-已有 Vite 项目，请看[接入已有项目](./installation.md)。
+如果准备在现有 Vite 项目中集成，请看[接入已有项目](./installation.md)。
 
 ## 按需阅读
 
@@ -28,16 +28,16 @@ Makoo 用**注入**（把组件挂载到网页 DOM）为用户脚本添加页面
 
 ## 什么时候适合使用
 
-当一个用户脚本要在多个位置放组件、监听网站元素的事件，并且要应对异步加载的 DOM、单页应用的节点替换和资源释放时，Makoo 能把这些事统一管理起来。
+当用户脚本需要在网页多处挂载交互组件、监听宿主元素事件，同时还要应对异步渲染的 DOM、单页应用（SPA）的节点替换以及卸载清理时，适合用 Makoo 统一管理。
 
-如果只是在页面加载时改一次某个元素，直接使用原生 DOM API 通常就够了。
+如果脚本只是在页面加载时修改一两个 DOM 节点，直接使用原生 DOM API 即可。
 
 ## 包的分工
 
 | 包 | 运行在 | 用途 |
 | --- | --- | --- |
-| `@makoojs/core` | 浏览器 | 创建 Core 实例，声明注入，读取状态并控制运行 |
-| `@makoojs/vue` / `@makoojs/react` | 浏览器 | 提供框架适配器和组件内使用的 hooks |
-| `@makoojs/cli` | Node | 提供 `makoo()`、`makooDev()` Vite 插件与 `dev`、`build`、`preview` 命令 |
-| `@makoojs/cli/monkey` | 浏览器 | 调用脚本管理器的 GM API |
+| `@makoojs/core` | 浏览器 | 创建 Core 实例、声明注入、读取状态并控制运行 |
+| `@makoojs/vue` / `@makoojs/react` / `@makoojs/preact` / `@makoojs/svelte` | 浏览器 | 提供对应框架的挂载适配器与组件内 hooks |
+| `@makoojs/cli` | Node | 提供 `makoo()`、`makooDev()` Vite 插件及 `dev`、`build`、`preview` 命令 |
+| `@makoojs/cli/monkey` | 浏览器 | 封装脚本管理器的 GM API |
 | `@makoojs/create-makoo` | Node | 创建新项目 |

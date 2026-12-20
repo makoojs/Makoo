@@ -1,10 +1,10 @@
 ---
-description: Learn about a Component Injection round, target removal, cleanup order, and residue locks.
+description: Understand how a Component Injection mounts, detects target removal, runs cleanup in reverse order, and applies residue locks.
 ---
 
 # Injection Lifecycle
 
-A Component Injection round starts by finding the mount target and ends when the target leaves or the injection is stopped. Cleanup first stops attached listeners, or Child Injections for an Each Injection, then runs the other cleanup work registered during the round in reverse order.
+A Component Injection run begins by searching for the mount target and ends when the target leaves the DOM or the injection is stopped. During cleanup, Core first stops attached listeners (or running Child Injections for an Each Injection) and then runs the remaining cleanup callbacks in reverse registration order.
 
 ## How a Round Runs
 
@@ -13,112 +13,111 @@ Find the mount target
   ↓
 Create a component container
   ↓
-Call the adapter to mount the component
+Call the adapter's mount() method
+  ↓
+Wait for the mount Promise to resolve
   ↓
 Find and start attached listeners
   ↓
-Component status is mounted
+Component status becomes mounted
   ↓
-Keep checking the mount target and component container
+Monitor the mount target and component container in the DOM
 ```
 
-When the target does not exist, a Component Injection stays `waiting` and keeps looking until it finds the target or the wait times out. An Each Injection has no wait limit and stays `collecting` when there are no matches.
-
-The wait timeout is measured from when target lookup begins. Changes to the page DOM do not reset the countdown.
-
-`mounted` means the adapter's mount call has returned. It does not mean that the framework has completed its first render. Attached listeners start looking for their targets after the component mounts, so an attached listener can still be `waiting` while the component is `mounted`.
+- **Waiting for the target**: while the target element is not yet in the DOM, a Component Injection stays in `waiting` until the element appears or `timeout` elapses. The timeout is measured from when target lookup starts; DOM mutations do not reset the timer. An Each Injection has no wait timeout and stays in `collecting` when no elements match.
+- **Mounting and starting attached listeners**: the component remains in `waiting` while the adapter's `mount()` Promise is pending (for example, the React adapter resolves after the initial render commits). Once `mount()` resolves, the component transitions to `mounted` and starts searching for its attached listener targets. As a result, an attached listener can still be `waiting` after its component is already `mounted`.
 
 ## What Counts as a Mount Target Leaving
 
-After finding a target, Core tracks that element itself. It does not replace the target when the selector or its attributes change. The following events end the current round:
+Once Core matches a target element, it tracks that specific DOM node reference rather than re-evaluating the selector on attribute changes. Any of the following ends the current run:
 
-- The mount target becomes disconnected from the page DOM, including when one of its ancestors is removed.
-- The component container is removed or moved out of the mount target.
-- A listener target becomes disconnected from the page DOM.
+- The mount target becomes disconnected from the document DOM (including when an ancestor node is removed).
+- The host page removes the component container or moves it outside the mount target.
+- A listener target becomes disconnected from the document DOM.
 
-If an element is removed and reinserted during the same batch of DOM changes, it is still connected when checked, so the current round continues. Changes to the target's text, attributes, or class do not count as leaving.
+If the host page removes and reinserts the element within the same synchronous batch of DOM mutations so that it is still connected when checked, the current run continues uninterrupted. Modifying the target's text, attributes, or `class` does not end the run.
 
 ## Cleanup Order
 
-When a component round ends, Core stops searching and checking for removal, then cleans up in this order:
+When a component run ends, Core stops target lookup and detachment monitoring, then cleans up in three steps:
 
-1. Stop and unbind attached listeners. For an Each Injection, first end every Child Injection that is still running.
-2. Run the other cleanup work for the component's round in reverse registration order, including unmounting the component through the adapter and removing the component container.
-3. Collect execution errors and cleanup errors, then update the injection status.
+1. Stop and unbind all attached listeners (for an Each Injection, stop all running Child Injections first).
+2. Run the remaining cleanup callbacks registered during the run in reverse order, including unmounting the component via the adapter and removing the component container.
+3. Collect any execution and cleanup errors, then update `status` and `lastError` on the injection object.
 
-If one cleanup step fails, Core still attempts the remaining steps. The next round starts only after cleanup ends.
+Cleanup can be asynchronous:
+
+- When stopping via `stop()`, `remove()`, or `dispose()`, `status` stays `stopping` until all cleanup steps settle.
+- During `reinject` recovery after a target is removed from the DOM, `status` stays `waiting` while the previous mount cleans up, and the next lookup starts only after cleanup finishes.
+- If one cleanup step throws or rejects, Core still runs the remaining cleanup steps.
 
 ## Reasons and Results
 
 | Reason | Result | Status |
 | --- | --- | --- |
-| `stop()`, cleanup succeeds | Keep the injection registered so it can be started again | `idle` |
-| `remove()`, cleanup succeeds | Unregister the injection and free its name | `idle` |
-| Target leaves, `reinject` is disabled | End with `MAKOO_TARGET_DETACHED` | `failed` |
-| Target leaves, `reinject` is enabled | Look for the target again; wait if it is not found | `waiting` or `mounted` |
-| Target leaves, `reinject` is enabled, and the wait times out | End with `MAKOO_TARGET_WAIT_TIMEOUT` | `failed` |
-| Execution fails, cleanup succeeds | Keep the registration so it can be started again | `failed` |
-| Cleanup fails | Record `MAKOO_INJECTION_CLEANUP_FAILED` and lock the affected elements | `failed` |
-
-Cleanup failure sets a residue lock. A later `start()` is allowed, but skips locked elements. Reloading the page clears the locks.
-
-After a clean leave, if a replacement target is found immediately, subscribers may see only the final `mounted` status and not a temporary `waiting` status. This is still a new round.
+| `stop()`, cleanup succeeds | Keeps the registration so `start()` can be called again | `stopping` → `idle` |
+| `remove()`, cleanup succeeds | Frees the name immediately; emits `injection-removed` once cleanup settles | `stopping` → `idle` |
+| Target removed, `reinject` disabled | Records `MAKOO_TARGET_DETACHED` | `failed` |
+| Target removed, `reinject` enabled | Cleans up the old mount, then searches for a new target | `waiting` → `mounted` |
+| Target removed, `reinject` enabled, wait times out | Records `MAKOO_TARGET_WAIT_TIMEOUT` | `failed` |
+| Execution fails, rollback cleanup succeeds | Keeps the registration so `start()` can be called again | `failed` |
+| Cleanup fails | Records `MAKOO_INJECTION_CLEANUP_FAILED` and locks affected elements | `failed` |
 
 ## When `start()`, `stop()`, and `remove()` Take Effect
 
-- If `start()` is called while a round is starting or cleaning up, the request waits until the current call finishes. If the round ends with an execution failure or cleanup failure, the deferred start request is discarded.
-- Calling `start()` on a running injection has no effect.
-- Calling `stop()` cancels a deferred start that has not run yet.
-- Calling `stop()` on a running injection ends the current round. If cleanup has started, `stop()` does not change the result of that cleanup.
-- `remove()` marks the injection as removed immediately, then unregisters it from the instance when the current call ends. It does not wait for the cleanup result.
-- After an ordinary execution failure, `start()` can be called again. `start()` is also allowed after cleanup failure, but it skips elements with residue locks.
+- **Calling `start()` during cleanup**: if the previous run (or a removed injection with the same name) is still finishing async cleanup, `start()` is deferred until cleanup settles. If the injection has been removed, stopped, or is already running by then, the deferred start is dropped.
+- **Calling `start()` while running**: calling `start()` on an already running injection is a no-op.
+- **Calling `stop()`**: cancels any deferred `start()` and ends the current run. If async cleanup is already in progress, `stop()` does not alter its outcome, and `status` remains `stopping` until cleanup settles.
+- **Calling `remove()`**: releases the name synchronously and returns `void`; the `injection-removed` notice is emitted after async cleanup settles.
+- **Restarting after failure**: `start()` can be called again after an ordinary execution failure; it is also allowed after a cleanup failure, but elements carrying a residue lock are skipped.
 
 ## Each Injections and Child Injections
 
-An Each Injection keeps looking for all current matches and creates a Child Injection for each element in document order. It has no wait timeout and stays `collecting` when there are no elements.
+An Each Injection continuously scans for matching elements and creates a Child Injection for each match in document order:
 
-- After a Child Injection leaves the page cleanly, it becomes `idle` and retires from the `children` list; if the element returns to the page, it gets a new Child Injection.
-- When a Child Injection fails while running, it produces a diagnostic and retires from `children`. It does not change the Each Injection's status. It will not be mounted again while the element remains on the page; when the element leaves and returns, it gets a new Child Injection.
-- After `stop()` is called on a Child Injection, its element is not mounted again until the Each Injection is stopped and restarted, even if the element leaves and returns.
-- Ending an Each Injection stops looking for matches and cleans up all Child Injections that are still running.
+- **Element removal and re-matching**: when a matched host element leaves the DOM, its Child Injection unmounts and is removed from `children`. If that element is still connected (or has been reinserted) by the time the old Child finishes cleanup, a new Child Injection is created for it.
+- **Child failure**: a Child that fails during mount or cleanup remains in `children` after the mounted Children until its element leaves the DOM or the group stops. A single Child failure does not change the Each Injection's `collecting` status or emit an instance `diagnostic` notice. Execution failures are not retried while the element stays connected, and cleanup failures lock the element until the page reloads.
+- **Stopping a Child manually**: after `stop()` is called on a Child Injection, its host element will not be mounted again until the parent Each Injection is stopped and restarted, even if the element leaves and re-enters the DOM.
+- **Stopping the group**: stopping or removing an Each Injection stops scanning for matches and unmounts all running Child Injections.
 
 ## How Failure Affects the Layer Above
 
-A component round contains its mount target and attached listeners, and an Each Injection round contains multiple Child Injections. When a lower layer fails, one of two rules applies:
+A component run owns its mount target and attached listeners, while an Each Injection owns multiple Child Injections. Lower-layer failures follow one of two rules:
 
-- **Propagates upward**: when the lower layer fails or its cleanup errors, the current round of the layer above also ends as `failed`.
-- **Stays independent**: the lower layer ends on its own, and the layer above and the other lower layers at the same level keep running.
+- **Propagates upward**: when the lower layer fails or its cleanup errors, the parent layer's current run also ends in `failed`.
+- **Stays independent**: the lower layer enters `failed` on its own while the parent layer and sibling units keep running.
 
-| Lower layer | Rule | Result when the lower layer fails |
+| Lower unit | Rule | Result on failure |
 | --- | --- | --- |
-| A component's mount target (mount failure, target leaves without `reinject`, cleanup failure) | Propagates upward | The component's round ends as `failed` |
-| An attached listener (wait timeout, bind failure, recovery failure, cleanup failure) | Propagates upward | The component ends with `MAKOO_ATTACHED_LISTENER_FAILED`; with only a cleanup failure, it is `MAKOO_INJECTION_CLEANUP_FAILED`. `reinject` is not triggered |
-| A standalone listener's target | Propagates upward | The standalone listener's round ends as `failed` |
-| A Child Injection | Stays independent | The Child Injection ends on its own and emits a diagnostic; the Each Injection stays `collecting`, and other Child Injections keep running |
+| Component mount target (mount failure, target removed without `reinject`, cleanup failure) | Propagates upward | The component run ends in `failed` |
+| Attached listener (wait timeout, bind failure, recovery failure, cleanup failure) | Propagates upward | The component ends with `MAKOO_ATTACHED_LISTENER_FAILED` (or `MAKOO_INJECTION_CLEANUP_FAILED` when only cleanup failed) without triggering component `reinject` |
+| Standalone listener target | Propagates upward | The standalone listener ends in `failed` |
+| Each Child Injection | Stays independent | The Child enters `failed` on its own and remains in `children` while its element is connected; the Each Injection stays `collecting` and other Children keep running |
 
-Exception: when an Each Injection is stopped or removed, Child Injection cleanup errors are aggregated into the Each Injection, which enters `failed` with `MAKOO_INJECTION_CLEANUP_FAILED`.
+Exception: when an Each Injection is stopped or removed, cleanup errors from any of its Children are aggregated onto the Each Injection, putting the group into `failed` with `MAKOO_INJECTION_CLEANUP_FAILED`.
 
-Top-level injections stay independent of each other: one injection failing does not end other injections.
+Top-level injections are always independent of one another: a failure in one top-level injection never stops other top-level injections.
 
 ## Why Cleanup Failure Locks an Element
 
-Cleanup failure means Core cannot confirm that the old component, container, or event bindings have been removed. Mounting on the same element again could overlap with leftover resources.
+A cleanup failure means Core cannot verify that the previous component instance, container, or event listeners were removed. Mounting a new instance onto the same DOM element could collide with leftover DOM nodes or event handlers.
 
-Core therefore adds a **residue lock** to elements involved in cleanup failure. The injection itself is not closed, and `start()` is still allowed, but it skips locked elements. Fix the cleanup problem and reload the page to clear the lock.
+To prevent this, Core places a **residue lock** on any DOM element involved in a cleanup failure:
 
-Residue locks are keyed by injection name: an element locked for one name can still be mounted by an injection with another name. An attached listener's lock applies only to that attached listener under its owning component. Locks belong to a Core instance. If an injection is removed and applied again with the same name, the new injection inherits those locks. Only creating a new Core instance or reloading the page clears them.
+- The injection remains registered and `start()` can still be called, but target lookup skips locked elements.
+- Residue locks are scoped by injection name: an element locked for one injection name can still be used by an injection with a different name, and an attached listener lock applies only to that listener under its owning component.
+- Residue locks belong to the Core instance: removing an injection and calling `apply()` again with the same name inherits the existing locks for that name. Only reloading the page or creating a new Core instance clears residue locks.
 
 ## Who Cleans Up Which Resources
 
-- Core finds targets, checks whether they leave, creates and removes component containers, and binds and unbinds host listeners.
-- The Vue or React adapter mounts and unmounts components.
-- Framework adapters release subscriptions created through Makoo hooks.
-- Components release their own timers, global events, requests, and nodes inserted into the page in framework unmount hooks.
+- **Core**: finds targets, monitors target detachment, creates and removes component containers, and binds and unbinds host listeners.
+- **Framework adapters** (Vue / React / Preact / Svelte): mount and unmount component instances and release status subscriptions created through Makoo hooks.
+- **User components**: clean up their own timers (`setInterval` / `setTimeout`), global event listeners, in-flight requests, and any DOM nodes inserted outside the component container inside the framework's unmount lifecycle hook.
 
-Core does not interrupt an event callback that has already started, or undo business side effects that the callback has already produced.
+Core does not abort a host event callback that is already executing or roll back side effects performed by that callback.
 
 ## Next Steps
 
-- [Handle Node Replacement](./reinject.md): configure how components and listeners recover after targets are replaced.
-- [Control Injections](./control.md): start, stop, and remove injections in code.
-- [Error Categories and Handling](./errors.md): see how execution and cleanup errors are handled.
+- [Handle Node Replacement](./reinject.md): configure automatic recovery when host targets are replaced.
+- [Control Injections](./control.md): call `start()`, `stop()`, `remove()`, and `dispose()` in code.
+- [Error Categories and Handling](./errors.md): review how the five error categories are reported and handled.

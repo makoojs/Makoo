@@ -1,21 +1,21 @@
 ---
-description: Makoo uses injections to mount components to the page DOM and manage host event listeners and cleanup when pages change.
+description: Makoo mounts frontend components into the host page DOM and manages host event listeners and cleanup as pages change.
 ---
 
 # Makoo Documentation
 
-Makoo adds page features to userscripts through **injections** (mounting components to the page DOM). You write components in Vue or React, then declare where they mount and which host events they listen to. Makoo waits for elements to appear, mounts components, binds events, and cleans up when the site replaces nodes or a feature stops. The development server and userscript build are provided by Vite and `vite-plugin-monkey`.
+Makoo is a userscript development framework for Tampermonkey, Violentmonkey, and ScriptCat. You write components in Vue, React, Preact, or Svelte, then declare where they mount and which host events they listen to. Makoo waits for target elements to appear, mounts your components, binds events, and cleans up when the host page replaces nodes or a feature stops. Local development and userscript builds run on Vite and `vite-plugin-monkey`.
 
-Tampermonkey, Violentmonkey, and ScriptCat are supported. You need to know JavaScript, CSS selectors, and how to write components in your chosen framework.
+Before starting, you should be familiar with JavaScript, CSS selectors, and writing components in your chosen framework.
 
 ## Start Here
 
-For your first time, complete the two tutorials in order:
+If you are new to Makoo, walk through these two tutorials in order:
 
-1. [Create Your First Makoo Script](./getting-started.md): create a project, install the development script, and see your first component on a page.
-2. [Build a Toggleable Tool Panel](./tutorial.md): listen to the page title, then close and reopen the panel.
+1. [Create Your First Makoo Script](./getting-started.md): scaffold a project, install the development script, and mount your first component on a page.
+2. [Build a Toggleable Tool Panel](./tutorial.md): listen to a host element, close the panel from inside the component, and reopen it with a keyboard shortcut.
 
-If you already have a Vite project, see [Add Makoo to an Existing Project](./installation.md).
+To integrate Makoo into an existing Vite setup, see [Add Makoo to an Existing Project](./installation.md).
 
 ## Read as Needed
 
@@ -28,16 +28,16 @@ If you already have a Vite project, see [Add Makoo to an Existing Project](./ins
 
 ## When to Use It
 
-When a userscript places components in several locations, listens to events on site elements, and has to deal with asynchronously loaded DOM, node replacement in single-page apps, and resource release, Makoo manages all of this in one place.
+Makoo fits userscripts that mount interactive UI across multiple locations, listen to events on host elements, and need reliable handling for async DOM rendering, node replacement in single-page apps, and cleanup.
 
-If you only change an element once when the page loads, the native DOM API is usually enough.
+If a script only tweaks an element once on page load, native DOM APIs are usually simpler.
 
 ## Package Roles
 
 | Package | Runs in | Purpose |
 | --- | --- | --- |
-| `@makoojs/core` | Browser | Create Core instances, declare injections, read status, and control execution |
-| `@makoojs/vue` / `@makoojs/react` | Browser | Provide framework adapter objects and hooks for use inside components |
-| `@makoojs/cli` | Node | The `makoo()` and `makooDev()` Vite plugins and the `dev` / `build` / `preview` commands |
+| `@makoojs/core` | Browser | Create Core instances, declare injections, inspect status, and control execution |
+| `@makoojs/vue` / `@makoojs/react` / `@makoojs/preact` / `@makoojs/svelte` | Browser | Framework mount adapters and in-component hooks |
+| `@makoojs/cli` | Node | `makoo()` and `makooDev()` Vite plugins, plus the `dev`, `build`, and `preview` commands |
 | `@makoojs/cli/monkey` | Browser | Call the script manager's GM APIs |
 | `@makoojs/create-makoo` | Node | Create new projects |

@@ -1,14 +1,14 @@
 ---
-description: 在网页元素上声明独立监听或随组件运行的附属监听。
+description: 在宿主页面元素上声明独立监听，或声明随组件启停的附属监听。
 ---
 
 # 监听页面事件
 
-宿主监听绑定在网页元素上，例如网站自己的按钮、输入框或视频。组件内部元素的事件应使用 Vue 或 React 的事件处理方式。
+宿主监听用于绑定网页自身元素（如宿主页面的按钮、输入框、视频）上的 DOM 事件。组件内部元素的事件请直接使用对应框架的事件绑定语法。
 
 ## 声明独立监听
 
-把 `listen()` 声明直接放进 `core.apply()`。独立监听属于 Core 实例，不需要组件适配器：
+将 `listen()` 声明直接传给 `core.apply()` 即可注册独立监听。独立监听归属 Core 实例管理，不依赖任何组件：
 
 ```ts
 import { createMakoo, listen } from '@makoojs/core';
@@ -26,11 +26,11 @@ core.apply([
 ]);
 ```
 
-`listenAt` 是监听目标的 CSS 选择器，`type` 是 DOM 事件类型。需要在捕获阶段处理事件时设置 `capture: true`。
+`listenAt` 为目标元素的 CSS 选择器，`type` 为原生 DOM 事件名；如需在捕获阶段触发回调，可设置 `capture: true`。
 
-`listenAt` 绑定第一个匹配元素。目标尚未出现时监听状态为 `waiting`，默认等待 15 秒，可用 `timeout` 调整，单位为毫秒。
+`listenAt` 会绑定第一个匹配的元素。若目标节点尚未出现，监听处于 `waiting` 状态，默认等待 15 秒，可通过 `timeout`（毫秒）修改等待时限。
 
-普通函数回调的 `this` 是监听目标；箭头函数可通过 `event.currentTarget` 读取：
+普通函数回调中的 `this` 指向监听目标元素；使用箭头函数时可通过 `event.currentTarget` 获取：
 
 ```ts
 listen({
@@ -46,7 +46,7 @@ listen({
 
 ## 暂停或移除独立监听
 
-从 Core 实例外取得独立监听对象，调用 `stop()` 或 `start()`。控制方法返回 `void`，状态和错误可以直接读取：
+在组件外部通过 `core.listener(name)` 获取独立监听对象，调用 `stop()` 即可解绑暂停，调用 `start()` 重新绑定。控制方法均返回 `void`，调用后可直接读取 `status` 与 `lastError`：
 
 ```ts
 const clicks = core.listener('page-click');
@@ -56,23 +56,20 @@ console.log(clicks.status, clicks.lastError);
 clicks.start();
 ```
 
-需要注销监听时调用 `remove()`。被移除后名称可以用于新的监听对象。
+调用 `remove()` 会解绑并从实例中注销该监听，释放后的名称可用于注册新的监听。
 
 ## 随组件一起监听
 
-把 `listen()` 放在组件声明的 `listeners` 中，就会创建附属监听。它在组件挂载后开始查找目标，在组件停止时解绑：
+把 `listen()` 放进组件声明的 `listeners` 数组中，即可声明附属监听。附属监听在组件挂载完成后才开始查找目标，并在组件停止时自动解绑：
 
 ```ts
 import { createMakoo, inject, listen } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
-import SearchPreview from './SearchPreview.vue';
 
 const core = createMakoo();
 core.apply([
   inject({
     name: 'search-preview',
     injectAt: 'body',
-    adapter: vueAdapter,
     component: SearchPreview,
     listeners: [
       listen({
@@ -89,13 +86,17 @@ core.apply([
 ]);
 ```
 
-附属监听属于组件，不能单独启动、停止或移除。需要停止它时，停止所属组件。附属监听沿用组件的 `reinject` 设置。
+附属监听的生命周期完全跟随所属组件，没有独立的 `start()`、`stop()` 或 `remove()`，并直接沿用组件的 `reinject` 配置。要停止附属监听，只需停止它所属的组件。
 
-附属监听的名称在所属组件内必须唯一；重复时 `apply()` 会抛出 `MAKOO_INJECTION_NAME_CONFLICT`。
+同一组件下的附属监听名称必须唯一，重名时 `apply()` 会抛出 `MAKOO_INJECTION_NAME_CONFLICT`。
 
 ## 在组件内读取监听状态
 
-`useAttachedListener(name)` 读取当前组件的附属监听状态。Vue 返回只读 `Ref`，React 返回响应式普通值：
+在组件内部调用 `useAttachedListener(name)` 可读取当前组件上同名附属监听的 `{ name, status }`：
+
+- **Vue**：`status` 为只读 `Ref`
+- **React / Preact**：`status` 为普通值，状态变化时触发组件重渲染
+- **Svelte**：返回对象通过响应式 getter 暴露属性，读取时使用 `search.status`
 
 ::: code-group
 ```vue [Vue]
@@ -117,22 +118,39 @@ export default function SearchPreview() {
   return <p>搜索框监听：{searchStatus}</p>;
 }
 ```
+```tsx [Preact]
+import { useAttachedListener } from '@makoojs/preact';
+
+export default function SearchPreview() {
+  const { status: searchStatus } = useAttachedListener('search-input');
+  return <p>搜索框监听：{searchStatus}</p>;
+}
+```
+```svelte [Svelte]
+<script lang="ts">
+import { useAttachedListener } from '@makoojs/svelte';
+
+const search = useAttachedListener('search-input');
+</script>
+
+<p>搜索框监听：{search.status}</p>
+```
 :::
 
-在 Each 子注入中调用或传入未声明的名称，会抛出 `MAKOO_VUE_LISTENER_NOT_FOUND` 或 `MAKOO_REACT_LISTENER_NOT_FOUND`。
+在 Each 子注入中调用 `useAttachedListener()`，或传入当前组件未声明的监听名称，会抛出 `MAKOO_ATTACHED_LISTENER_NOT_FOUND`。
 
-组件也可以用 `useListener(name)` 读取和控制独立监听。组件卸载时，hook 的订阅会释放，但独立监听会继续运行。
+组件内也可以使用 `useListener(name)` 读取和控制独立监听。组件卸载时仅释放该 hook 的状态订阅，独立监听本身会继续运行。
 
 ## 目标被替换时
 
-默认情况下，独立监听的目标离开页面会使监听失败。设置 `reinject: true` 可让它重新查找目标；附属监听使用所属组件的 `reinject`。详见[应对节点替换](./reinject.md)。
+默认情况下，监听目标从页面移除后，独立监听会进入 `failed`。设置 `reinject: true` 可让它在目标被替换后重新查找并绑定；附属监听则跟随所属组件的 `reinject` 配置。详见[应对节点替换](./reinject.md)。
 
 ## 回调出错时
 
-事件回调抛错或返回被拒绝的 Promise 时，Makoo 会在控制台报告错误，并通过实例诊断通知报告。监听保持绑定，回调错误不会改变状态或写入 `lastError`。
+事件回调函数抛出异常或返回被拒绝的 Promise 时，Makoo 会在控制台打印错误并通过实例的 `observe()` 发出 `diagnostic` 通知。监听本身保持绑定状态，回调异常不会修改监听的 `status` 或 `lastError`。
 
 ## 下一步
 
-- [读取注入状态](./status.md)：读取监听状态、错误和控制方法。
-- [控制注入](./control.md)：控制组件和 Each 注入。
-- [应对节点替换](./reinject.md)：处理目标离开页面后的恢复。
+- [读取注入状态](./status.md)：查看监听状态、错误信息与订阅方式。
+- [控制注入](./control.md)：在组件内外控制组件与 Each 注入。
+- [应对节点替换](./reinject.md)：配置宿主节点被替换后的自动恢复。
