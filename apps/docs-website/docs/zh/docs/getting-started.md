@@ -41,7 +41,7 @@ pnpm dev
 
 ## 4. 查看入口中的组件声明
 
-打开入口文件 `src/main.ts`。由于 `makoo()` Vite 插件会在构建时为导出的组件打上框架标记，`inject()` 会自动识别适配器，无需手动传入 `adapter`：
+打开入口文件 `src/main.ts`。在 Vue、React 和 Preact 项目中，`makoo()` Vite 插件会在构建时为导出的组件打上框架标记，`inject()` 可自动识别适配器，无需填写 `adapter`；`makoo()` 不会为 Svelte 组件打标记，因此 Svelte 入口显式传入了 `svelteAdapter`：
 
 ::: code-group
 ```ts [Vue]
@@ -85,6 +85,7 @@ core.apply([
 ```
 ```ts [Svelte]
 import { createMakoo, inject } from '@makoojs/core';
+import { svelteAdapter } from '@makoojs/svelte';
 import App from './injections/hello-world/App.svelte';
 
 const core = createMakoo();
@@ -92,7 +93,8 @@ core.apply([
   inject({
     name: 'hello-world',
     injectAt: 'body',
-    component: App
+    component: App,
+    adapter: svelteAdapter
   })
 ]);
 ```

@@ -64,7 +64,7 @@ core.apply([
 ```
 
 > [!NOTE]
-> When building with `makoo()` from [`@makoojs/cli`](https://www.npmjs.com/package/@makoojs/cli), exported components are wired to their framework's adapter automatically. Outside `makoo()`, or for components that can't be detected automatically, `inject()` and `injectEach()` throw `MAKOO_ADAPTER_UNRESOLVED`; pass `adapter` explicitly (for example, `adapter: vueAdapter`).
+> When building with `makoo()` from [`@makoojs/cli`](https://www.npmjs.com/package/@makoojs/cli), exported Vue, React, and Preact components are wired to their framework's adapter automatically. Outside `makoo()`, or for components that can't be detected automatically (Svelte components included), `inject()` and `injectEach()` throw `MAKOO_ADAPTER_UNRESOLVED`; pass `adapter` explicitly (for example, `adapter: vueAdapter`).
 
 ### Mount on Every Match
 

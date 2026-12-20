@@ -49,9 +49,8 @@ When `apply()` detects a configuration error (such as duplicate names, invalid C
 
 If `inject()` or `injectEach()` throws `MAKOO_ADAPTER_UNRESOLVED` at the call site (before `core.apply()` runs), inspect `error.details.status`:
 
-- `untagged`: the component has no build-time tag at its definition site. Export the component directly from its defining module or pass `adapter` explicitly.
+- `untagged`: the component has no build-time tag at its definition site. Export the component directly from its defining module, or pass `adapter` explicitly (Svelte components are not tagged at build time and always require `adapter: svelteAdapter`).
 - `ambiguous`: multiple framework tags were detected in the same module. Split the components into separate modules or pass `adapter` explicitly.
-- `unsupported`: the component's framework has no built-in adapter (for example Solid). Pass a custom adapter implementing `MountAdapter`; see the [Adapter API](../api/adapters.md#mountadapter).
 - `not-installed`: install the missing adapter package named in `details.package`.
 
 See [How Adapters Are Resolved](./concepts.md#how-adapters-are-resolved).

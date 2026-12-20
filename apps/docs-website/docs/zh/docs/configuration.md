@@ -73,7 +73,7 @@ export default defineConfig({
 | 预览服务端口、host | Vite 顶层 `preview` |
 | 产物文件名、`.meta.js` 生成、外部依赖 | `makoo()` 的 `monkey.build` |
 | 是否自动打开安装页、开发脚本名称前缀 | `makoo()` 的 `monkey.server` |
-| 编译期自动识别组件适配器 | `makoo()` 的 `autoAdapter`（默认 `true`） |
+| 构建时自动识别组件适配器（Vue、React、Preact） | `makoo()` 的 `autoAdapter`（默认 `true`） |
 | 开发终端注入状态面板 | 在 `plugins` 中加入 `makooDev()` |
 
 - source map、静态资源目录、CORS 等底层选项由 `vite-plugin-monkey` 接管固定，在 Vite 顶层配置中修改不会生效；构建产物默认不压缩 JS。详见[由 vite-plugin-monkey 决定的设置](../api/vite.md#由-vite-plugin-monkey-决定的设置)。

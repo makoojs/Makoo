@@ -44,9 +44,9 @@ console.log(panel.status, panel.lastError);
 
 ## How Adapters Are Resolved
 
-Most declarations omit `adapter`. The `makoo()` Vite plugin tags supported component exports at build time (`autoAdapter` defaults to `true`; see [Vite Configuration](../api/vite.md#makoooptions)), and `inject()` or `injectEach()` resolves the adapter from that tag when called.
+Declarations for Vue, React, and Preact components can usually omit `adapter`. The `makoo()` Vite plugin tags their exports at build time (`autoAdapter` defaults to `true`; see [Vite Configuration](../api/vite.md#makoooptions)), and `inject()` or `injectEach()` resolves the adapter from that tag when called. Svelte components are not tagged at build time and always require `adapter: svelteAdapter`.
 
-Pass `adapter` explicitly to override build-time detection:
+When using a tagged framework, you can also pass `adapter` explicitly to override build-time detection:
 
 ```ts
 import { inject } from '@makoojs/core';

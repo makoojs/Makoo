@@ -111,6 +111,7 @@ core.apply([
 ```
 ```ts [Svelte]
 import { createMakoo, inject } from '@makoojs/core';
+import { svelteAdapter } from '@makoojs/svelte';
 import Panel from './injections/panel/Panel.svelte';
 
 const core = createMakoo();
@@ -118,7 +119,8 @@ core.apply([
   inject({
     name: 'panel',
     injectAt: 'body',
-    component: Panel
+    component: Panel,
+    adapter: svelteAdapter
   })
 ]);
 ```
@@ -269,6 +271,7 @@ core.apply([
 ```
 ```ts [Svelte]
 import { createMakoo, inject, listen } from '@makoojs/core';
+import { svelteAdapter } from '@makoojs/svelte';
 import Panel from './injections/panel/Panel.svelte';
 
 const core = createMakoo();
@@ -277,6 +280,7 @@ core.apply([
     name: 'panel',
     injectAt: 'body',
     component: Panel,
+    adapter: svelteAdapter,
     listeners: [
       listen({
         name: 'title-click',

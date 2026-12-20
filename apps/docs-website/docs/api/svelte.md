@@ -4,7 +4,7 @@ The APIs on this page are imported from `@makoojs/svelte`. Requires Svelte 5.
 
 ## `svelteAdapter`
 
-The shared Svelte component adapter. `makoo()` tags Svelte components with it at build time automatically; pass it to `adapter` when overriding detection or using a component `makoo()` cannot tag.
+The shared Svelte component adapter. `makoo()` does not tag Svelte components at build time, so every declaration that mounts one passes it to `adapter`.
 
 ```ts
 const svelteAdapter: SvelteMountAdapter;

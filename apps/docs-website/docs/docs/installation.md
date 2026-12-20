@@ -109,7 +109,7 @@ export default defineConfig({
 ```
 :::
 
-- `makoo()` bundles the userscript and tags exported components at build time so `inject()` and `injectEach()` can resolve their adapters automatically. See [Project Configuration](./configuration.md) for all options.
+- `makoo()` bundles the userscript and tags exported Vue, React, and Preact components at build time so `inject()` and `injectEach()` can resolve their adapters automatically; Svelte declarations pass `adapter: svelteAdapter` explicitly. See [Project Configuration](./configuration.md) for all options.
 - `makooDev()` is optional and adds a live injection status view to the development terminal; see [Local Development](./development.md).
 - `vite.config.ts` runs in Node. Browser-only APIs such as `document` and GM APIs belong in your `entry` module and the files it imports.
 
@@ -159,11 +159,12 @@ core.apply([
 ```
 ```ts [Svelte]
 import { createMakoo, inject } from '@makoojs/core';
+import { svelteAdapter } from '@makoojs/svelte';
 import App from './App.svelte';
 
 const core = createMakoo();
 core.apply([
-  inject({ name: 'app', injectAt: 'body', component: App })
+  inject({ name: 'app', injectAt: 'body', component: App, adapter: svelteAdapter })
 ]);
 ```
 :::

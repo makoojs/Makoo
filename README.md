@@ -26,7 +26,7 @@ Makoo is a userscript development framework for Tampermonkey, Violentmonkey, and
 
 ## Features
 
-- **Component-driven development**: Build page UIs with Vue, React, Preact, or Svelte, with framework adapters matched automatically at build time.
+- **Component-driven development**: Build page UIs with Vue, React, Preact, or Svelte. Vue, React, and Preact adapters are matched automatically at build time.
 - **Declarative injection**: Declare mount positions and attached listeners; a component and the page events it depends on start and stop together.
 - **Handles dynamic pages**: Waits for asynchronously loaded nodes, and, with `reinject` enabled, remounts automatically after the site replaces a node.
 - **Complete cleanup**: Unmounts components and unbinds events on stop or removal, and reports cleanup failures explicitly.

@@ -185,7 +185,7 @@ type MonkeyBuildConfig = {
 | Field | Default or constraint |
 | --- | --- |
 | `root` | Current working directory |
-| `autoAdapter` | `true`; tags exported components with their framework adapter at build time so `inject()` and `injectEach()` may omit `adapter`. Tags exports whose value is written at the definition (`const X = ...`, `function X`, `class X`, `export default ...`); destructured or later-assigned exports require an explicit `adapter` |
+| `autoAdapter` | `true`; tags exported components with their framework adapter at build time so `inject()` and `injectEach()` may omit `adapter`. Tags exports whose value is written at the definition (`const X = ...`, `function X`, `class X`, `export default ...`); destructured or later-assigned exports require an explicit `adapter`. Covers Vue, React, and Preact; Svelte components are not tagged and always require `adapter: svelteAdapter` |
 | `entry` | Required; resolved relative to root |
 | `app.name / app.version` | Required; control the userscript fields of the same name |
 | `app.description` | Optional; controls the userscript description |

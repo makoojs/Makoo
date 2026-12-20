@@ -76,7 +76,7 @@ Keep imperative DOM creation out of runtime composition code.
 
 ## Framework Adapters
 
-When building with `makoo()` from `@makoojs/cli`, exported components from Vue, React, Preact, and Svelte are wired to their matching adapter (`@makoojs/vue`, `@makoojs/react`, `@makoojs/preact`, or `@makoojs/svelte`) automatically at build time. Mixed-framework projects work the same way as long as each framework's dependency, adapter package, and Vite plugin are installed:
+When building with `makoo()` from `@makoojs/cli`, exported components from Vue, React, and Preact are wired to their matching adapter (`@makoojs/vue`, `@makoojs/react`, or `@makoojs/preact`) automatically at build time. Mixed-framework projects work the same way as long as each framework's dependency, adapter package, and Vite plugin are installed:
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
@@ -92,6 +92,7 @@ core.apply([
 
 Pass `adapter` explicitly only when automatic detection cannot apply:
 
+- Mounting a Svelte component: Svelte is not detected, always pass `adapter: svelteAdapter` from `@makoojs/svelte`.
 - Building without `makoo()`, or with `autoAdapter: false`.
 - Using a custom `MountAdapter`.
 - Exporting a component indirectly (for example, a destructured export or one assigned after declaration), or importing runtimes from multiple frameworks in the same module.
@@ -155,7 +156,7 @@ Restart the dev server for Vite plugin, alias, or package-resolution changes.
 - `makoo({ entry })` points to the intended application module.
 - The entry creates a Core Instance and calls `apply()`; components own UI behavior.
 - Injections use `name`, `component`, and top-level `timeout` / `reinject` / `listeners`.
-- Explicit `adapter` is passed only when building outside `makoo()`, using `autoAdapter: false`, exporting indirectly, or supplying a custom adapter.
+- Explicit `adapter` is passed only when mounting a Svelte component, building outside `makoo()`, using `autoAdapter: false`, exporting indirectly, or supplying a custom adapter.
 - Per-element repeated UI uses `injectEach()`.
 - Mixed-framework projects have each framework's dependency, adapter package, and Vite plugin configured.
 - Listener `capture` is chosen deliberately and explicit `false` is preserved.

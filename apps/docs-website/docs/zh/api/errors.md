@@ -75,7 +75,7 @@ function isMakooError(value: unknown): value is MakooError;
 
 | 错误码 | `details` | 含义 |
 | --- | --- | --- |
-| `MAKOO_ADAPTER_UNRESOLVED` | `{ name, status: 'untagged' }` \| `{ name, status: 'ambiguous', frameworks, file }` \| `{ name, status: 'unsupported', framework, file }` \| `{ name, status: 'not-installed', framework, package, file }` | `inject()` 或 `injectEach()` 省略了 `adapter`，且 `makoo()` 未能为该组件解析出适配器 |
+| `MAKOO_ADAPTER_UNRESOLVED` | `{ name, status: 'untagged' }` \| `{ name, status: 'ambiguous', frameworks, file }` \| `{ name, status: 'not-installed', framework, package, file }` | `inject()` 或 `injectEach()` 省略了 `adapter`，且 `makoo()` 未能为该组件解析出适配器 |
 | `MAKOO_DECLARATION_INVALID` | `{ reason }` | `apply()` 收到空数组、条目 `kind` 未知、选择器非法，或附属监听设置了 `reinject` |
 | `MAKOO_INJECTION_NAME_CONFLICT` | `{ name, at? }` | 注入重名，或同一组件内附属监听重名（`at` 指出条目位置） |
 

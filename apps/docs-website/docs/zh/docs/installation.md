@@ -109,7 +109,7 @@ export default defineConfig({
 ```
 :::
 
-- `makoo()` 负责脚本打包，并在编译时为导出的组件打上框架标记，使 `inject()` 和 `injectEach()` 能够自动识别适配器。完整配置项见[项目配置](./configuration.md)。
+- `makoo()` 负责脚本打包，并在构建时为导出的 Vue、React 和 Preact 组件打上框架标记，供 `inject()` 和 `injectEach()` 自动识别适配器；Svelte 组件需要在声明中显式传入 `adapter: svelteAdapter`。完整配置项见[项目配置](./configuration.md)。
 - `makooDev()` 为可选插件，用于在开发终端查看实时注入状态，详见[本地开发](./development.md)。
 - `vite.config.ts` 运行在 Node 环境中，`document`、GM API 等浏览器端代码只能写在 `entry` 入口及其导入的模块内。
 
@@ -159,11 +159,12 @@ core.apply([
 ```
 ```ts [Svelte]
 import { createMakoo, inject } from '@makoojs/core';
+import { svelteAdapter } from '@makoojs/svelte';
 import App from './App.svelte';
 
 const core = createMakoo();
 core.apply([
-  inject({ name: 'app', injectAt: 'body', component: App })
+  inject({ name: 'app', injectAt: 'body', component: App, adapter: svelteAdapter })
 ]);
 ```
 :::

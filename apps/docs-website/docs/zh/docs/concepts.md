@@ -44,9 +44,9 @@ console.log(panel.status, panel.lastError);
 
 ## 适配器的识别
 
-大多数声明无需显式填写 `adapter`。`makoo()` Vite 插件会在编译时为导出的组件打上框架标记（`autoAdapter` 默认为 `true`，见 [Vite 配置](../api/vite.md#makoooptions)），`inject()` 和 `injectEach()` 会在调用当场根据该标记解析对应的框架适配器。
+Vue、React 和 Preact 组件的声明通常无需填写 `adapter`。`makoo()` Vite 插件会在构建时为导出的组件打上框架标记（`autoAdapter` 默认为 `true`，见 [Vite 配置](../api/vite.md#makoooptions)），`inject()` 和 `injectEach()` 会在调用当场根据该标记解析对应的适配器。`makoo()` 构建时不会为 Svelte 组件打标记，挂载 Svelte 组件的声明始终需要传入 `adapter: svelteAdapter`。
 
-如需覆盖自动识别结果，可显式传入 `adapter`：
+对于支持自动识别的框架，也可以显式传入 `adapter` 来覆盖默认识别结果：
 
 ```ts
 import { inject } from '@makoojs/core';
@@ -56,7 +56,7 @@ import Panel from './Panel.vue';
 inject({ name: 'panel', injectAt: 'body', component: Panel, adapter: vueAdapter });
 ```
 
-解构导出（如 `export const { Panel } = components`）或先声明后赋值的导出（如 `export let Panel; Panel = createPanel();`）在定义处没有可供编译期标记的组件值，必须显式传入 `adapter`。若无法识别适配器，`inject()` 或 `injectEach()` 会在调用处直接抛出 `MAKOO_ADAPTER_UNRESOLVED`（详见[声明选项](../api/declarations.md)）。
+解构导出（如 `export const { Panel } = components`）或先声明后赋值的导出（如 `export let Panel; Panel = createPanel();`）在定义处没有可供构建时标记的组件值，必须显式传入 `adapter`。若无法识别适配器，`inject()` 或 `injectEach()` 会在调用处直接抛出 `MAKOO_ADAPTER_UNRESOLVED`（详见[声明选项](../api/declarations.md)）。
 
 由于每个声明独立解析自身的适配器，同一个 Core 实例中可以混用不同框架的组件。
 

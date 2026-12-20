@@ -1,6 +1,6 @@
 # 适配器契约
 
-组件适配器把前端框架接入 Core 的挂载与卸载。`@makoojs/vue`、`@makoojs/react`、`@makoojs/preact` 和 `@makoojs/svelte` 各自导出一个适配器对象。用 `makoo()` 构建时会自动给导出的组件打上适配器标记；也可以在声明中显式传入 `adapter`：
+组件适配器把前端框架接入 Core 的挂载与卸载。`@makoojs/vue`、`@makoojs/react`、`@makoojs/preact` 和 `@makoojs/svelte` 各自导出一个适配器对象。用 `makoo()` 构建时会自动给导出的 Vue、React 和 Preact 组件打上适配器标记；Svelte 组件不会被标记，需要传入 `adapter: svelteAdapter`。任何声明都可以显式传入 `adapter`：
 
 ```ts
 inject({ name: 'panel', injectAt: 'body', adapter: vueAdapter, component: Panel });

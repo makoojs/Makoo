@@ -41,7 +41,7 @@ Switch back to `https://example.com/` and confirm that the heading has updated. 
 
 ## 4. Read the Component Declaration in the Entry
 
-Open `src/main.ts`. The `inject()` call omits `adapter` because the `makoo()` Vite plugin tags exported components with their framework adapter at build time:
+Open `src/main.ts`. In Vue, React, and Preact projects, the `makoo()` Vite plugin tags exported components at build time so `inject()` can resolve the adapter automatically without `adapter`; Svelte components are not tagged at build time, so the Svelte entry passes `svelteAdapter` explicitly:
 
 ::: code-group
 ```ts [Vue]
@@ -85,6 +85,7 @@ core.apply([
 ```
 ```ts [Svelte]
 import { createMakoo, inject } from '@makoojs/core';
+import { svelteAdapter } from '@makoojs/svelte';
 import App from './injections/hello-world/App.svelte';
 
 const core = createMakoo();
@@ -92,7 +93,8 @@ core.apply([
   inject({
     name: 'hello-world',
     injectAt: 'body',
-    component: App
+    component: App,
+    adapter: svelteAdapter
   })
 ]);
 ```

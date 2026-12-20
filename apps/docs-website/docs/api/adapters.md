@@ -1,6 +1,6 @@
 # Adapter Contract
 
-A component adapter connects a frontend framework to Core's mounting and unmounting. `@makoojs/vue`, `@makoojs/react`, `@makoojs/preact`, and `@makoojs/svelte` each export an adapter object. When `makoo()` builds your project, it tags exported components with their adapter automatically; you can also pass `adapter` explicitly in the declaration:
+A component adapter connects a frontend framework to Core's mounting and unmounting. `@makoojs/vue`, `@makoojs/react`, `@makoojs/preact`, and `@makoojs/svelte` each export an adapter object. When `makoo()` builds your project, it tags exported Vue, React, and Preact components with their adapter automatically; Svelte components are not tagged and need `adapter: svelteAdapter`. You can also pass `adapter` explicitly in any declaration:
 
 ```ts
 inject({ name: 'panel', injectAt: 'body', adapter: vueAdapter, component: Panel });

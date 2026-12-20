@@ -26,7 +26,7 @@ Makoo 是面向 Tampermonkey、Violentmonkey 与 ScriptCat 的 userscript 开发
 
 ## 特性
 
-- **组件化开发**：用 Vue、React、Preact 或 Svelte 编写注入到网页中的界面，构建时自动匹配对应的适配器。
+- **组件化开发**：用 Vue、React、Preact 或 Svelte 编写注入到网页中的界面，Vue、React 和 Preact 组件在构建时自动匹配对应的适配器。
 - **声明式注入**：声明挂载位置与附属监听，组件和它依赖的网页事件一起启停。
 - **应对动态页面**：等待异步加载的节点；开启 `reinject` 后，网站替换节点时自动重新挂载。
 - **完整清理**：停止或移除时卸载组件、解绑事件，清理失败会明确报告。

@@ -75,7 +75,7 @@ Thrown synchronously by `inject()`, `injectEach()`, or `apply()`; for `apply()`,
 
 | Code | `details` | Meaning |
 | --- | --- | --- |
-| `MAKOO_ADAPTER_UNRESOLVED` | `{ name, status: 'untagged' }` \| `{ name, status: 'ambiguous', frameworks, file }` \| `{ name, status: 'unsupported', framework, file }` \| `{ name, status: 'not-installed', framework, package, file }` | `inject()` or `injectEach()` omitted `adapter` and `makoo()` could not resolve one for the component |
+| `MAKOO_ADAPTER_UNRESOLVED` | `{ name, status: 'untagged' }` \| `{ name, status: 'ambiguous', frameworks, file }` \| `{ name, status: 'not-installed', framework, package, file }` | `inject()` or `injectEach()` omitted `adapter` and `makoo()` could not resolve one for the component |
 | `MAKOO_DECLARATION_INVALID` | `{ reason }` | `apply()` received an empty array, an entry has an unknown `kind`, a selector is invalid, or an attached listener sets `reinject` |
 | `MAKOO_INJECTION_NAME_CONFLICT` | `{ name, at? }` | Duplicate injection name, or duplicate attached listener names within the same component (`at` locates the entry) |
 

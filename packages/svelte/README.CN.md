@@ -30,16 +30,17 @@ pnpm add @makoojs/svelte @makoojs/core svelte
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
+import { svelteAdapter } from '@makoojs/svelte';
 import Panel from './Panel.svelte';
 
 const core = createMakoo();
 
 core.apply([
-  inject({ name: 'panel', injectAt: 'body', component: Panel })
+  inject({ name: 'panel', injectAt: 'body', component: Panel, adapter: svelteAdapter })
 ]);
 ```
 
-使用 [`@makoojs/cli`](https://www.npmjs.com/package/@makoojs/cli) 的 `makoo()` 构建时，`Panel.svelte` 会自动关联 `svelteAdapter`。如果脱离 `makoo()` 构建，手动传入 `adapter: svelteAdapter` 即可。
+Svelte 组件始终需要传入 `adapter: svelteAdapter`：[`@makoojs/cli`](https://www.npmjs.com/package/@makoojs/cli) 的 `makoo()` 在构建时不会识别 Svelte 组件。
 
 ### 在组件中停止注入
 

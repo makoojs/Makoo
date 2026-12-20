@@ -64,7 +64,7 @@ core.apply([
 ```
 
 > [!NOTE]
-> 使用 [`@makoojs/cli`](https://www.npmjs.com/package/@makoojs/cli) 的 `makoo()` 构建时，导出的组件会自动关联对应框架的适配器。脱离 `makoo()` 使用，或遇到无法自动识别的组件时，`inject()` / `injectEach()` 会抛出 `MAKOO_ADAPTER_UNRESOLVED`，手动传入 `adapter` 即可（如 `adapter: vueAdapter`）。
+> 使用 [`@makoojs/cli`](https://www.npmjs.com/package/@makoojs/cli) 的 `makoo()` 构建时，导出的 Vue、React 和 Preact 组件会自动关联对应框架的适配器。脱离 `makoo()` 使用，或遇到无法自动识别的组件（包括 Svelte 组件）时，`inject()` / `injectEach()` 会抛出 `MAKOO_ADAPTER_UNRESOLVED`，手动传入 `adapter` 即可（如 `adapter: vueAdapter`）。
 
 ### 在每个匹配元素上挂载
 

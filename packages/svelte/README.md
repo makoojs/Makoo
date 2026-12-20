@@ -30,16 +30,17 @@ pnpm add @makoojs/svelte @makoojs/core svelte
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
+import { svelteAdapter } from '@makoojs/svelte';
 import Panel from './Panel.svelte';
 
 const core = createMakoo();
 
 core.apply([
-  inject({ name: 'panel', injectAt: 'body', component: Panel })
+  inject({ name: 'panel', injectAt: 'body', component: Panel, adapter: svelteAdapter })
 ]);
 ```
 
-When building with `makoo()` from [`@makoojs/cli`](https://www.npmjs.com/package/@makoojs/cli), `Panel.svelte` is wired to `svelteAdapter` automatically. If you build without `makoo()`, pass `adapter: svelteAdapter` explicitly.
+Svelte components always need `adapter: svelteAdapter`: `makoo()` from [`@makoojs/cli`](https://www.npmjs.com/package/@makoojs/cli) does not detect them at build time.
 
 ### Stop the Injection from a Component
 

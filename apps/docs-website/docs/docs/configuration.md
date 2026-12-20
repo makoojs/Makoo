@@ -73,7 +73,7 @@ Browser-only globals such as `document` and GM APIs must only run inside `entry`
 | Preview server port, host | Top-level Vite `preview` |
 | Output file name, `.meta.js` output, external globals | `monkey.build` in `makoo()` |
 | Auto-open install page, dev script name prefix | `monkey.server` in `makoo()` |
-| Build-time adapter auto-detection | `autoAdapter` in `makoo()` (default `true`) |
+| Build-time adapter auto-detection (Vue, React, Preact) | `autoAdapter` in `makoo()` (default `true`) |
 | Terminal injection status view | Add `makooDev()` to `plugins` |
 
 - Source maps, the assets directory, CORS, and related bundler settings are fixed by `vite-plugin-monkey` and cannot be overridden in top-level Vite config; build output is unminified by default. See [Settings Determined by vite-plugin-monkey](../api/vite.md#settings-determined-by-vite-plugin-monkey).

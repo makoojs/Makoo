@@ -8,7 +8,7 @@ description: 使用 inject 与 injectEach 将 Vue、React、Preact 或 Svelte �
 
 ## 声明单个组件
 
-在浏览器入口创建 Core 实例并调用 `core.apply()`。`makoo()` Vite 插件会在构建时为导出的组件打上框架标记，声明中通常无需填写 `adapter`（详见[适配器的识别](./concepts.md#适配器的识别)）：
+在浏览器入口创建 Core 实例并调用 `core.apply()`。`makoo()` Vite 插件会在构建时为导出的 Vue、React 和 Preact 组件打上框架标记，声明中通常无需填写 `adapter`；Svelte 组件则需传入 `adapter: svelteAdapter`（详见[适配器的识别](./concepts.md#适配器的识别)）：
 
 ```ts
 core.apply([

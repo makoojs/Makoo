@@ -12,7 +12,7 @@ Makoo 将错误按产生阶段划分为五类：配置错误与控制错误同�
 
 配置错误在注入启动前同步抛出。例如 `apply()` 检测到名称冲突、非法选择器或无效声明组合时，会直接抛错，且当次传入的整批声明均不会启动：
 
-- 组件缺少可识别的适配器时，`inject()` 和 `injectEach()` 会在调用当场（进入 `apply()` 之前）抛出 `MAKOO_ADAPTER_UNRESOLVED`。可通过 `error.details.status` 区分具体原因：`untagged`、`ambiguous`、`unsupported` 或 `not-installed`。
+- 组件缺少可识别的适配器时，`inject()` 和 `injectEach()` 会在调用当场（进入 `apply()` 之前）抛出 `MAKOO_ADAPTER_UNRESOLVED`。可通过 `error.details.status` 区分具体原因：`untagged`、`ambiguous` 或 `not-installed`。
 - 在非 Makoo 挂载的组件中调用框架 hook，会抛出对应框架的上下文错误：`MAKOO_VUE_HOOK_OUTSIDE_COMPONENT`（Vue 下若缺少活跃的 effect scope 则抛出 `MAKOO_VUE_HOOK_OUTSIDE_SCOPE`）、`MAKOO_REACT_HOOK_OUTSIDE_COMPONENT`、`MAKOO_PREACT_HOOK_OUTSIDE_COMPONENT` 或 `MAKOO_SVELTE_HOOK_OUTSIDE_COMPONENT`（Svelte 下仅在非 Makoo 组件树的初始化阶段抛出此错；在组件初始化之外调用时，由 Svelte 自身抛出 `lifecycle_outside_component`）。
 
 根据错误的 `code` 与 `message` 修正声明或配置即可，详见[错误 API](../api/errors.md#配置错误)。

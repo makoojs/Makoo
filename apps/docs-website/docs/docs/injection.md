@@ -8,7 +8,7 @@ Use `inject()` to mount a component on a single host element, or `injectEach()` 
 
 ## Declare a Single Component
 
-Create a Core instance in your browser entry and pass declarations to `core.apply()`. Because the `makoo()` Vite plugin tags exported components at build time, you can usually omit `adapter` (see [How Adapters Are Resolved](./concepts.md#how-adapters-are-resolved)):
+Create a Core instance in your browser entry and pass declarations to `core.apply()`. Because the `makoo()` Vite plugin tags exported Vue, React, and Preact components at build time, their declarations can usually omit `adapter`; Svelte components require `adapter: svelteAdapter` (see [How Adapters Are Resolved](./concepts.md#how-adapters-are-resolved)):
 
 ```ts
 core.apply([

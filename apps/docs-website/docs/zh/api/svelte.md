@@ -4,7 +4,7 @@
 
 ## `svelteAdapter`
 
-共享的 Svelte 组件适配器。用 `makoo()` 构建时会自动为 Svelte 组件打上此标记；需要覆盖自动识别或组件未被标记时，显式传给声明的 `adapter` 字段。
+共享的 Svelte 组件适配器。`makoo()` 构建时不会为 Svelte 组件打标记，挂载 Svelte 组件的声明都要把它传给 `adapter` 字段。
 
 ```ts
 const svelteAdapter: SvelteMountAdapter;

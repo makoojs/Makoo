@@ -12,7 +12,7 @@ For the full list of error codes, see the [Errors API](../api/errors.md).
 
 Configuration errors are thrown synchronously before any injection starts. When `apply()` detects duplicate names, invalid selectors, or invalid declaration combinations, it throws immediately and starts none of the declarations in that batch:
 
-- When a component has no resolvable adapter, `inject()` and `injectEach()` throw `MAKOO_ADAPTER_UNRESOLVED` at the call site (before `apply()`). Check `error.details.status` to distinguish `untagged`, `ambiguous`, `unsupported`, and `not-installed`.
+- When a component has no resolvable adapter, `inject()` and `injectEach()` throw `MAKOO_ADAPTER_UNRESOLVED` at the call site (before `apply()`). Check `error.details.status` to distinguish `untagged`, `ambiguous`, and `not-installed`.
 - Calling a Makoo hook outside a component mounted by its adapter throws `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` (or `MAKOO_VUE_HOOK_OUTSIDE_SCOPE` in Vue when no effect scope is active), `MAKOO_REACT_HOOK_OUTSIDE_COMPONENT`, `MAKOO_PREACT_HOOK_OUTSIDE_COMPONENT`, or `MAKOO_SVELTE_HOOK_OUTSIDE_COMPONENT` (in Svelte, this error applies when initializing a component outside a Makoo tree; outside component initialization, Svelte throws its own `lifecycle_outside_component`).
 
 Inspect the error's `code` and `message` to fix the declaration or configuration; see [Configuration Errors](../api/errors.md#configuration-errors).

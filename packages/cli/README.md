@@ -48,7 +48,7 @@ export default defineConfig({
 
 ### Automatic Adapter Detection
 
-At build time, `makoo()` inspects which framework runtime each compiled source module imports and associates its exported components with the matching adapter (`@makoojs/vue`, `@makoojs/react`, `@makoojs/preact`, or `@makoojs/svelte`), so you can pass the component directly:
+At build time, `makoo()` inspects which framework runtime each compiled source module imports and associates its exported components with the matching adapter (`@makoojs/vue`, `@makoojs/react`, or `@makoojs/preact`), so you can pass the component directly:
 
 ```ts
 inject({ name: 'panel', injectAt: 'body', component: Panel });
@@ -56,6 +56,7 @@ inject({ name: 'panel', injectAt: 'body', component: Panel });
 
 Automatic detection cannot resolve a component when:
 
+- It is a Svelte component; Svelte is not detected, so pass `adapter: svelteAdapter`
 - Its module imports runtimes from more than one framework
 - The matching adapter package isn't installed
 - The export isn't a direct definition (for example, a destructured export or one assigned after declaration)

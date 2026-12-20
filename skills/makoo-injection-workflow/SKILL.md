@@ -99,7 +99,7 @@ Outside components, use `core.injection(name)` for Components and Each Injection
 
 ## Framework Adapters
 
-When building with `makoo()` from `@makoojs/cli`, exported components from Vue, React, Preact, and Svelte are matched to their adapter (`@makoojs/vue`, `@makoojs/react`, `@makoojs/preact`, or `@makoojs/svelte`) automatically at build time:
+When building with `makoo()` from `@makoojs/cli`, exported components from Vue, React, and Preact are matched to their adapter (`@makoojs/vue`, `@makoojs/react`, or `@makoojs/preact`) automatically at build time:
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
@@ -116,6 +116,7 @@ core.apply([
 
 Pass `adapter` explicitly when automatic detection does not cover the component:
 
+- Mounting a Svelte component: Svelte is not detected, always pass `adapter: svelteAdapter` from `@makoojs/svelte`.
 - Building without `makoo()`, or with `autoAdapter: false`.
 - Using a custom `MountAdapter`.
 - Exporting a component indirectly (such as a destructured export or one assigned after declaration), or importing runtimes from more than one framework in the same module.
