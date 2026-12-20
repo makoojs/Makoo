@@ -60,7 +60,10 @@ async function buildProject(includeReactAdapter: boolean): Promise<BuiltProject>
 			import SeqDefault from './SeqDefault.tsx';
 			import { SeqConst } from './SeqConst.tsx';
 			import { ArrowPanel, FunctionPanel, ClassPanel } from './Anonymous.tsx';
+			import HoistedDefault, { hoistedDefault } from './HoistedDefault.tsx';
+			import { First, Second, Listed, hoisted } from './Hoisted.tsx';
 			export {
+				HoistedDefault, hoistedDefault, First, Second, Listed, hoisted,
 				Panel, External, Badge, Mixed, Reactive, Plain, Def, Same, TreeUsed, defKeys,
 				decl, Early, earlyStatus, inner, live, swap, NamedDefault, self, ParenDefault, SeqDefault,
 				SeqConst, ArrowPanel, FunctionPanel, ClassPanel
@@ -158,6 +161,30 @@ async function buildProject(includeReactAdapter: boolean): Promise<BuiltProject>
 				return <span />;
 			}
 			export const self = NamedDefault;
+		`,
+		'src/Hoisted.tsx': `
+			export const hoisted = {
+				First,
+				Second,
+				Listed,
+				firstStatus: First[Symbol.for('makoo.adapter')]?.status
+			};
+			export function First() {
+				return <span />;
+			}
+			export function Second() {
+				return <span />;
+			}
+			function Listed() {
+				return <span />;
+			}
+			export { Listed };
+		`,
+		'src/HoistedDefault.tsx': `
+			export const hoistedDefault = HoistedDefault;
+			export default function HoistedDefault() {
+				return <span />;
+			}
 		`,
 		'src/stubs/vueAdapter.ts': `
 			export const vueAdapter = { marker: 'vue-adapter-stub' };
@@ -420,6 +447,17 @@ describe('adapter tag build integration', () => {
 			framework: 'react',
 			file: 'src/SeqConst.tsx'
 		});
+	});
+
+	it('lets same-module code use an exported function declaration above its declaration', () => {
+		const result = requireBuild(built);
+		const hoisted = result.exports.hoisted as Record<string, unknown>;
+
+		expect(hoisted.First).toBe(result.exports.First);
+		expect(hoisted.Second).toBe(result.exports.Second);
+		expect(hoisted.Listed).toBe(result.exports.Listed);
+		expect(hoisted.firstStatus).toBe('resolved');
+		expect(result.exports.hoistedDefault).toBe(result.exports.HoistedDefault);
 	});
 
 	it('keeps a named default function local binding and tags its export', () => {

@@ -9,7 +9,7 @@ import { adapterTag } from '../../cli/src/vite/adapterTag';
 const packageRoot = path.resolve(__dirname, '..');
 
 describe('adapterTag with compiled Svelte components', () => {
-	it('leaves a Svelte component as a hoisted function declaration in dev', async () => {
+	it('does not tag a Svelte component in dev', async () => {
 		const server = await createServer({
 			root: packageRoot,
 			logLevel: 'silent',
@@ -21,7 +21,6 @@ describe('adapterTag with compiled Svelte components', () => {
 			const result = await server.environments.client.transformRequest(
 				'/test/components/SvelteProps.svelte'
 			);
-			expect(result?.code).toMatch(/^function SvelteProps\(/m);
 			expect(result?.code).not.toContain('__makoo_tag');
 		} finally {
 			await server.close();

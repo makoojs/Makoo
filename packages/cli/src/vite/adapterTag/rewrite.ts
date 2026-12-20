@@ -12,14 +12,28 @@ export type SourceEdit = {
 	readonly text: string;
 };
 
+/** Moves the statement at `start`–`end`, with the text inserted at its ends, to `to`. */
+export type SourceMove = {
+	readonly start: number;
+	readonly end: number;
+	readonly to: number;
+};
+
 /**
  * Module AST → edits that wrap each exported own definition in a pure tag call. Destructured and
  * uninitialized bindings have no value at their definition to wrap, so they stay untagged. An
- * anonymous function or class initializing a binding keeps that binding's name.
+ * anonymous function or class initializing a binding keeps that binding's name. A function
+ * declaration moves to the top of the module, where the statements above it can still use it.
  */
-export function tagEdits(program: Program): readonly SourceEdit[] {
+export function tagEdits(program: Program): readonly (SourceEdit | SourceMove)[] {
 	const exported = ownExportNames(program);
-	const edits: SourceEdit[] = [];
+	const edits: (SourceEdit | SourceMove)[] = [];
+	const top = program.body[0]?.start;
+	const hoist = (statement: { readonly start: number; readonly end: number }) => {
+		if (top !== undefined && statement.start !== top) {
+			edits.push({ start: statement.start, end: statement.end, to: top });
+		}
+	};
 	for (const node of program.body) {
 		const declaration = node.type === 'ExportNamedDeclaration' ? node.declaration : node;
 		if (!declaration) continue;
@@ -44,7 +58,10 @@ export function tagEdits(program: Program): readonly SourceEdit[] {
 			exported.has(declaration.id.name)
 		) {
 			const name = declaration.id.name;
-			edits.push(...insertAround(declaration, `let ${name} = ${tagOpen}`, `${tagClose};`));
+			const isFunction = declaration.type === 'FunctionDeclaration';
+			const close = isFunction ? `${tagClose};\n` : `${tagClose};`;
+			edits.push(...insertAround(declaration, `let ${name} = ${tagOpen}`, close));
+			if (isFunction) hoist(node);
 		}
 
 		if (node.type !== 'ExportDefaultDeclaration') continue;
@@ -69,6 +86,10 @@ export function tagEdits(program: Program): readonly SourceEdit[] {
 					text: `${tagClose};\nexport { ${name} as default };`
 				}
 			);
+			if (defaultDeclaration.type === 'FunctionDeclaration') {
+				edits.push({ start: node.end, end: node.end, text: '\n' });
+				hoist(node);
+			}
 		} else if (
 			defaultDeclaration.type === 'FunctionDeclaration' ||
 			defaultDeclaration.type === 'ClassDeclaration'
@@ -84,18 +105,24 @@ export function tagEdits(program: Program): readonly SourceEdit[] {
 /** Applies the edits and prepends the tag runtime import, adapter import and `__makoo_tag_value`. */
 export function writeTag(
 	code: string,
-	edits: readonly SourceEdit[],
+	edits: readonly (SourceEdit | SourceMove)[],
 	file: string,
 	tag: ModuleTag
 ): { code: string; map: ReturnType<MagicString['generateMap']> } {
 	const output = new MagicString(code);
+	const moves = edits.filter((edit) => 'to' in edit);
 	for (const edit of edits) {
-		if (edit.start === edit.end) {
-			output.appendLeft(edit.start, edit.text);
-		} else {
+		if ('to' in edit) continue;
+		if (edit.start !== edit.end) {
 			output.overwrite(edit.start, edit.end, edit.text);
+		} else if (moves.some((move) => move.start === edit.start)) {
+			// Text in front of a moved statement has to travel with it.
+			output.prependRight(edit.start, edit.text);
+		} else {
+			output.appendLeft(edit.start, edit.text);
 		}
 	}
+	for (const move of moves) output.move(move.start, move.end, move.to);
 	output.prepend(`${tagValue(tag, file).join('\n')}\n`);
 	return { code: output.toString(), map: output.generateMap({ hires: true }) };
 }
