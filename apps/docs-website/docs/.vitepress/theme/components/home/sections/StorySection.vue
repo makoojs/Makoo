@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useHomeCopy } from '../lib/copy';
 import { scrollToY } from '../lib/smoothScroll';
 import BrandPanel from '../ui/BrandPanel.vue';
@@ -12,12 +12,12 @@ type Status = 'idle' | 'waiting' | 'mounted' | 'bound' | 'collecting' | 'stoppin
 
 const { t } = useHomeCopy();
 const scenesMeta = [
-	{ cam: { x: 24, y: 52, s: 1.38 }, key: 'inject()', code: `inject({\n  name: 'toolbar',\n  injectAt: '.player-controls',\n  component: Toolbar\n})` },
-	{ cam: { x: 32, y: 40, s: 1.28 }, key: 'waiting', code: `inject({\n  name: 'toolbar',\n  injectAt: '.player-controls',\n  component: Toolbar,\n  timeout: 60000\n})` },
-	{ cam: { x: 30, y: 46, s: 1.34 }, key: 'reinject: true', code: `inject({\n  name: 'toolbar',\n  injectAt: '.player-controls',\n  component: Toolbar,\n  reinject: true\n})` },
-	{ cam: { x: 84, y: 34, s: 1.4 }, key: 'injectEach()', code: `injectEach({\n  name: 'badges',\n  injectAt: '.comment .author',\n  component: Badge\n})` },
-	{ cam: { x: 62, y: 52, s: 1.18 }, key: 'listen()', code: `listeners: [\n  listen({\n    name: 'video-play',\n    listenAt: 'video',\n    type: 'play',\n    callback: onPlay\n  })\n]` },
-	{ cam: { x: 50, y: 40, s: 1 }, key: 'dispose()', code: '' }
+	{ cam: { target: '.player-controls', zoom: 1.4 }, key: 'inject()', code: `inject({\n  name: 'toolbar',\n  injectAt: '.player-controls',\n  component: Toolbar\n})` },
+	{ cam: { target: '.player', zoom: 1.3 }, key: 'waiting', code: `inject({\n  name: 'toolbar',\n  injectAt: '.player-controls',\n  component: Toolbar,\n  timeout: 60000\n})` },
+	{ cam: { target: '.player', zoom: 1.3 }, key: 'reinject: true', code: `inject({\n  name: 'toolbar',\n  injectAt: '.player-controls',\n  component: Toolbar,\n  reinject: true\n})` },
+	{ cam: { target: 'aside', zoom: 1.4 }, key: 'injectEach()', code: `injectEach({\n  name: 'badges',\n  injectAt: '.comment .author',\n  component: Badge\n})` },
+	{ cam: { target: '.player', zoom: 1.2 }, key: 'listen()', code: `listeners: [\n  listen({\n    name: 'video-play',\n    listenAt: 'video',\n    type: 'play',\n    callback: onPlay\n  })\n]` },
+	{ cam: { target: '', zoom: 1 }, key: 'dispose()', code: '' }
 ];
 const steps = computed(() => scenesMeta.map((meta, i) => ({
 	...meta,
@@ -32,10 +32,52 @@ const posters = [
 ];
 
 const active = ref(-1);
-const camera = computed(() => {
-	const { x, y, s } = scenesMeta[Math.max(active.value, 0)].cam;
-	return { transformOrigin: `${x}% ${y}%`, transform: `scale(${s})` };
-});
+const cameraEl = ref<HTMLElement>();
+const codeWin = ref<{ $el: HTMLElement }>();
+const statWin = ref<{ $el: HTMLElement }>();
+const camera = ref({ transform: 'none' });
+
+function offsetWithin(el: HTMLElement, root: HTMLElement) {
+	let x = 0;
+	let y = 0;
+	for (let node: HTMLElement | null = el; node && node !== root; node = node.offsetParent as HTMLElement | null) {
+		x += node.offsetLeft;
+		y += node.offsetTop;
+	}
+	return { x, y };
+}
+
+// Zoom around the step's focus element, then nudge it just enough to clear the code and status windows.
+function frame() {
+	const cam = cameraEl.value;
+	if (!cam) return;
+	const { target, zoom } = scenesMeta[Math.max(active.value, 0)].cam;
+	const el = target ? cam.querySelector<HTMLElement>(target) : null;
+	if (!el) { camera.value = { transform: 'none' }; return; }
+	const pad = 20;
+	const overlayTop = Math.min(...[codeWin, statWin].map((w) => w.value?.$el.offsetTop ?? cam.clientHeight));
+	const { x, y } = offsetWithin(el, cam);
+	const w = el.offsetWidth;
+	const h = el.offsetHeight;
+	const s = Math.max(1, Math.min(zoom, (cam.clientWidth - pad * 2) / w, (overlayTop - pad * 2) / h));
+	const cx = x + w / 2;
+	const cy = y + h / 2;
+	let tx = cx - s * cx;
+	let ty = cy - s * cy;
+	const left = tx + s * x;
+	if (left + s * w > cam.clientWidth - pad) tx -= left + s * w - (cam.clientWidth - pad);
+	else if (left < pad) tx += pad - left;
+	// Lift the element above the overlays; if it is taller than the free area, keep its top in view.
+	const bottom = ty + s * (y + h);
+	if (bottom > overlayTop - pad) ty -= bottom - (overlayTop - pad);
+	if (ty + s * y < pad) ty = pad - s * y;
+	camera.value = { transform: `translate(${tx}px, ${ty}px) scale(${s})` };
+}
+
+let frameTimer = 0;
+const reframe = () => { clearTimeout(frameTimer); frameTimer = window.setTimeout(frame, 120); };
+let observer: ResizeObserver | undefined;
+watch(active, () => nextTick(frame));
 const progress = ref(0);
 const stepEls = ref<HTMLElement[]>([]);
 const stepsBox = ref<HTMLElement>();
@@ -62,8 +104,8 @@ function addComment(badge: boolean, badgeDelay = 180) {
 	const list = t.value.host.list;
 	const [name, color, text] = list[seq % list.length];
 	const comment: HostComment = { id: seq++, name, color, text, badge: false };
-	host.comments.push(comment);
-	if (host.comments.length > 6) host.comments.shift();
+	host.comments.unshift(comment);
+	if (host.comments.length > 6) host.comments.pop();
 	if (badge) at(badgeDelay, () => { const c = host.comments.find(x => x.id === comment.id); if (c) c.badge = true; });
 }
 function resetComments(n: number, badges: boolean) {
@@ -152,8 +194,13 @@ function jump(i: number) {
 	scrollToY(el.getBoundingClientRect().top + scrollY - innerHeight / 2 + el.offsetHeight / 2);
 }
 
-onMounted(() => { addEventListener('scroll', onScroll, { passive: true }); onScroll(); });
-onUnmounted(() => { removeEventListener('scroll', onScroll); timers.forEach(id => { clearTimeout(id); clearInterval(id); }); });
+onMounted(() => {
+	addEventListener('scroll', onScroll, { passive: true });
+	onScroll();
+	observer = new ResizeObserver(reframe);
+	[cameraEl.value, codeWin.value?.$el, statWin.value?.$el].forEach((el) => el && observer?.observe(el));
+});
+onUnmounted(() => { observer?.disconnect(); clearTimeout(frameTimer); removeEventListener('scroll', onScroll); timers.forEach(id => { clearTimeout(id); clearInterval(id); }); });
 </script>
 
 <template>
@@ -180,9 +227,9 @@ onUnmounted(() => { removeEventListener('scroll', onScroll); timers.forEach(id =
 			</div>
 			<div class="vis">
 				<BrandPanel height="min(620px, calc(100vh - 212px))" :angle="140">
-					<div class="camera" :style="camera"><HostPage v-bind="host" :marked="marked()" /></div>
-					<MacWindow title="src/main.ts" class="v-code"><CodeBlock :code="steps[Math.max(active, 0)].code" /></MacWindow>
-					<MacWindow :title="t.story.injections" class="v-stat">
+					<div ref="cameraEl" class="camera" :style="camera"><HostPage v-bind="host" :marked="marked()" /></div>
+					<MacWindow ref="codeWin" title="src/main.ts" class="v-code"><CodeBlock :code="steps[Math.max(active, 0)].code" /></MacWindow>
+					<MacWindow ref="statWin" :title="t.story.injections" class="v-stat">
 						<div class="rows">
 							<div class="r"><span>toolbar</span><span class="st" :data-s="status.toolbar">{{ status.toolbar }}</span></div>
 							<div class="r sub" :class="{ off: !status.listener }"><span>└ video-play</span><span class="st" :data-s="status.listener">{{ status.listener }}</span></div>
@@ -214,7 +261,7 @@ onUnmounted(() => { removeEventListener('scroll', onScroll); timers.forEach(id =
 .step p { margin: 14px 0 0; font-size: 16px; line-height: 1.8; color: var(--fg-2); }
 .vis { position: sticky; top: calc(var(--vp-nav-height) + 88px); display: flex; align-items: center; height: calc(100vh - var(--vp-nav-height) - 120px); min-height: 560px; }
 .vis > * { width: 100%; }
-.camera { position: absolute; inset: 0; transition: transform 1.1s var(--ease), transform-origin 1.1s var(--ease); }
+.camera { position: absolute; inset: 0; transform-origin: 0 0; transition: transform 1.1s var(--ease); }
 .v-code { left: 3%; bottom: 28px; z-index: 3; width: 46%; }
 .v-code :deep(pre) { font-size: 12px; line-height: 1.7; }
 .v-stat { right: 3%; bottom: 28px; z-index: 3; width: 34%; }
