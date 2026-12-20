@@ -136,11 +136,12 @@ Makoo 调用的用户代码抛错；只报告到控制台和 `diagnostic` 通知
 | --- | --- | --- |
 | `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` | `@makoojs/vue` | 组合式函数无法访问适配器的注入上下文，例如在不是 Makoo 挂载的 Vue 应用中调用 |
 | `MAKOO_VUE_HOOK_OUTSIDE_SCOPE` | `@makoojs/vue` | 注入上下文可用但没有活动的 effect 作用域 |
+| `MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED` | `@makoojs/vue` | `app.mount()` 抛错，Vue 无法卸载构建到一半的组件树；元素因此获得残留锁 |
 | `MAKOO_REACT_HOOK_OUTSIDE_COMPONENT` | `@makoojs/react` | 在 Makoo 挂载的 React 树之外的组件中调用 Makoo hooks |
 | `MAKOO_PREACT_HOOK_OUTSIDE_COMPONENT` | `@makoojs/preact` | 在 Makoo 挂载的 Preact 树之外的组件中调用 Makoo hooks |
 | `MAKOO_SVELTE_HOOK_OUTSIDE_COMPONENT` | `@makoojs/svelte` | 在 Makoo 挂载的 Svelte 树之外的组件中调用 Makoo hooks |
 
-以上均为没有 `details` 的 `configuration` 错误。
+`MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED` 是 `cleanup` 错误，其余是 `configuration` 错误，都没有 `details`。
 
 ## CLI 错误码
 

@@ -1,6 +1,7 @@
 import { coreErrors, type MountAdapter } from '@makoojs/core';
 import { type App, type Component, createApp } from 'vue';
 import { componentContextKey } from './composables';
+import { vueErrors } from './error';
 import { VuePlugin } from './VuePlugin';
 
 /** The Vue app created for one component mount. */
@@ -43,7 +44,17 @@ export const vueAdapter: VueMountAdapter = {
 
 		const mountErrors: unknown[] = [];
 		lifecycleErrorsByApp.set(app, mountErrors);
-		app.mount(container);
+		try {
+			app.mount(container);
+		} catch (cause) {
+			lifecycleErrorsByApp.delete(app);
+			// Vue has no way to unmount a tree whose mount threw past the error handler.
+			throw coreErrors.createRecorded('MAKOO_MOUNT_CLEANUP_FAILED', {
+				details: { name: injection.name },
+				cause,
+				errors: [vueErrors.createRecorded('MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED')]
+			});
+		}
 		if (mountErrors.length === 0) {
 			lifecycleErrorsByApp.delete(app);
 			return app;

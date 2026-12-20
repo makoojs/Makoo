@@ -21,7 +21,7 @@ core.apply([
 ]);
 ```
 
-适配器是普通对象，同一个对象服务所有 Core 实例和注入。每次挂载时，它调用 `createApp(component, props)` 创建独立的 Vue 应用，安装 [`VuePlugin`](#vueplugin) 中登记的插件，然后挂载进组件容器。挂载期间出错时，适配器会调用 `app.unmount()` 清理并以原始错误 reject（清理也失败时以 `MAKOO_MOUNT_CLEANUP_FAILED` reject）。卸载时调用 `app.unmount()`。
+适配器是普通对象，同一个对象服务所有 Core 实例和注入。每次挂载时，它调用 `createApp(component, props)` 创建独立的 Vue 应用，安装 [`VuePlugin`](#vueplugin) 中登记的插件，然后挂载进组件容器。挂载期间出错时，适配器会调用 `app.unmount()` 清理并以原始错误 reject（清理也失败时以 `MAKOO_MOUNT_CLEANUP_FAILED` reject）。如果 `app.mount()` 本身抛错，例如 Vue 设置了名称非法的属性，Vue 无法卸载构建到一半的组件树；适配器以 `MAKOO_MOUNT_CLEANUP_FAILED` reject，该元素获得残留锁。卸载时调用 `app.unmount()`。
 
 声明中的 `props` 作为根组件的 props 传入，组件用 `defineProps()` 接收。
 
@@ -158,6 +158,7 @@ VuePlugin.use(createPinia());
 | --- | --- |
 | `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` | 组合式函数在没有 Makoo Vue 适配器注入上下文时调用 |
 | `MAKOO_VUE_HOOK_OUTSIDE_SCOPE` | 注入上下文可用但没有活动的 effect 作用域，例如在插件中通过 `app.runWithContext()` 调用 |
+| `MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED` | `app.mount()` 抛错，Vue 无法卸载构建到一半的组件树；出现在 `MAKOO_MOUNT_CLEANUP_FAILED` 的 `errors` 中 |
 
 ## 类型
 

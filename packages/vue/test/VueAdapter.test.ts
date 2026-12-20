@@ -415,6 +415,36 @@ describe('VueAdapter', () => {
 		panel.remove();
 	});
 
+	it('residue-locks the host when app.mount() throws past the Vue error handler', async () => {
+		document.body.innerHTML = '<section id="host"></section>';
+		const Panel = defineComponent({
+			setup() {
+				return () => h('p', { '1bad=': '' });
+			}
+		});
+		const core = createMakoo();
+		cores.push(core);
+		core.apply([
+			inject({ name: 'panel', injectAt: '#host', adapter: vueAdapter, component: Panel })
+		]);
+		const panel = core.injection('panel');
+		if (panel.kind !== 'component') throw new Error('Expected a component injection');
+
+		await vi.waitFor(() => expect(panel.status).toBe('failed'), { interval: 1 });
+		expect(panel.lastError?.code).toBe('MAKOO_INJECTION_CLEANUP_FAILED');
+		expect(panel.lastError?.errors?.[0]).toMatchObject({
+			code: 'MAKOO_MOUNT_FAILED',
+			cause: { name: 'InvalidCharacterError' }
+		});
+		expect(panel.lastError?.errors?.[1]).toMatchObject({
+			code: 'MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED'
+		});
+		expect(document.querySelector('#host')?.childElementCount).toBe(0);
+		panel.start();
+		await vi.waitFor(() => expect(panel.status).toBe('waiting'), { interval: 1 });
+		panel.remove();
+	});
+
 	it('keeps the first Vue unmount error in Core and sends later errors to the plugin handler', async () => {
 		document.body.innerHTML = '<section id="host"></section>';
 		const first = new Error('first unmount error');

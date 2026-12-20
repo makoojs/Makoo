@@ -21,7 +21,7 @@ core.apply([
 ]);
 ```
 
-The adapter is a plain object; the same object serves all Core instances and injections. On each mount, it calls `createApp(component, props)` to create a separate Vue app, installs the plugins registered in [`VuePlugin`](#vueplugin), and mounts it into the component container. If an error occurs during mount, the adapter runs `app.unmount()` to clean up and rejects with the mount error (or `MAKOO_MOUNT_CLEANUP_FAILED` if cleanup also fails). On unmount, it calls `app.unmount()`.
+The adapter is a plain object; the same object serves all Core instances and injections. On each mount, it calls `createApp(component, props)` to create a separate Vue app, installs the plugins registered in [`VuePlugin`](#vueplugin), and mounts it into the component container. If an error occurs during mount, the adapter runs `app.unmount()` to clean up and rejects with the mount error (or `MAKOO_MOUNT_CLEANUP_FAILED` if cleanup also fails). If `app.mount()` itself throws, for example when Vue sets an attribute with an invalid name, Vue cannot unmount the partly built tree; the adapter rejects with `MAKOO_MOUNT_CLEANUP_FAILED`, and the element is residue-locked. On unmount, it calls `app.unmount()`.
 
 The `props` in the declaration are passed as the root component's props, which the component receives with `defineProps()`.
 
@@ -158,6 +158,7 @@ On each mount, the current registrations are read and installed into the new app
 | --- | --- |
 | `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` | A composable was called without the Makoo Vue adapter's injection context |
 | `MAKOO_VUE_HOOK_OUTSIDE_SCOPE` | The injection context is available but there is no active effect scope, for example when called in a plugin through `app.runWithContext()` |
+| `MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED` | `app.mount()` threw and Vue cannot unmount the partly built tree; reported in the `errors` of `MAKOO_MOUNT_CLEANUP_FAILED` |
 
 ## Types
 

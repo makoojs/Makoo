@@ -10,6 +10,12 @@ const vueErrorTable = {
 	MAKOO_VUE_HOOK_OUTSIDE_SCOPE: {
 		category: 'configuration',
 		message: () => 'Makoo composables must be called inside a component setup or effect scope'
+	},
+
+	// cleanup：挂载失败后的清理结果，聚合进 MAKOO_MOUNT_CLEANUP_FAILED
+	MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED: {
+		category: 'cleanup',
+		message: () => 'Cannot confirm Vue component cleanup after mount failed; reload the page'
 	}
 } satisfies MakooErrorTable;
 

@@ -136,11 +136,12 @@ The framework adapters define their own codes with the same machinery. For the t
 | --- | --- | --- |
 | `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` | `@makoojs/vue` | A Makoo composable couldn't access the adapter's injection context, for example when called in a Vue app not mounted by Makoo |
 | `MAKOO_VUE_HOOK_OUTSIDE_SCOPE` | `@makoojs/vue` | The injection context is available but there is no active effect scope |
+| `MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED` | `@makoojs/vue` | `app.mount()` threw and Vue cannot unmount the partly built tree; the element is residue-locked as a result |
 | `MAKOO_REACT_HOOK_OUTSIDE_COMPONENT` | `@makoojs/react` | A Makoo hook was called in a component outside a React tree mounted by Makoo |
 | `MAKOO_PREACT_HOOK_OUTSIDE_COMPONENT` | `@makoojs/preact` | A Makoo hook was called in a component outside a Preact tree mounted by Makoo |
 | `MAKOO_SVELTE_HOOK_OUTSIDE_COMPONENT` | `@makoojs/svelte` | A Makoo hook was called in a component outside a Svelte tree mounted by Makoo |
 
-All of these are `configuration` errors without `details`.
+`MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED` is a `cleanup` error; the rest are `configuration` errors. None of them carries `details`.
 
 ## CLI Error Codes
 
