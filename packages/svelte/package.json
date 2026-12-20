@@ -1,6 +1,6 @@
 {
   "name": "@makoojs/svelte",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "description": "Svelte adapter for the Makoo userscript development framework",
   "type": "module",
   "license": "MIT",
@@ -35,7 +35,7 @@
     "svelte": "^5.60.2"
   },
   "peerDependencies": {
-    "@makoojs/core": "^0.6.0",
+    "@makoojs/core": "^0.7.0",
     "svelte": "^5.13.0"
   }
 }
