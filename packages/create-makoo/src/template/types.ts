@@ -22,6 +22,8 @@ export type FrameworkTemplate = {
 	vitePlugin: { import: string; call: string };
 	dedupe: string[];
 	externalGlobals?: { cliImports: string[]; code: string };
+	/** Adapter export the entry passes to `inject()`; omitted when `makoo()` resolves it at build time. */
+	adapter?: string;
 	appFile: (variant: Variant) => string;
 	injectionFiles: (data: InitData) => Record<string, string>;
 	logo: string;

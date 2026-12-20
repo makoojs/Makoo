@@ -129,6 +129,12 @@ describe('generateProject', () => {
 			expect(mainSource).toContain(
 				`import App from './injections/hello-world/${template.appFile(variant)}';`
 			);
+			if (framework === 'Svelte') {
+				expect(mainSource).toContain("import { svelteAdapter } from '@makoojs/svelte';");
+				expect(mainSource).toContain('adapter: svelteAdapter,');
+			} else {
+				expect(mainSource).not.toContain('adapter');
+			}
 			for (const configFile of [
 				'tsconfig.json',
 				'tsconfig.app.json',

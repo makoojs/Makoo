@@ -11,11 +11,9 @@ const coreErrorTable = {
 			const prefix = `Cannot determine the adapter for "${d.name}"`;
 			switch (d.status) {
 				case 'untagged':
-					return `${prefix}: its component was not tagged by makoo(). Export it from a .vue/.svelte/.tsx/.jsx file, or set "adapter" explicitly.`;
+					return `${prefix}: its component was not tagged by makoo(). Export it from a .vue/.tsx/.jsx file, or set "adapter" explicitly (Svelte components always require "adapter: svelteAdapter").`;
 				case 'ambiguous':
 					return `${prefix}: "${d.file}" imports both ${d.frameworks.join(' and ')}. Set "adapter" explicitly.`;
-				case 'unsupported':
-					return `${prefix}: "${d.file}" is a ${d.framework} component and Makoo has no ${d.framework} adapter. Set "adapter" to a ${d.framework} adapter.`;
 				case 'not-installed':
 					return `${prefix}: "${d.file}" is a ${d.framework} component but ${d.package} is not installed. Install it or set "adapter" explicitly.`;
 			}

@@ -32,6 +32,10 @@ describe('Svelte template', () => {
 				'utf-8'
 			);
 
+			const mainSource = readFileSync(path.join(projectRoot, 'src/main.ts'), 'utf-8');
+
+			expect(mainSource).toContain("import { svelteAdapter } from '@makoojs/svelte';");
+			expect(mainSource).toContain('adapter: svelteAdapter,');
 			expect(appSource).toContain('let count = $state(0);');
 			expect(appSource).toContain('onclick={() => count += 1}');
 			expect(appTsconfig).toContain('"svelte"');

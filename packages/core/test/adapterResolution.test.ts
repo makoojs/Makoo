@@ -110,7 +110,7 @@ describe('component adapter resolution', () => {
 				category: 'configuration',
 				details: { name: 'panel', status: 'untagged' },
 				message:
-					'Cannot determine the adapter for "panel": its component was not tagged by makoo(). Export it from a .vue/.svelte/.tsx/.jsx file, or set "adapter" explicitly.'
+					'Cannot determine the adapter for "panel": its component was not tagged by makoo(). Export it from a .vue/.tsx/.jsx file, or set "adapter" explicitly (Svelte components always require "adapter: svelteAdapter").'
 			})
 		);
 	});
@@ -131,18 +131,6 @@ describe('component adapter resolution', () => {
 			},
 			message:
 				'Cannot determine the adapter for "panel": "src/Mixed.tsx" imports both vue and react. Set "adapter" explicitly.'
-		},
-		{
-			label: 'unsupported',
-			tag: { status: 'unsupported', framework: 'solid', file: 'src/Panel.tsx' },
-			details: {
-				name: 'panel',
-				status: 'unsupported',
-				framework: 'solid',
-				file: 'src/Panel.tsx'
-			},
-			message:
-				'Cannot determine the adapter for "panel": "src/Panel.tsx" is a solid component and Makoo has no solid adapter. Set "adapter" to a solid adapter.'
 		},
 		{
 			label: 'not-installed',

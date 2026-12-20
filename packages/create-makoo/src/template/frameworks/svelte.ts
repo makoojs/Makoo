@@ -23,6 +23,7 @@ export const svelteTemplate: FrameworkTemplate = {
 		call: 'svelte()'
 	},
 	dedupe: ['svelte'],
+	adapter: 'svelteAdapter',
 	appFile: () => 'App.svelte',
 	injectionFiles: svelteInjectionFiles,
 	logo: 'svelte.svg',

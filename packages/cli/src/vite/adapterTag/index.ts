@@ -6,7 +6,6 @@ import { tagEdits, tagRuntimeId, writeTag } from './rewrite';
 
 const resolvedTagRuntimeId = `\0${tagRuntimeId}`;
 
-// Plain assignment, not defineProperty: solid-refresh proxies only forward `set` to the live component.
 const tagRuntime = `
 const key = Symbol.for('makoo.adapter');
 export function tagComponent(value, tag) {

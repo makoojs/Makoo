@@ -10,7 +10,6 @@ export type UnresolvedAdapterTag =
 			readonly frameworks: readonly string[];
 			readonly file: string;
 	  }
-	| { readonly status: 'unsupported'; readonly framework: string; readonly file: string }
 	| {
 			readonly status: 'not-installed';
 			readonly framework: string;

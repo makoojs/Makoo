@@ -9,7 +9,7 @@ const resolvedTag: ModuleTag = {
 	framework: 'react',
 	adapter: { package: '@makoojs/react', name: 'reactAdapter' }
 };
-const unsupportedTag: ModuleTag = { status: 'unsupported', framework: 'solid' };
+const unresolvedTag: ModuleTag = { status: 'ambiguous', frameworks: ['react', 'vue'] };
 
 function exportedNames(program: ReturnType<typeof parseSync>['program']): string[] {
 	return program.body.flatMap((node) => {
@@ -63,7 +63,7 @@ describe('tagEdits', () => {
 		'let { a } = obj; export { a };'
 	])('keeps valid syntax and the exported names for %s', (code) => {
 		const input = parseSource(code);
-		const output = writeTag(code, tagEdits(input.program), file, unsupportedTag);
+		const output = writeTag(code, tagEdits(input.program), file, unresolvedTag);
 		const parsedOutput = parseSource(output.code);
 
 		expect(parsedOutput.errors).toEqual([]);
@@ -92,7 +92,7 @@ describe('writeTag', () => {
 		expect(importSources(writeTag(code, edits, file, resolvedTag).code)).toContain(
 			'@makoojs/react'
 		);
-		expect(importSources(writeTag(code, edits, file, unsupportedTag).code)).not.toContain(
+		expect(importSources(writeTag(code, edits, file, unresolvedTag).code)).not.toContain(
 			'@makoojs/react'
 		);
 	});

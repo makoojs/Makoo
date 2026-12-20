@@ -220,15 +220,20 @@ ${externalGlobals}      },
 }
 
 function mainTemplate(data: InitData, template: FrameworkTemplate): string {
+	const adapterImport = template.adapter
+		? `import { ${template.adapter} } from '@makoojs/${data.framework.toLowerCase()}';\n`
+		: '';
+	const adapterField = template.adapter ? `\n    adapter: ${template.adapter},` : '';
+
 	return `import { createMakoo, inject } from '@makoojs/core';
-import App from './injections/hello-world/${template.appFile(data.variant)}';
+${adapterImport}import App from './injections/hello-world/${template.appFile(data.variant)}';
 
 const core = createMakoo();
 core.apply([
   inject({
     name: 'hello-world',
     injectAt: 'body',
-    component: App,
+    component: App,${adapterField}
   }),
 ]);
 `;

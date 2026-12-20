@@ -17,11 +17,7 @@ describe('classify', () => {
 		['vue', 'vue'],
 		['@vue/runtime-dom', 'vue'],
 		['@vue/runtime-core', 'vue'],
-		['/p/src/Ext.html?vue&type=template&src=true&lang.js', 'vue'],
-		['solid-js/web', 'solid'],
-		['solid-js/h', 'solid'],
-		['solid-js/html', 'solid'],
-		['svelte/internal/client', 'svelte']
+		['/p/src/Ext.html?vue&type=template&src=true&lang.js', 'vue']
 	] as const)('recognizes the %s render import', async (specifier, framework) => {
 		expect(await classify([specifier], installed)).toMatchObject({ framework });
 	});
@@ -35,10 +31,10 @@ describe('classify', () => {
 		'/p/src/react-utils.ts',
 		'/p/src/Panel.vue?vue&type=style&index=0&lang.css',
 		'solid-js',
+		'solid-js/web',
 		'solid-js/store',
-		'svelte/store',
-		'svelte/internal',
-		'svelte/internal/disclose-version',
+		'svelte',
+		'svelte/internal/client',
 		'react/compiler-runtime',
 		'element-plus'
 	])('ignores the non-render import %s', async (specifier) => {
@@ -46,16 +42,11 @@ describe('classify', () => {
 	});
 
 	it('reports every rendering framework when there is more than one', async () => {
-		expect(await classify(['solid-js/web', 'vue', 'react/jsx-runtime'], installed)).toEqual({
+		expect(
+			await classify(['preact/jsx-runtime', 'vue', 'react/jsx-runtime'], installed)
+		).toEqual({
 			status: 'ambiguous',
-			frameworks: ['react', 'vue', 'solid']
-		});
-	});
-
-	it('reports a framework without a Makoo adapter as unsupported', async () => {
-		expect(await classify(['solid-js/web'], installed)).toEqual({
-			status: 'unsupported',
-			framework: 'solid'
+			frameworks: ['react', 'preact', 'vue']
 		});
 	});
 
@@ -77,11 +68,6 @@ describe('classify', () => {
 			status: 'resolved',
 			framework: 'preact',
 			adapter: { package: '@makoojs/preact', name: 'preactAdapter' }
-		});
-		expect(await classify(['svelte/internal/client'], installed)).toEqual({
-			status: 'resolved',
-			framework: 'svelte',
-			adapter: { package: '@makoojs/svelte', name: 'svelteAdapter' }
 		});
 	});
 });
