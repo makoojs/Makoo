@@ -80,6 +80,38 @@ export default defineConfig({
 - 开发脚本名称默认为 `server:${app.name}`（如 `server:my-script`）。向 `monkey.server.prefix` 传入函数可自定义前缀，传入字符串则会直接作为完整的开发脚本名称，详见[默认值与字段约束](../api/vite.md#默认值与字段约束)。
 - 临时覆盖端口或目录可通过 CLI 参数传入，例如 `pnpm exec makoo dev --port 5174`，未传入的选项沿用配置文件，详见 [CLI 命令](../api/cli.md)。
 
+## 同时使用 React 和 Preact
+
+在同一项目中混用 React 与 Preact 组件时，由于两个 Vite 插件默认都会处理所有 `.jsx` 和 `.tsx` 文件，需补充以下两项配置：
+
+```ts [vite.config.ts]
+import react from '@vitejs/plugin-react';
+import preact from '@preact/preset-vite';
+
+export default defineConfig({
+  plugins: [
+    react(),
+    preact({ reactAliasesEnabled: false }),
+    makoo({ /* ... */ })
+  ]
+});
+```
+
+```tsx [src/ReactBadge.tsx]
+/** @jsxImportSource react */
+import { useState } from 'react';
+
+export default function ReactBadge() {
+  const [count, setCount] = useState(0);
+  return <button onClick={() => setCount(count + 1)}>{count}</button>;
+}
+```
+
+- `reactAliasesEnabled: false`：关闭 `@preact/preset-vite` 将 `react` 和 `react-dom` 重定向到 `preact/compat` 的默认别名。若保持默认值 `true`，项目中的所有 React 组件实际会运行在 Preact 上，并被识别为 Preact 组件。
+- 在每个 React 组件文件顶部添加 `/** @jsxImportSource react */`，指定该文件的 JSX 编译为 React 元素。若缺少该注释，JSX 会编译为 Preact 元素，而文件中导入的 hooks 来自 React，导致 `inject()` 抛出 `MAKOO_ADAPTER_UNRESOLVED`（`status` 为 `'ambiguous'`）；此时即使显式传入 `adapter: reactAdapter` 也无法正常工作，因为 React 无法渲染 Preact 元素。
+
+Preact 组件文件保持原样即可，无需额外配置。
+
 ## 外部依赖与权限
 
 `monkey.build.externalGlobals` 可将依赖提取为通过 `@require` 加载的外部全局变量，配合 `cdn` 工具函数生成 CDN 地址。该配置仅在 `makoo build` 时生效，`pnpm dev` 始终加载本地安装的依赖。

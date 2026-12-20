@@ -50,7 +50,7 @@ const unsubscribeDiagnostics = core.observe((notice) => {
 如果在调用 `inject()` 或 `injectEach()` 时直接抛出 `MAKOO_ADAPTER_UNRESOLVED`（发生在进入 `core.apply()` 之前），可检查 `error.details.status`：
 
 - `untagged`：组件定义处缺少构建时标记。请从定义模块直接导出该组件，或显式传入 `adapter`（`makoo()` 构建时不会为 Svelte 组件打标记，始终需要传入 `adapter: svelteAdapter`）。
-- `ambiguous`：同一模块内检测到了多个框架的组件标记。请拆分模块，或显式传入 `adapter`。
+- `ambiguous`：同一模块内检测到了多个框架的组件标记。请拆分模块，或显式传入 `adapter`。若项目同时使用了 React 和 Preact，该报错通常由 JSX 编译配置引起，显式传入 `adapter` 无法解决，请按[同时使用 React 和 Preact](./configuration.md#同时使用-react-和-preact)调整配置。
 - `not-installed`：缺少对应的框架适配器包，按 `details.package` 提示安装即可。
 
 识别规则详见[适配器的识别](./concepts.md#适配器的识别)。

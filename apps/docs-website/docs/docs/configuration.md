@@ -80,6 +80,38 @@ Browser-only globals such as `document` and GM APIs must only run inside `entry`
 - The development script name defaults to `server:${app.name}` (for example `server:my-script`). Pass a function to `monkey.server.prefix` to customize the prefix, or pass a string to replace the entire development script name; see [Defaults and Field Constraints](../api/vite.md#defaults-and-field-constraints).
 - Override ports or output directories for a single run via CLI flags such as `pnpm exec makoo dev --port 5174`; omitted flags fall back to `vite.config.ts`. See [CLI Commands](../api/cli.md).
 
+## Using React and Preact Together
+
+When a project mixes React and Preact components, both Vite plugins process every `.jsx` and `.tsx` file by default. Add the following two settings so each framework compiles its own JSX:
+
+```ts [vite.config.ts]
+import react from '@vitejs/plugin-react';
+import preact from '@preact/preset-vite';
+
+export default defineConfig({
+  plugins: [
+    react(),
+    preact({ reactAliasesEnabled: false }),
+    makoo({ /* ... */ })
+  ]
+});
+```
+
+```tsx [src/ReactBadge.tsx]
+/** @jsxImportSource react */
+import { useState } from 'react';
+
+export default function ReactBadge() {
+  const [count, setCount] = useState(0);
+  return <button onClick={() => setCount(count + 1)}>{count}</button>;
+}
+```
+
+- `reactAliasesEnabled: false`: disables `@preact/preset-vite`'s default aliasing of `react` and `react-dom` to `preact/compat`. When left at `true`, every React component in the project runs on Preact and is detected as a Preact component.
+- `/** @jsxImportSource react */` at the top of each React component file: compiles that file's JSX to React elements. Without this pragma, JSX compiles to Preact elements while hooks still come from React, causing `inject()` to throw `MAKOO_ADAPTER_UNRESOLVED` with `status: 'ambiguous'`; passing `adapter: reactAdapter` will not work either because React cannot render Preact elements.
+
+Preact component files require no extra configuration.
+
 ## External Dependencies and Permissions
 
 `monkey.build.externalGlobals` externalizes packages into `@require` globals, and `cdn` helpers generate their CDN URLs. This applies only during `makoo build`; `pnpm dev` always serves your locally installed packages.

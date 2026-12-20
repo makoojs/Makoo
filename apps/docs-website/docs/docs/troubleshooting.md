@@ -50,7 +50,7 @@ When `apply()` detects a configuration error (such as duplicate names, invalid C
 If `inject()` or `injectEach()` throws `MAKOO_ADAPTER_UNRESOLVED` at the call site (before `core.apply()` runs), inspect `error.details.status`:
 
 - `untagged`: the component has no build-time tag at its definition site. Export the component directly from its defining module, or pass `adapter` explicitly (Svelte components are not tagged at build time and always require `adapter: svelteAdapter`).
-- `ambiguous`: multiple framework tags were detected in the same module. Split the components into separate modules or pass `adapter` explicitly.
+- `ambiguous`: multiple framework tags were detected in the same module. Split the components into separate modules or pass `adapter` explicitly. If the project uses both React and Preact, this is caused by the JSX configuration and cannot be fixed by passing an explicit `adapter`; see [Using React and Preact Together](./configuration.md#using-react-and-preact-together).
 - `not-installed`: install the missing adapter package named in `details.package`.
 
 See [How Adapters Are Resolved](./concepts.md#how-adapters-are-resolved).
