@@ -2,13 +2,11 @@ import DefaultTheme from 'vitepress/theme';
 import type { Theme } from 'vitepress';
 import { h } from 'vue';
 import MakooBreadcrumb from './components/MakooBreadcrumb.vue';
-import MakooHero from './components/MakooHero.vue';
 import MakooNavSectionLabel from './components/MakooNavSectionLabel.vue';
+import MakooHome from './components/home/MakooHome.vue';
 import { normalizeSitePath } from './locale';
-import '@fontsource-variable/inter';
-import '@fontsource/geist-mono/400.css';
-import '@fontsource/geist-mono/500.css';
-import '@fontsource/geist-mono/600.css';
+import '@fontsource-variable/manrope';
+import '@fontsource-variable/jetbrains-mono';
 import './style.css';
 
 export default {
@@ -18,7 +16,7 @@ export default {
 		'nav-bar-title-after': () => h(MakooNavSectionLabel)
 	}),
 	enhanceApp({ app, siteData }) {
-		app.component('MakooHero', MakooHero);
+		app.component('MakooHome', MakooHome);
 		if (typeof window === 'undefined') return;
 
 		const base = siteData.value.base || '/';
