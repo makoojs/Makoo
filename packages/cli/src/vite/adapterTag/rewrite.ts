@@ -122,7 +122,11 @@ export function writeTag(
 			output.appendLeft(edit.start, edit.text);
 		}
 	}
-	for (const move of moves) output.move(move.start, move.end, move.to);
+	for (const move of moves) {
+		output.move(move.start, move.end, move.to);
+		// Without it, semicolon-free code on both sides of the old position joins into one statement.
+		output.appendRight(move.end, ';');
+	}
 	output.prepend(`${tagValue(tag, file).join('\n')}\n`);
 	return { code: output.toString(), map: output.generateMap({ hires: true }) };
 }

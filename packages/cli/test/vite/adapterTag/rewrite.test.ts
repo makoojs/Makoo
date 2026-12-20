@@ -85,6 +85,18 @@ describe('tagEdits', () => {
 });
 
 describe('writeTag', () => {
+	it.each([
+		'[1, 2].forEach(register)',
+		'(function () {})()',
+		'`label`'
+	])('keeps %s a separate statement after a function declaration without semicolons', (next) => {
+		const code = `setup()\nexport function Panel() { return null }\n${next}\n`;
+		const output = writeTag(code, tagEdits(parseSource(code).program), file, unresolvedTag);
+		const last = parseSource(output.code).program.body.at(-1);
+
+		expect(output.code.slice(last?.start, last?.end)).toBe(next);
+	});
+
 	it('imports the adapter only for a resolved tag', () => {
 		const code = 'export const Panel = () => null;';
 		const edits = tagEdits(parseSource(code).program);
