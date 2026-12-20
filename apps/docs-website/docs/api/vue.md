@@ -4,7 +4,7 @@ The APIs on this page are imported from `@makoojs/vue`.
 
 ## `vueAdapter`
 
-The shared Vue component adapter, passed to the `adapter` field of component declarations.
+The shared Vue component adapter. `makoo()` tags Vue components with it at build time automatically; pass it to `adapter` when overriding detection or using a component `makoo()` cannot tag.
 
 ```ts
 const vueAdapter: VueMountAdapter;
@@ -21,7 +21,7 @@ core.apply([
 ]);
 ```
 
-The adapter is a plain object; the same object serves all Core instances and injections. On each mount, it calls `createApp(component, props)` to create a separate Vue app, installs the plugins registered in [`VuePlugin`](#vueplugin), and then mounts it into the component container. On unmount, it calls `app.unmount()`.
+The adapter is a plain object; the same object serves all Core instances and injections. On each mount, it calls `createApp(component, props)` to create a separate Vue app, installs the plugins registered in [`VuePlugin`](#vueplugin), and mounts it into the component container. If an error occurs during mount, the adapter runs `app.unmount()` to clean up and rejects with the mount error (or `MAKOO_MOUNT_CLEANUP_FAILED` if cleanup also fails). If `app.mount()` itself throws, for example when Vue sets an attribute with an invalid name, Vue cannot unmount the partly built tree; the adapter rejects with `MAKOO_MOUNT_CLEANUP_FAILED`, and the element is residue-locked. On unmount, it calls `app.unmount()`.
 
 The `props` in the declaration are passed as the root component's props, which the component receives with `defineProps()`.
 
@@ -84,7 +84,7 @@ const { status: searchStatus } = useAttachedListener('search-submit');
 </template>
 ```
 
-- Throws `MAKOO_VUE_LISTENER_NOT_FOUND` when the component declared no listener with that name, or when called inside an Each Child (Children have no attached listeners).
+- Throws `MAKOO_ATTACHED_LISTENER_NOT_FOUND` (from `@makoojs/core`) when the component declared no listener with that name, or when called inside an Each Child (Children have no attached listeners).
 - The `status` ref is read-only and tracks the listener until the scope is disposed. `lastError` is not part of this view; read it outside the component or through the injection object.
 
 ### `useListener()` {#uselistener}
@@ -154,14 +154,11 @@ On each mount, the current registrations are read and installed into the new app
 
 `vueErrors` is the Vue adapter's error table; `VueErrorCode` is the union of its codes and `VueError<C>` narrows an error by code. See [Errors](./errors.md#error-tables-and-typed-errors).
 
-| Code | Thrown or reported when |
+| Code | Thrown when |
 | --- | --- |
 | `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` | A composable was called without the Makoo Vue adapter's injection context |
 | `MAKOO_VUE_HOOK_OUTSIDE_SCOPE` | The injection context is available but there is no active effect scope, for example when called in a plugin through `app.runWithContext()` |
-| `MAKOO_VUE_LISTENER_NOT_FOUND` | `useAttachedListener()` can't find the named attached listener |
-| `MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED` | Vue mounting failed midway and cleanup can't be confirmed |
-
-When failure happens after `app.mount()` has started (for example, a child component's `setup` throws), Vue can't unmount the half-built component tree. The adapter releases the subscriptions it created, then throws `MAKOO_MOUNT_CLEANUP_FAILED` with `MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED` in its `errors`. From there everything follows the [adapter contract](./adapters.md#mount-failure): the injection's `lastError` becomes an aggregate `MAKOO_INJECTION_CLEANUP_FAILED` containing both the `MAKOO_MOUNT_FAILED` and the unconfirmed-cleanup error, and the element receives a residue lock. When an error is thrown during plugin installation instead (before `app.mount()`), the original error is reported directly as a mount failure, and the injection can be started again.
+| `MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED` | `app.mount()` threw and Vue cannot unmount the partly built tree; reported in the `errors` of `MAKOO_MOUNT_CLEANUP_FAILED` |
 
 ## Types
 

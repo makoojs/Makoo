@@ -1,20 +1,34 @@
 import type { MakooError } from '../../error/MakooError';
-import type { InjectionKind } from '../../runtime/injection';
+import type { InjectionKind, MatchTarget } from '../../runtime/injection';
 import { checkSelector } from '../../runtime/selector';
 import type { ComponentEachDeclaration } from './declaration';
 
 /**
  * The run phase of an Each Injection.
  *
- * - `idle`: not started yet, or stopped.
+ * - `idle`: not started yet, or stopped. A `start()` (including the one `apply` issues)
+ *   leaves it here while a removed injection with the same name is still tearing down; it
+ *   starts once that one settles.
  * - `collecting`: started; mounting current matches and waiting for later ones. Zero matches
  *   stay here without a target-wait timeout.
+ * - `stopping`: ending (from `stop()`, `remove()`, or `dispose()`), and its asynchronous teardown
+ *   (e.g. waiting for any Child's in-flight mount or unmount) has not settled yet. Unless removed
+ *   or disposed, a `start()` issued now runs once teardown settles.
  * - `failed`: a group-level orchestration or cleanup failure; see `lastError`.
  */
-export type ComponentEachStatus = 'idle' | 'collecting' | 'failed';
+export type ComponentEachStatus = 'idle' | 'collecting' | 'stopping' | 'failed';
 
-/** The run phase of one Child Injection under an Each Injection. */
-export type ChildStatus = 'idle' | 'mounted' | 'failed';
+/**
+ * The run phase of one Child Injection under an Each Injection:
+ *
+ * - `idle`: mounting has not settled yet (not yet in `children`), or stopped.
+ * - `mounted`: mounted and present in `children`.
+ * - `stopping`: ending (stopped, host left, or failing), and its teardown (waiting for an
+ *   in-flight mount or the adapter's unmount) has not settled yet.
+ * - `failed`: mount or cleanup failed; see `lastError`. Stays in `children` while its element
+ *   stays connected and the group keeps running.
+ */
+export type ChildStatus = 'idle' | 'mounted' | 'stopping' | 'failed';
 
 /**
  * One Child Injection under an Each Injection: flattened control, status, and subscription.
@@ -31,7 +45,7 @@ export type ChildInjection = {
 
 /**
  * A top-level Each Injection: flattened group control, status, subscription, and a live
- * document-order snapshot of currently mounted Children.
+ * snapshot of its Children: mounted ones in document order, then failed ones.
  */
 export type ComponentEachInjection = {
 	readonly kind: 'component-each';
@@ -54,21 +68,22 @@ export const componentEachKind: InjectionKind<ComponentEachDeclaration, Componen
 		return declaration;
 	},
 	create(declaration, injectionContext) {
-		const live = new Map<Element, ChildInjection>();
+		const children = new WeakMap<Element, ChildInjection>();
+		let target: MatchTarget | undefined;
 		let sequence = 0;
 
 		return {
 			expose: {
 				get children() {
-					return [...live.entries()]
-						.sort(([a], [b]) =>
-							a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
-						)
-						.map(([, child]) => child);
+					if (!target) return [];
+					return [...target.appearances(), ...target.failed()].map(
+						(element) => children.get(element) as ChildInjection
+					);
 				}
 			},
 			setup(setupContext) {
-				setupContext.match('all', declaration.injectAt, (element) => {
+				target = setupContext.match('all', declaration.injectAt);
+				setupContext.forEach(target, (element) => {
 					const node = injectionContext.stateNode({
 						name: `${declaration.name}#${sequence++}`,
 						active: 'mounted',
@@ -80,12 +95,9 @@ export const componentEachKind: InjectionKind<ComponentEachDeclaration, Componen
 						stop: node.stop
 					});
 					node.bind(child);
-					setupContext.mount(declaration);
-					live.set(element, child);
-					setupContext.onCleanup(() => {
-						live.delete(element);
-					});
+					children.set(element, child);
 				});
+				setupContext.mount(target, declaration);
 			}
 		};
 	}

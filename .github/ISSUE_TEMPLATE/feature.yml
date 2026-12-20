@@ -7,18 +7,20 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for suggesting an improvement. Please explain the problem, the desired behavior, and the package or workflow it affects.
+        Have an idea for Makoo? Tell us what problem you're running into and how you'd like it to work.
 
   - type: dropdown
     id: package
     attributes:
       label: Target package
-      description: Select the package or area this feature targets.
+      description: Which package or area does this belong to?
       options:
         - "@makoojs/core"
         - "@makoojs/cli"
         - "@makoojs/vue"
         - "@makoojs/react"
+        - "@makoojs/preact"
+        - "@makoojs/svelte"
         - "@makoojs/create-makoo"
         - docs website
         - unsure

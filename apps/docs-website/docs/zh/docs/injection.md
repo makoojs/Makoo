@@ -1,75 +1,49 @@
 ---
-description: 把 Vue 或 React 组件注入并挂载到一个或多个网页元素。
+description: 使用 inject 与 injectEach 将 Vue、React、Preact 或 Svelte 组件挂载到宿主页面元素。
 ---
 
 # 挂载组件
 
-注入会把 Vue 或 React 组件挂载到网页 DOM。本页说明如何声明单个组件、选择挂载目标，以及为多个匹配元素创建子注入。
+`inject()` 用于把组件挂载到单个宿主元素，`injectEach()` 用于为页面上所有匹配元素分别挂载组件。
 
 ## 声明单个组件
 
-在浏览器入口创建 Core 实例，并把适配器对象直接传给 `inject()`：
+在浏览器入口创建 Core 实例并调用 `core.apply()`。`makoo()` Vite 插件会在构建时为导出的 Vue、React 和 Preact 组件打上框架标记，声明中通常无需填写 `adapter`；Svelte 组件则需传入 `adapter: svelteAdapter`（详见[适配器的识别](./concepts.md#适配器的识别)）：
 
-::: code-group
-```ts [Vue]
-import { createMakoo, inject } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
-import Badge from './Badge.vue';
-
-const core = createMakoo();
+```ts
 core.apply([
   inject({
     name: 'badge',
     injectAt: '#header',
-    adapter: vueAdapter,
     component: Badge
   })
 ]);
 ```
-```ts [React]
-import { createMakoo, inject } from '@makoojs/core';
-import { reactAdapter } from '@makoojs/react';
-import Badge from './Badge';
 
-const core = createMakoo();
-core.apply([
-  inject({
-    name: 'badge',
-    injectAt: '#header',
-    adapter: reactAdapter,
-    component: Badge
-  })
-]);
-```
-:::
-
-`name` 在同一个 Core 实例中唯一。`injectAt` 是挂载目标的 CSS 选择器。组件和适配器对象必须来自同一个框架。
+`name` 在同一个 Core 实例内必须唯一，`injectAt` 是目标宿主元素的 CSS 选择器。
 
 ## 选择挂载目标
 
-1. 在目标网页按 F12 打开开发者工具，选中要放组件的元素。
-2. 在元素上右键，选择「复制」→「复制 selector」。
-3. 把复制的选择器写入 `injectAt`。
+1. 在目标网页按 F12 打开开发者工具，选中准备挂载组件的宿主元素。
+2. 右键点击该元素，选择「复制」→「复制 selector」。
+3. 将复制的选择器填入 `injectAt`。
 
-Core 使用第一个匹配元素，并在其中追加一个组件容器。要处理所有匹配元素，请使用[Each 注入](#在每个匹配元素上挂载)。浮动面板可挂载到 `body`，并用 `position: fixed` 定位。
+`inject()` 只匹配第一个符合条件的元素，并在其内部末尾创建一个组件容器。若需要对所有匹配元素挂载组件，请使用 [Each 注入](#在每个匹配元素上挂载)。悬浮面板等全局组件可直接挂载到 `body`，再通过 `position: fixed` 定位。
 
 ## 把数据传给组件
 
-`props` 会传给根组件。Vue 和 React 组件分别按各自框架的方式声明和读取 props：
+通过 `props` 可以向根组件传参，组件内部按各自框架的约定声明并接收 props：
 
 ```ts
 inject({
   name: 'badge',
   injectAt: '#header',
-  adapter: vueAdapter,
   component: Badge,
   props: { label: 'Makoo' }
 });
 ```
 
-需要从外部更新 Vue 组件时，把变化数据放进 `reactive()` 对象的属性，再将该对象作为 prop 传入：
-
-以下片段沿用上方声明的 `core`、`vueAdapter` 和 `Badge`。
+如果需要在组件外部动态更新 Vue 组件的数据，可以把可变字段放进 `reactive()` 对象，再将该对象作为 prop 传入：
 
 ```ts
 import { reactive } from 'vue';
@@ -79,7 +53,6 @@ core.apply([
   inject({
     name: 'badge',
     injectAt: '#header',
-    adapter: vueAdapter,
     component: Badge,
     props: { state }
   })
@@ -90,67 +63,47 @@ state.label = '已就绪';
 
 ## 等待挂载目标
 
-目标尚未出现时，组件状态为 `waiting`。默认等待 15 秒；可以用 `timeout` 设置等待时限，单位为毫秒：
+当目标节点尚未渲染出来时，组件注入处于 `waiting` 状态。默认等待时限为 15 秒，可通过 `timeout`（毫秒）调整：
 
 ```ts
 inject({
   name: 'badge',
   injectAt: '#comments',
-  adapter: vueAdapter,
   component: Badge,
   timeout: 60000
 });
 ```
 
-超时后状态为 `failed`，`lastError.code` 为 `MAKOO_TARGET_WAIT_TIMEOUT`。目标只在用户操作后出现时，可在适当时机调用 `core.injection('badge').start()`。
+超过等待时限仍未找到目标时，状态变为 `failed`，`lastError.code` 为 `MAKOO_TARGET_WAIT_TIMEOUT`。如果目标节点只有在用户触发某个操作后才会出现，可以在对应时机手动调用 `core.injection('badge').start()`。
 
 ## 处理挂载目标被替换
 
-单页应用可能移除挂载目标并创建新元素。需要组件跟随新元素时，在声明中设置 `reinject: true`，见[应对节点替换](./reinject.md)。
+单页应用在切换视图或局部重绘时，可能会销毁原有挂载目标并插入新节点。需要在节点替换后自动重新挂载时，在声明中设置 `reinject: true`，详见[应对节点替换](./reinject.md)。
 
 ## 在每个匹配元素上挂载
 
-使用 `injectEach()` 为当前和之后出现的匹配元素各创建一个子注入：
+对于评论列表、信息流卡片这类重复结构，使用 `injectEach()` 可以为当前已有及后续新增的每个匹配元素分别创建子注入：
 
-::: code-group
-```ts [Vue]
-import { createMakoo, injectEach } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
-import Badge from './Badge.vue';
-
-const core = createMakoo();
+```ts
 core.apply([
   injectEach({
     name: 'badges',
     injectAt: '.comment .author',
-    adapter: vueAdapter,
     component: Badge
   })
 ]);
 ```
-```ts [React]
-import { createMakoo, injectEach } from '@makoojs/core';
-import { reactAdapter } from '@makoojs/react';
-import Badge from './Badge';
 
-const core = createMakoo();
-core.apply([
-  injectEach({
-    name: 'badges',
-    injectAt: '.comment .author',
-    adapter: reactAdapter,
-    component: Badge
-  })
-]);
-```
-:::
+Each 注入不设等待超时，也不支持 `reinject` 或附属监听；页面上暂时没有匹配元素时，组状态保持 `collecting` 并持续监听 DOM 变化。
 
-Each 注入没有等待超时、`reinject` 或附属监听。没有匹配元素时保持 `collecting` 并继续查找。子注入状态为 `idle`、`mounted` 或 `failed`，并按文档顺序列在 Each 注入的 `children` 中。
+每个匹配元素对应一个子注入（状态为 `idle`、`mounted`、`stopping` 或 `failed`）：
 
-子注入干净地离开页面后会转为 `idle` 并从 `children` 退休。若元素离开后又在 Core 观察到断开前插回页面，当前子注入会继续使用。需要控制子注入时，见[控制 Each 子注入](./control.md#控制-each-子注入)。
+- `children` 先按文档顺序列出已挂载的子注入，后面附上失败的子注入（顺序不固定）。
+- 宿主的匹配元素从页面移除或子注入被手动停止后，对应的子注入会从 `children` 中移除；挂载或清理失败的子注入则会留在 `children` 中，直到该元素脱离页面或整组停止。
+- 如果元素从页面移除后，又在 Core 检测到断开前重新插回页面，当前子注入会继续使用。需要单独控制子注入时，见[控制 Each 子注入](./control.md#控制-each-子注入)。
 
 ## 下一步
 
 - [监听页面事件](./listeners.md)：声明附属监听或独立监听。
 - [控制注入](./control.md)：启动、停止和移除组件注入。
-- [读取注入状态](./status.md)：订阅状态和读取错误。
+- [读取注入状态](./status.md)：订阅状态变化与读取错误信息。

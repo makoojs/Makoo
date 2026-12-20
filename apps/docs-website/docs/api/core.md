@@ -42,13 +42,12 @@
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import Panel from './Panel.vue';
 
 const core = createMakoo();
 core.apply([
-  inject({ name: 'panel', injectAt: 'body', adapter: vueAdapter, component: Panel })
+  inject({ name: 'panel', injectAt: 'body', component: Panel })
 ]);
 ```
 
-For the APIs used inside Vue and React components, see [Vue](./vue.md) and [React](./react.md).
+For component-side APIs, see [Vue](./vue.md), [React](./react.md), [Preact](./preact.md), and [Svelte](./svelte.md).

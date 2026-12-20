@@ -3,7 +3,7 @@ import type { MountAdapter } from '../src';
 import { inject, listen } from '../src';
 
 describe('Makoo declarations', () => {
-	const adapter: MountAdapter = { mount: () => {}, unmount: () => {} };
+	const adapter: MountAdapter = { mount: async () => {}, unmount: async () => {} };
 
 	it('should create an injection declaration without touching the DOM', () => {
 		const component = { name: 'Panel' };

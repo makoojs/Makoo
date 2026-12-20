@@ -21,7 +21,7 @@ pnpm dlx @makoojs/create-makoo
 
 也可以用 `npx @makoojs/create-makoo` 或 `yarn dlx @makoojs/create-makoo`。
 
-脚手架会依次询问项目名、userscript 名称、版本、命名空间和匹配的网址，再让你选择 TypeScript 或 JavaScript、Vue 或 React，最后询问是否立即安装依赖。
+脚手架会依次询问项目名、userscript 名称、版本、命名空间和匹配的网址，再让你选择 TypeScript 或 JavaScript，以及框架（Vue、React、Preact 或 Svelte），最后询问是否立即安装依赖。
 
 创建完成后：
 

@@ -1,6 +1,6 @@
 import { coreErrors } from '../error/coreErrors';
 import type { DOMObserver } from './observer';
-import type { Scope, ScopeOutcome } from './scope';
+import { hasScopeErrors, type Scope, type ScopeOutcome } from './scope/scope';
 
 // Options
 
@@ -53,7 +53,11 @@ export type Appearance = {
 	readonly scope: Scope;
 	/** Excludes a container element (e.g. the component's own root) from future matching. */
 	exclude(container: Element): void;
-	/** Ends this appearance with reason 'left' (e.g. its container was removed by the host). No-op once ended. */
+	/**
+	 * Ends this appearance with reason `'left'` (e.g. its container was removed by the host), unless
+	 * an in-flight start step or an escalating child scope fails before sealing, in which case the
+	 * outcome becomes `'failed'`. No-op once ended.
+	 */
 	leave(): void;
 };
 
@@ -62,25 +66,29 @@ export type AppearanceOutcome = Omit<ScopeOutcome, 'reason'> & {
 };
 
 export type MatchHandle = {
-	/** Live appearances (setup completed, scope still alive) in document order. */
+	/** Live appearances (started, scope still alive) in document order. */
 	appearances(): readonly Element[];
+	/** `all` only: elements whose appearance ended with an error while connected, kept until a scan sees them disconnected; empty once the match has ended. */
+	failed(): readonly Element[];
+	step(fn: (appearance: Appearance) => void | Promise<void>): void;
 };
 
 /**
- * The only DOM lifecycle primitive. `match` keeps appearances alive while their element
- * stays connected and still matches: `first` keeps at most one (with wait timeout,
- * optional reinject after leave, escalate supervision); `all` collects every match
+ * The only DOM lifecycle primitive. `match` discovers elements matching `selector` and keeps each
+ * appearance alive while its element stays connected: `first` keeps at most one (with wait
+ * timeout, optional reinject after leave, escalate supervision); `all` collects every match
  * (isolate supervision). Cleanup failures always residue-lock the element.
  */
 export function match(
 	scope: Scope,
 	selector: string,
 	options: MatchOptions,
-	context: MatchContext,
-	appearanceSetup: (appearance: Appearance) => void
+	context: MatchContext
 ): MatchHandle {
 	// Entry bookkeeping
-	const entries = new Map<Element, Appearance | 'failed'>();
+	// An `all` appearance that ended with an error stays here until its element leaves
+	const entries = new Map<Element, Appearance>();
+	const steps: ((appearance: Appearance) => void | Promise<void>)[] = [];
 	const excludedContainers = new Set<Element>();
 	let lockedSkipCount = 0;
 	const stoppedElements = new WeakSet<Element>();
@@ -89,32 +97,24 @@ export function match(
 	const observerAbort = new AbortController();
 	let waitTimer: ReturnType<typeof setTimeout> | undefined;
 
-	// Entry queries
-	const hasLiveAppearance = () => {
-		for (const entry of entries.values()) if (isLiveEntry(entry)) return true;
-		return false;
-	};
-
 	const isInsideExcludedContainer = (element: Element) => {
 		for (let ancestor: Element | null = element; ancestor; ancestor = ancestor.parentElement)
 			if (excludedContainers.has(ancestor)) return true;
 		return false;
 	};
 
-	const isLiveEntry = (entry: Appearance | 'failed') =>
-		entry !== 'failed' && !entry.scope.isEnded;
-
 	// Matching
 	const scan = () => {
 		if (scope.isEnded) return;
-		// Leave detection: live or failed entries settle once their element leaves the DOM (leave can synchronously trigger a reinject scan)
+		// Leave detection: live entries leave, failed ones are dropped once their element leaves the DOM
 		for (const [element, entry] of [...entries]) {
 			if (element.isConnected) continue;
-			if (entry === 'failed') entries.delete(element);
-			else entry.leave();
+			if (!entry.scope.outcome) entry.leave();
+			else if (entries.delete(element)) context.changed();
 		}
 		lockedSkipCount = 0;
-		if (options.mode !== 'first' || !hasLiveAppearance()) {
+		// `first` spawns nothing new until the previous Appearance has sealed and left `entries`
+		if (options.mode !== 'first' || entries.size === 0) {
 			for (const element of document.querySelectorAll(selector)) {
 				if (scope.isEnded) return;
 				if (
@@ -130,7 +130,7 @@ export function match(
 					continue;
 				}
 				spawnAppearance(element);
-				if (options.mode === 'first' && hasLiveAppearance()) break;
+				if (options.mode === 'first') break;
 			}
 		}
 		refreshWaitTimer();
@@ -138,15 +138,17 @@ export function match(
 
 	const spawnAppearance = (element: Element) => {
 		let hasLeft = false;
-		let appearance: Appearance | undefined;
+		let spawned: Appearance | undefined;
 		scope.spawn({
 			setup: (appearanceScope) => {
-				appearance = {
+				const appearance: Appearance = {
 					element,
 					scope: appearanceScope,
 					exclude(container) {
 						excludedContainers.add(container);
-						appearanceScope.onCleanup(() => excludedContainers.delete(container));
+						appearanceScope.onCleanup(() => {
+							excludedContainers.delete(container);
+						});
 					},
 					leave() {
 						if (appearanceScope.isEnded) return;
@@ -154,36 +156,41 @@ export function match(
 						appearanceScope.stop();
 					}
 				};
-				appearanceSetup(appearance);
+				spawned = appearance;
+				for (const fn of steps) appearanceScope.onStart(() => fn(appearance));
 			},
 			supervision: options.mode === 'all' ? 'isolate' : 'escalate',
 
 			ended: (outcome) =>
-				onAppearanceEnded(element, hasLeft ? { ...outcome, reason: 'left' } : outcome)
+				onAppearanceEnded(
+					element,
+					hasLeft && outcome.reason === 'stopped'
+						? { ...outcome, reason: 'left' }
+						: outcome
+				)
 		});
-		if (!appearance || appearance.scope.isEnded) return; // setup failed or left/stopped itself; `ended` already settled it
-		entries.set(element, appearance);
+		if (!spawned) return; // born ended: setup never ran
+		entries.set(element, spawned);
 		context.changed();
 	};
 
 	// Appearance end
 	const onAppearanceEnded = (element: Element, outcome: AppearanceOutcome) => {
-		if (options.mode === 'all' && outcome.reason === 'failed') entries.set(element, 'failed');
-		else entries.delete(element);
+		// A failed element is skipped only while it stays; one that already left can match again on return
+		if (options.mode !== 'all' || !element.isConnected || !hasScopeErrors(outcome))
+			entries.delete(element);
 		// `stoppedElements` covers a child's own stop(); the whole WeakSet dies with this match instance,
 		// so group teardown adding entries is harmless.
 		if (options.mode === 'all' && outcome.reason === 'stopped') stoppedElements.add(element);
 		if (outcome.cleanupErrors.length) context.lock(element);
 		context.ended(element, outcome);
 		context.changed();
-		if (
-			options.mode === 'first' &&
-			outcome.reason === 'left' &&
-			!outcome.cleanupErrors.length &&
-			!scope.isEnded
-		) {
-			if (options.reinject) scan();
-			else
+		if (outcome.reason === 'left' && !outcome.cleanupErrors.length && !scope.isEnded) {
+			if (options.mode === 'all') {
+				if (element.isConnected) scan();
+			} else if (options.reinject) {
+				scan();
+			} else {
 				scope.fail(
 					coreErrors.createRecorded('MAKOO_TARGET_DETACHED', {
 						details: {
@@ -192,13 +199,14 @@ export function match(
 						}
 					})
 				);
+			}
 		}
 	};
 
 	// Wait timer
 	const refreshWaitTimer = () => {
 		if (options.mode !== 'first') return;
-		if (hasLiveAppearance() || scope.isEnded) {
+		if (entries.size > 0 || scope.isEnded) {
 			clearTimeout(waitTimer);
 			waitTimer = undefined;
 			return;
@@ -209,7 +217,7 @@ export function match(
 		waitTimer = setTimeout(() => {
 			waitTimer = undefined;
 			context.operation(() => {
-				if (scope.isEnded || hasLiveAppearance()) return;
+				if (scope.isEnded || entries.size > 0) return;
 				scope.fail(
 					coreErrors.createRecorded('MAKOO_TARGET_WAIT_TIMEOUT', {
 						details: {
@@ -229,16 +237,28 @@ export function match(
 		observerAbort.abort();
 		clearTimeout(waitTimer);
 	});
-	context.observer.subscribe(scan, observerAbort.signal);
-	scan();
+	scope.onStart(() => {
+		context.observer.subscribe(scan, observerAbort.signal);
+		scan();
+	});
 
 	return {
 		appearances() {
 			const elements: Element[] = [];
-			for (const [element, entry] of entries) if (isLiveEntry(entry)) elements.push(element);
+			for (const [element, entry] of entries)
+				if (entry.scope.isStarted) elements.push(element);
 			return elements.sort((a, b) =>
 				a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
 			);
+		},
+		failed() {
+			const elements: Element[] = [];
+			if (scope.isEnded) return elements;
+			for (const [element, entry] of entries) if (entry.scope.outcome) elements.push(element);
+			return elements;
+		},
+		step(fn) {
+			steps.push(fn);
 		}
 	};
 }

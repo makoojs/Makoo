@@ -280,7 +280,7 @@ export function instrument(
 							kind === 'listener' ? runtime.listener(name) : runtime.injection(name)
 						);
 					} catch {
-						// Starting this batch may already have removed it (e.g. a component calling remove()).
+						// A status subscriber in this apply's flush may already have removed it.
 					}
 				}
 				submit();
@@ -344,6 +344,7 @@ function snapshotInjection(
 				// Core emits no child-added event: reading children on every submission is
 				// what discovers new ones, and reading subscribes them.
 				children: injection.children.map((child) => ({
+					name: child.name,
 					lastError: serializeError(child.lastError),
 					status: statusOf(child)
 				})),

@@ -27,8 +27,10 @@ type RoutedDeclaration = {
 /** Creates an independent Core Instance with no injections. */
 export function createMakoo(): MakooRuntime {
 	const injections = new Map<string, Injection>();
+	const removingInjections = new Set<Injection>();
 	const observers = new Set<ObservationHandler>();
 	let disposed = false;
+	const scopeCallbacks = { depth: 0 };
 	// Set while a dispose awaits its final flush; collects this disposal's cleanup failures
 	let disposeErrors: MakooError[] | undefined;
 
@@ -48,13 +50,17 @@ export function createMakoo(): MakooRuntime {
 	const assertOpen = (): void => {
 		if (disposed) throw coreErrors.createThrowable('MAKOO_INSTANCE_DISPOSED');
 	};
+	const assertOutsideScopeCallback = (
+		call: 'apply' | 'start' | 'stop' | 'remove' | 'dispose'
+	): void => {
+		if (scopeCallbacks.depth > 0)
+			throw coreErrors.createThrowable('MAKOO_CALL_INSIDE_SCOPE_CALLBACK', {
+				details: { call }
+			});
+	};
 
 	const operations = createOperationContext(
 		(injection) => {
-			// Unregister only this injection — a later same-name replacement must stay; the
-			// removal notice still fires since the removed injection did leave the registry.
-			if (injections.get(injection.name) === injection) injections.delete(injection.name);
-			// Teardown has settled by phase ②; failed here means this removal's cleanup failed
 			if (disposeErrors && injection.status === 'failed')
 				disposeErrors.push(injection.lastError as MakooError);
 			emit({
@@ -64,7 +70,7 @@ export function createMakoo(): MakooRuntime {
 			});
 		},
 		() => {
-			if (!disposeErrors) return;
+			if (!disposeErrors || removingInjections.size) return;
 			const aggregate = disposeErrors.length
 				? coreErrors.createRecorded('MAKOO_INSTANCE_CLEANUP_FAILED', {
 						errors: disposeErrors
@@ -82,16 +88,23 @@ export function createMakoo(): MakooRuntime {
 		defer: operations.defer,
 		dirty: operations.dirty,
 		operation: operations.operation,
-		removed: operations.removed,
 		track: operations.track,
+		removal: {
+			add: (injection) => {
+				injections.delete(injection.name);
+				removingInjections.add(injection as Injection);
+			},
+			delete: (injection) => {
+				removingInjections.delete(injection as Injection);
+				operations.removed(injection);
+			},
+			has: (name) => [...removingInjections].some((injection) => injection.name === name)
+		},
 		assertOpen,
-		diagnostic: (error, name, child) =>
-			emit({
-				type: 'diagnostic',
-				...(name !== undefined ? { name } : {}),
-				...(child !== undefined ? { child } : {}),
-				error
-			}),
+		assertOutsideScopeCallback,
+		scopeCallbacks,
+		diagnostic: (error, name) =>
+			emit({ type: 'diagnostic', ...(name !== undefined ? { name } : {}), error }),
 		getLocks: createResidueLocks(),
 		mount: (target, declaration) =>
 			mount(target, {
@@ -108,6 +121,7 @@ export function createMakoo(): MakooRuntime {
 	return {
 		apply(declarations) {
 			assertOpen();
+			assertOutsideScopeCallback('apply');
 			operations.operation(() => applyDeclarations(declarations));
 		},
 		injection(name) {
@@ -137,11 +151,7 @@ export function createMakoo(): MakooRuntime {
 			});
 		}
 		const routedDecls = declarations.map(routeDeclaration);
-		// A removed injection's name is free even before the flush unregisters it — its
-		// replacement may already be applied inside the same outermost operation.
-		const injectionNames = new Set<string>();
-		for (const [key, injection] of injections)
-			if (!operations.isRemoved(injection)) injectionNames.add(key);
+		const injectionNames = new Set(injections.keys());
 		for (const declEntry of routedDecls) {
 			if (injectionNames.has(declEntry.name)) {
 				throw coreErrors.createThrowable('MAKOO_INJECTION_NAME_CONFLICT', {
@@ -152,7 +162,7 @@ export function createMakoo(): MakooRuntime {
 			}
 			injectionNames.add(declEntry.name);
 		}
-		for (const entry of routedDecls.map(registerDeclaration)) entry.start();
+		for (const injection of routedDecls.map(registerDeclaration)) injection.start();
 	}
 
 	function routeDeclaration(input: InjectionDeclaration): RoutedDeclaration {
@@ -168,7 +178,7 @@ export function createMakoo(): MakooRuntime {
 		return { kind: injectionKind, resolved, name: input.name };
 	}
 
-	function registerDeclaration(routedDecl: RoutedDeclaration): { start(): void } {
+	function registerDeclaration(routedDecl: RoutedDeclaration): Injection {
 		const injection = createInjection(
 			routedDecl.resolved,
 			routedDecl.kind,
@@ -176,16 +186,7 @@ export function createMakoo(): MakooRuntime {
 			host
 		) as Injection;
 		injections.set(routedDecl.name, injection);
-		return {
-			start() {
-				// An earlier start in this batch may have removed or replaced this registration.
-				if (
-					injections.get(routedDecl.name) === injection &&
-					!operations.isRemoved(injection)
-				)
-					injection.start();
-			}
-		};
+		return injection;
 	}
 
 	function getComponentInjection(name: string): ComponentInjection | ComponentEachInjection {
@@ -204,11 +205,12 @@ export function createMakoo(): MakooRuntime {
 	}
 
 	function disposeInstance(): void {
+		assertOutsideScopeCallback('dispose');
 		if (disposed) return;
 		disposed = true;
 		disposeErrors = [];
 		operations.operation(() => {
-			// Tear down in registration order so injection-removed notices stay deterministic.
+			// Teardown starts in registration order; removal notices follow settlement order.
 			for (const injection of [...injections.values()]) injection.remove();
 		});
 	}

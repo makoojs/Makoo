@@ -26,19 +26,20 @@ pnpm add @makoojs/vue @makoojs/core vue
 
 ## Usage
 
-### Choose the Adapter
+### Mount a Component
 
 ```ts
 import { createMakoo, inject } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import Panel from './Panel.vue';
 
 const core = createMakoo();
 
 core.apply([
-  inject({ name: 'panel', injectAt: 'body', adapter: vueAdapter, component: Panel })
+  inject({ name: 'panel', injectAt: 'body', component: Panel })
 ]);
 ```
+
+When building with `makoo()` from [`@makoojs/cli`](https://www.npmjs.com/package/@makoojs/cli), `Panel.vue` is wired to `vueAdapter` automatically. If you build without `makoo()`, or export the component indirectly (such as a destructured export or one assigned after declaration), pass `adapter: vueAdapter` explicitly.
 
 ### Stop the Injection from a Component
 
@@ -56,7 +57,9 @@ const injection = useInjection();
 </template>
 ```
 
-Use `useAttachedListener(name)` for a Vue-reactive status ref of an attached listener, and `useListener(name)` for a standalone listener's controls and reactive `status` and `lastError` refs.
+`useAttachedListener(name)` returns an attached listener's `name` and its `status` as a reactive ref. `useListener(name)` returns a standalone listener's `status` and `lastError` as reactive refs along with its `start()`, `stop()`, and `remove()`; the listener is looked up once, during `setup`. After the listener is removed, the returned object keeps pointing at that registration, and its `start()` throws `MAKOO_INJECTION_REMOVED`. Both unsubscribe when the component unmounts.
+
+Call these composables in `setup`. Outside a component mounted by Makoo they throw `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT`; `useAttachedListener()` and `useListener()` also need an active effect scope and otherwise throw `MAKOO_VUE_HOOK_OUTSIDE_SCOPE`.
 
 ### Install Vue Plugins
 

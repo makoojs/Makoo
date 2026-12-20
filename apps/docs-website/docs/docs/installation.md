@@ -1,33 +1,45 @@
 ---
-description: Add Makoo to an existing Vite project and run component injections on a page.
+description: Integrate Makoo into an existing Vite project by configuring the Vite plugins, scripts, and entry file.
 ---
 
 # Add Makoo to an Existing Project
 
-This page is for an existing Vite project that you want to use with Makoo. For a new project, use the scaffold in [Create Your First Makoo Script](./getting-started.md).
+Follow these steps to integrate Makoo into an existing Vite project manually. For a brand-new project, use the interactive scaffold in [Create Your First Makoo Script](./getting-started.md).
 
-Prerequisites: the project uses ESM (`"type": "module"` in `package.json`), and Node.js is 20.x at 20.19 or later, or 22.12 or later (21.x is not supported).
+Requirements:
 
-Version requirements: `vite` 8.x at 8.2.2 or later, `vue` 3.3 or later, `react` and `react-dom` 19 or later.
+- ESM enabled (`"type": "module"` in `package.json`)
+- Node.js: 20.x at 20.19 or later, or 22.12 or later (21.x is not supported)
+- Vite: 8.x at 8.2.2 or later
+- Framework: Vue `>=3.3`, React and React DOM `>=19`, Preact `>=10`, or Svelte `^5.13.0`
 
 ## 1. Install Dependencies
 
 ::: code-group
 ```sh [Vue]
 pnpm add @makoojs/core @makoojs/vue vue
-pnpm add -D @makoojs/cli vite @vitejs/plugin-vue typescript
+pnpm add -D @makoojs/cli vite esbuild @vitejs/plugin-vue typescript @types/node vue-tsc
 ```
 ```sh [React]
 pnpm add @makoojs/core @makoojs/react react react-dom
-pnpm add -D @makoojs/cli vite @vitejs/plugin-react typescript @types/react @types/react-dom
+pnpm add -D @makoojs/cli vite esbuild @vitejs/plugin-react typescript @types/node @types/react @types/react-dom
+```
+```sh [Preact]
+pnpm add @makoojs/core @makoojs/preact preact
+pnpm add -D @makoojs/cli vite esbuild @preact/preset-vite typescript @types/node
+```
+```sh [Svelte]
+pnpm add @makoojs/core @makoojs/svelte svelte
+pnpm add -D @makoojs/cli vite esbuild @sveltejs/vite-plugin-svelte svelte-check typescript @types/node
 ```
 :::
 
 ## 2. Configure Vite
 
-Add `makoo()` to `vite.config.ts`. Below is the configuration for a Vue project; for React projects, replace `vue()` with `react()` from `@vitejs/plugin-react`:
+Register your framework plugin and `makoo()` in `vite.config.ts`:
 
-```ts
+::: code-group
+```ts [Vue]
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { makoo, makooDev } from '@makoojs/cli';
@@ -44,14 +56,66 @@ export default defineConfig({
   ]
 });
 ```
+```ts [React]
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { makoo, makooDev } from '@makoojs/cli';
 
-`makooDev()` is optional and lets you view injection status in the development terminal; see [Local Development](./development.md). For field descriptions, see [Project Configuration](./configuration.md).
+export default defineConfig({
+  plugins: [
+    react(),
+    makoo({
+      entry: './src/main.ts',
+      app: { name: 'my-script', version: '0.0.1' },
+      monkey: { userscript: { match: ['https://example.com/*'] } }
+    }),
+    makooDev()
+  ]
+});
+```
+```ts [Preact]
+import { defineConfig } from 'vite';
+import preact from '@preact/preset-vite';
+import { makoo, makooDev } from '@makoojs/cli';
 
-`vite.config.ts` runs in Node. Browser code such as `document` and GM APIs can only be written in the entry and the modules it imports.
+export default defineConfig({
+  plugins: [
+    preact(),
+    makoo({
+      entry: './src/main.ts',
+      app: { name: 'my-script', version: '0.0.1' },
+      monkey: { userscript: { match: ['https://example.com/*'] } }
+    }),
+    makooDev()
+  ]
+});
+```
+```ts [Svelte]
+import { defineConfig } from 'vite';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { makoo, makooDev } from '@makoojs/cli';
+
+export default defineConfig({
+  plugins: [
+    svelte(),
+    makoo({
+      entry: './src/main.ts',
+      app: { name: 'my-script', version: '0.0.1' },
+      monkey: { userscript: { match: ['https://example.com/*'] } }
+    }),
+    makooDev()
+  ]
+});
+```
+:::
+
+- `makoo()` bundles the userscript and tags exported Vue, React, and Preact components at build time so `inject()` and `injectEach()` can resolve their adapters automatically; Svelte declarations pass `adapter: svelteAdapter` explicitly. See [Project Configuration](./configuration.md) for all options.
+- `makooDev()` is optional and adds a live injection status view to the development terminal; see [Local Development](./development.md).
+- `vite.config.ts` runs in Node. Browser-only APIs such as `document` and GM APIs belong in your `entry` module and the files it imports.
 
 ## 3. Add Project Scripts
 
-Add the following to `scripts` in `package.json`:
+Add the CLI commands to `scripts` in `package.json`:
 
 ```json
 {
@@ -68,31 +132,50 @@ Create `src/main.ts`:
 ::: code-group
 ```ts [Vue]
 import { createMakoo, inject } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import App from './App.vue';
 
 const core = createMakoo();
 core.apply([
-  inject({ name: 'app', injectAt: 'body', adapter: vueAdapter, component: App })
+  inject({ name: 'app', injectAt: 'body', component: App })
 ]);
 ```
 ```ts [React]
 import { createMakoo, inject } from '@makoojs/core';
-import { reactAdapter } from '@makoojs/react';
 import App from './App';
 
 const core = createMakoo();
 core.apply([
-  inject({ name: 'app', injectAt: 'body', adapter: reactAdapter, component: App })
+  inject({ name: 'app', injectAt: 'body', component: App })
+]);
+```
+```ts [Preact]
+import { createMakoo, inject } from '@makoojs/core';
+import App from './App';
+
+const core = createMakoo();
+core.apply([
+  inject({ name: 'app', injectAt: 'body', component: App })
+]);
+```
+```ts [Svelte]
+import { createMakoo, inject } from '@makoojs/core';
+import { svelteAdapter } from '@makoojs/svelte';
+import App from './App.svelte';
+
+const core = createMakoo();
+core.apply([
+  inject({ name: 'app', injectAt: 'body', component: App, adapter: svelteAdapter })
 ]);
 ```
 :::
 
-TypeScript projects also need to reference Vite's type declarations in a declaration file included by `tsconfig` (for example `src/vite-env.d.ts`), so that assets such as images can be imported:
+For TypeScript projects, include Vite's client type declarations in a `.d.ts` file covered by `tsconfig` (such as `src/vite-env.d.ts`) so static asset imports type-check cleanly:
 
 ```ts
 /// <reference types="vite/client" />
 ```
+
+In Svelte projects, run `svelte-check --tsconfig ./tsconfig.app.json` to check `.svelte` files, set `types` to `["svelte", "vite/client"]` in `tsconfig.app.json`, and ensure `include` covers your declaration file (such as `src/vite-env.d.ts` or `env.d.ts`), `src/**/*.ts`, and `src/**/*.svelte`.
 
 ## 5. Run
 
@@ -100,10 +183,10 @@ TypeScript projects also need to reference Vite's type declarations in a declara
 pnpm dev
 ```
 
-Install the development script from the address printed in the terminal, then open a page matched by `@match`. The component should appear on the page. If it does not, follow [Troubleshooting](./troubleshooting.md).
+Open the local URL printed in the terminal to install the development script, then visit a page matched by `@match` to see the mounted component. If nothing appears, check [Troubleshooting](./troubleshooting.md).
 
 ## Next Steps
 
-- [Mount Components](./injection.md): choose a mount target and configure a component declaration.
-- [Local Development](./development.md): view injection status in the terminal.
-- [Project Configuration](./configuration.md): adjust userscript metadata and build options.
+- [Mount Components](./injection.md): select mount targets and configure component declarations.
+- [Local Development](./development.md): inspect injection status and diagnostics in the terminal.
+- [Project Configuration](./configuration.md): customize userscript metadata and build options.

@@ -5,10 +5,10 @@ import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import { confirm, input, select } from '@inquirer/prompts';
-import { generateReactTemplate } from './template/react-template';
-import type { MakooFramework } from './template/types';
-import { ansi, colorize, resolveDependencyMode } from './template/util';
-import { generateVueTemplate } from './template/vue-template';
+import { frameworks, generateProject } from './template';
+import { resolveDependencyMode } from './template/project';
+import type { InitData, MakooFramework, Variant } from './template/types';
+import { ansi, colorize } from './terminal';
 
 function commandExists(cmd: string): boolean {
 	try {
@@ -58,6 +58,7 @@ const theme = {
 	prefix: { done: colorize('✓', ansi.green), loading: '⏳' },
 	icon: { cursor: '▶', checked: colorize('✓', ansi.green), unchecked: '○' }
 };
+
 export async function createMakoo() {
 	let pkgManager = detectPackageManager();
 	console.log("\n🚀  Welcome to makoo! Let's set up your project.\n");
@@ -116,7 +117,7 @@ export async function createMakoo() {
 			theme
 		});
 
-		const variant: string = await select({
+		const variant: Variant = await select<Variant>({
 			message: '📘  Select a Variant:',
 			choices: [
 				{ name: colorize('TypeScript', ansi.blue), value: 'ts' },
@@ -125,16 +126,16 @@ export async function createMakoo() {
 			theme
 		});
 
-		const framework: MakooFramework = await select({
+		const framework: MakooFramework = await select<MakooFramework>({
 			message: '⚡  Select a framework:',
-			choices: [
-				{ name: colorize('Vue', ansi.green), value: 'Vue' },
-				{ name: colorize('React', ansi.cyan), value: 'React' }
-			],
+			choices: Object.entries(frameworks).map(([name, { color }]) => ({
+				name: colorize(name, color),
+				value: name as MakooFramework
+			})),
 			theme
 		});
 
-		const initData = {
+		const initData: InitData = {
 			projectName,
 			scriptName,
 			version,
@@ -145,16 +146,7 @@ export async function createMakoo() {
 			dependencyMode
 		};
 
-		switch (framework) {
-			case 'Vue':
-				generateVueTemplate(initData);
-				break;
-			case 'React':
-				generateReactTemplate(initData);
-				break;
-			default:
-				throw new Error(colorize(`Unsupported framework: ${framework}`, ansi.red));
-		}
+		generateProject(initData);
 
 		if (!pkgManager) {
 			pkgManager = await select({

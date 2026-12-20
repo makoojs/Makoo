@@ -50,8 +50,8 @@ function isMakooError(value: unknown): value is MakooError;
 
 没有单独的聚合错误类。下表中标注为聚合的错误码把子错误放在 `errors` 字段里，`message` 每个直接子错误追加一行。
 
-- `MAKOO_INJECTION_CLEANUP_FAILED` 中，如果这次收尾由执行失败引起，该执行错误排在 `errors` 最前，之后按 Core 收集的顺序是各清理步骤的错误；附属监听的清理错误，以及被组自身拆除所结束的子注入的清理错误，也合并在这里。独立失败的子注入不合并进来——它以 `diagnostic` 报告，错误留在它自己身上。
-- `MAKOO_INSTANCE_CLEANUP_FAILED` 的 `errors` 是本次销毁过程中清理失败的各注入的 `MAKOO_INJECTION_CLEANUP_FAILED`，最多两层。`dispose()` 调用前就已落定的失败会被移除消费掉，不再聚合进来。
+- `MAKOO_INJECTION_CLEANUP_FAILED` 中，如果这次收尾由执行失败引起，该执行错误排在 `errors` 最前，之后按 Core 收集的顺序是各清理步骤的错误；附属监听的清理错误，以及被组自身拆除所结束的子注入的清理错误，也合并在这里。独立失败的子注入不合并进来——错误留在它自己身上，并继续留在 `children` 里直到其元素断开或组停止。
+- `MAKOO_INSTANCE_CLEANUP_FAILED` 的 `errors` 汇总本次销毁拆除期间各注入产生的失败（通常为 `MAKOO_INJECTION_CLEANUP_FAILED`；若 `dispose()` 期间在途的挂载 reject 且无清理错误，则为 `MAKOO_MOUNT_FAILED`），最多两层。`dispose()` 调用前就已落定的失败会被移除消费掉，不再聚合进来。
 
 ## 错误分类
 
@@ -67,14 +67,15 @@ function isMakooError(value: unknown): value is MakooError;
 
 ## Core 错误码
 
-所有 Core 错误码都是 `MAKOO_` 前缀的字符串。与字符串字面量比较，例如 `error.code === 'MAKOO_TARGET_WAIT_TIMEOUT'`。需要时可以用类型化形状（`CoreError`、`VueError`、`ReactError`）按错误码窄化 `details`。
+所有 Core 错误码都是 `MAKOO_` 前缀的字符串。与字符串字面量比较，例如 `error.code === 'MAKOO_TARGET_WAIT_TIMEOUT'`。需要时可以用类型化形状（`CoreError`、`VueError`、`ReactError`、`PreactError`、`SvelteError`）按错误码窄化 `details`。
 
 ### 配置错误
 
-由 `apply()` 同步抛出；同批声明都不启动。
+由 `inject()`、`injectEach()` 或 `apply()` 同步抛出；对 `apply()` 而言，同批声明都不启动。
 
 | 错误码 | `details` | 含义 |
 | --- | --- | --- |
+| `MAKOO_ADAPTER_UNRESOLVED` | `{ name, status: 'untagged' }` \| `{ name, status: 'ambiguous', frameworks, file }` \| `{ name, status: 'not-installed', framework, package, file }` | `inject()` 或 `injectEach()` 省略了 `adapter`，且 `makoo()` 未能为该组件解析出适配器 |
 | `MAKOO_DECLARATION_INVALID` | `{ reason }` | `apply()` 收到空数组、条目 `kind` 未知、选择器非法，或附属监听设置了 `reinject` |
 | `MAKOO_INJECTION_NAME_CONFLICT` | `{ name, at? }` | 注入重名，或同一组件内附属监听重名（`at` 指出条目位置） |
 
@@ -84,19 +85,21 @@ function isMakooError(value: unknown): value is MakooError;
 
 | 错误码 | `details` | 含义 |
 | --- | --- | --- |
+| `MAKOO_ATTACHED_LISTENER_NOT_FOUND` | `{ name, listener }` | `useAttachedListener()` 找不到该名字的附属监听，或在 Each 子注入内调用 |
+| `MAKOO_CALL_INSIDE_SCOPE_CALLBACK` | `{ call }` | 在挂载、卸载或清理期间同步调用了 `apply()`、`start()`、`stop()`、`remove()` 或 `dispose()` |
 | `MAKOO_INJECTION_NOT_FOUND` | `{ name }` | 名字不存在，或属于另一种注入：`injection()` 找到了独立监听，或 `listener()` 找到了组件或 Each 注入 |
 | `MAKOO_INJECTION_REMOVED` | `{ name }` | 注入已被移除，不能再启动 |
 | `MAKOO_INSTANCE_DISPOSED` | 无 | Core 实例已销毁 |
 
 ### 执行失败
 
-结束一轮，写入 `lastError`，状态变为 `failed`。顶层注入之后可以再次 `start()`；失败的子注入则直接退休，由组在之后的匹配中创建新的子注入。
+结束一轮，写入 `lastError`，状态变为 `failed`。顶层注入之后可以再次 `start()`；失败的子注入将错误留在自己身上，继续留在 `children` 中，直到其元素断开或组停止。
 
 | 错误码 | `details` | 含义 |
 | --- | --- | --- |
 | `MAKOO_TARGET_WAIT_TIMEOUT` | `{ name, selector, timeout, lockedSkipped? }` | 在 `timeout` 内没找到挂载目标或监听目标；`lockedSkipped` 统计因残留锁被跳过的匹配元素数 |
 | `MAKOO_TARGET_DETACHED` | `{ name, selector }` | 挂载目标、组件容器或监听目标失效，且未启用 `reinject` |
-| `MAKOO_MOUNT_FAILED` | `{ name }` | 适配器挂载时抛错；原始错误在 `cause` 中 |
+| `MAKOO_MOUNT_FAILED` | `{ name }` | 适配器挂载时 reject 或抛错；原始错误在 `cause` 中 |
 | `MAKOO_LISTENER_BIND_FAILED` | `{ name }` | 绑定事件时抛错 |
 | `MAKOO_ATTACHED_LISTENER_FAILED` | `{ name, listener }` | 附属监听失败结束了所属组件；子错误在 `cause` 中 |
 
@@ -108,7 +111,7 @@ Core 无法确认所有资源已释放。受影响的元素获得残留锁：之
 
 | 错误码 | `details` | 含义 |
 | --- | --- | --- |
-| `MAKOO_UNMOUNT_FAILED` | `{ name }` | 适配器卸载时抛错 |
+| `MAKOO_UNMOUNT_FAILED` | `{ name }` | 适配器卸载时 reject 或抛错 |
 | `MAKOO_CONTAINER_REMOVE_FAILED` | `{ name }` | 移除组件容器失败 |
 | `MAKOO_LISTENER_UNBIND_FAILED` | `{ name }` | 解绑事件失败 |
 | `MAKOO_MOUNT_CLEANUP_FAILED` | `{ name }`，聚合 | 面向适配器契约：挂载失败后适配器释放资源也失败时抛出。Core 把它的 `errors` 合并进这次收尾；`errors` 非空时，`lastError` 中看到的是 `MAKOO_INJECTION_CLEANUP_FAILED`——空的 `errors` 意味着没有未确认的残留，这一轮就以普通的 `MAKOO_MOUNT_FAILED` 结束，不产生残留锁。见[适配器契约](./adapters.md#挂载失败) |
@@ -125,20 +128,20 @@ Makoo 调用的用户代码抛错；只报告到控制台和 `diagnostic` 通知
 | `MAKOO_STATE_SUBSCRIBER_FAILED` | `{ owner }` | 状态订阅者抛错 |
 | `MAKOO_INSTANCE_OBSERVER_FAILED` | 无 | `observe()` 回调抛错；在处理 `diagnostic` 通知时抛错的回调只打印，避免递归 |
 
-## Vue 和 React 错误码
+## 框架适配器错误码
 
-框架适配器用同样的机制定义自己的错误码。抛出位置见 [Vue API](./vue.md) 和 [React API](./react.md)。
+框架适配器用同样的机制定义自己的错误码。抛出位置见 [Vue API](./vue.md)、[React API](./react.md)、[Preact API](./preact.md) 和 [Svelte API](./svelte.md)。
 
 | 错误码 | 包 | 含义 |
 | --- | --- | --- |
 | `MAKOO_VUE_HOOK_OUTSIDE_COMPONENT` | `@makoojs/vue` | 组合式函数无法访问适配器的注入上下文，例如在不是 Makoo 挂载的 Vue 应用中调用 |
 | `MAKOO_VUE_HOOK_OUTSIDE_SCOPE` | `@makoojs/vue` | 注入上下文可用但没有活动的 effect 作用域 |
-| `MAKOO_VUE_LISTENER_NOT_FOUND` | `@makoojs/vue` | `useAttachedListener()` 找不到该名字的附属监听，或在子注入内调用 |
-| `MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED` | `@makoojs/vue` | Vue 挂载中途失败且无法确认清理；元素因此获得残留锁 |
+| `MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED` | `@makoojs/vue` | `app.mount()` 抛错，Vue 无法卸载构建到一半的组件树；元素因此获得残留锁 |
 | `MAKOO_REACT_HOOK_OUTSIDE_COMPONENT` | `@makoojs/react` | 在 Makoo 挂载的 React 树之外的组件中调用 Makoo hooks |
-| `MAKOO_REACT_LISTENER_NOT_FOUND` | `@makoojs/react` | `useAttachedListener()` 找不到该名字的附属监听，或在子注入内调用 |
+| `MAKOO_PREACT_HOOK_OUTSIDE_COMPONENT` | `@makoojs/preact` | 在 Makoo 挂载的 Preact 树之外的组件中调用 Makoo hooks |
+| `MAKOO_SVELTE_HOOK_OUTSIDE_COMPONENT` | `@makoojs/svelte` | 在 Makoo 挂载的 Svelte 树之外的组件中调用 Makoo hooks |
 
-分类与形状：hook 环境错误是没有 `details` 的 `configuration` 错误。`MAKOO_VUE_LISTENER_NOT_FOUND` 和 `MAKOO_REACT_LISTENER_NOT_FOUND` 是 `control` 错误，`details` 为 `{ name, injection }`。`MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED` 是 `cleanup` 错误，从不作为顶层错误出现：它作为子错误存在于聚合的 `MAKOO_INJECTION_CLEANUP_FAILED` 中。
+`MAKOO_VUE_PARTIAL_MOUNT_UNCONFIRMED` 是 `cleanup` 错误，其余是 `configuration` 错误，都没有 `details`。
 
 ## CLI 错误码
 
@@ -151,7 +154,7 @@ Makoo 调用的用户代码抛错；只报告到控制台和 `diagnostic` 通知
 
 ## 错误表与类型化错误
 
-每个包用错误表把错误码只定义一次，导出为 `coreErrors`、`vueErrors` 和 `reactErrors`。配套的泛型类型按错误码窄化 `MakooError`，包括 `details` 的形状：
+每个包用错误表把错误码只定义一次，导出为 `coreErrors`、`vueErrors`、`reactErrors`、`preactErrors` 和 `svelteErrors`。配套的泛型类型按错误码窄化 `MakooError`，包括 `details` 的形状：
 
 ```ts
 import type { CoreError } from '@makoojs/core';
@@ -161,6 +164,6 @@ function describe(error: CoreError<'MAKOO_TARGET_WAIT_TIMEOUT'>) {
 }
 ```
 
-- `CoreErrorCode`、`VueErrorCode`、`ReactErrorCode`：各包错误码的联合类型。
-- `CoreError<C>`、`VueError<C>`、`ReactError<C>`：窄化到错误码 `C` 的 `MakooError`，带精确的 `details`；不传类型参数时是该包所有错误码的联合。
-- `defineMakooErrors()`：这些表背后的工厂，为想定义自己类型化错误表的适配器作者导出；见[适配器契约](./adapters.md)。
+- `CoreErrorCode`、`VueErrorCode`、`ReactErrorCode`、`PreactErrorCode`、`SvelteErrorCode`：各包错误码的联合类型。
+- `CoreError<C>`、`VueError<C>`、`ReactError<C>`、`PreactError<C>`、`SvelteError<C>`：窄化到错误码 `C` 的 `MakooError`，带精确的 `details`；不传类型参数时是该包所有错误码的联合。
+- `defineMakooErrors()`、`MakooErrorTable`、`MakooErrorsFor`：这些表背后的工厂与配套类型，为想定义自己类型化错误表的适配器作者导出；见[适配器契约](./adapters.md)。

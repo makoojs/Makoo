@@ -4,7 +4,7 @@ The APIs on this page are imported from `@makoojs/react`.
 
 ## `reactAdapter`
 
-The shared React component adapter, passed to the `adapter` field of component declarations.
+The shared React component adapter. `makoo()` tags React components with it at build time automatically; pass it to `adapter` when overriding detection or using a component `makoo()` cannot tag.
 
 ```ts
 const reactAdapter: ReactMountAdapter;
@@ -21,9 +21,9 @@ core.apply([
 ]);
 ```
 
-The adapter is a plain object; the same object serves all Core instances and injections. On each mount, it calls `createRoot()` on the component container and renders the component with `root.render()`; a return from `render()` counts as a successful mount, without waiting for the first commit or effects. On unmount, it calls `root.unmount()`.
+The adapter is a plain object; the same object serves all Core instances and injections. On each mount, it calls `createRoot()` on the component container, renders the component with `root.render()`, and resolves after the first commit finishes. On unmount, it calls `root.unmount()`.
 
-So by the component's first render, the status is usually already `mounted`. Errors thrown during rendering (including hooks not finding a name) are handled by React itself and don't fail this mount; the injection stays `mounted`. Be aware of what that means: an uncaught render error makes React discard the whole root, while the adapter has no way to notice, so the injection keeps reporting `mounted` although the UI is gone. If you need a fallback, use an Error Boundary — it only catches errors from its descendants, so the boundary must sit above the code that may throw, for example as the root of the component passed to the declaration.
+If an uncaught error occurs during the first commit (such as a hook throwing during initial render), the adapter catches it via `onUncaughtError`, calls `root.unmount()`, and rejects with that error so Core records `MAKOO_MOUNT_FAILED` (if `root.unmount()` also throws, the adapter rejects with `MAKOO_MOUNT_CLEANUP_FAILED`, which Core records as `MAKOO_INJECTION_CLEANUP_FAILED`). Uncaught errors thrown in later renders after the first commit are reported via `reportError()` and do not fail the mount; wrap subtrees in an Error Boundary if you need a fallback UI.
 
 The `props` in the declaration are passed as the component's props.
 
@@ -78,7 +78,7 @@ export default function Panel() {
 }
 ```
 
-- Throws `MAKOO_REACT_LISTENER_NOT_FOUND` when the component declared no listener with that name, or when called inside an Each Child (Children have no attached listeners).
+- Throws `MAKOO_ATTACHED_LISTENER_NOT_FOUND` (from `@makoojs/core`) when the component declared no listener with that name, or when called inside an Each Child (Children have no attached listeners).
 - The component re-renders when the status changes. `lastError` is not part of this view; read it outside the component or through the injection object.
 
 ### `useListener()` {#uselistener}
@@ -109,7 +109,7 @@ export default function ShortcutToggle() {
 ```
 
 - Throws `MAKOO_INJECTION_NOT_FOUND` when no standalone listener has that name (it doesn't exist, belongs to a component or an Each Injection, or is only an attached listener).
-- The lookup runs again on every render. If the listener was removed and a same-named replacement exists, the next render picks up the replacement; if none exists, that render throws `MAKOO_INJECTION_NOT_FOUND` — removing a listener can therefore fail the next render of a component using it.
+- The lookup happens on the first call and again only when `name` changes. After the listener is removed, the view keeps following that registration: its `start()` throws `MAKOO_INJECTION_REMOVED`.
 - The component re-renders when the status or `lastError` changes.
 - The command methods act on the listener itself; stopping it from inside a component doesn't affect the component.
 - Unmounting the component only releases the subscription; the listener keeps running.
@@ -121,7 +121,6 @@ export default function ShortcutToggle() {
 | Code | Thrown when |
 | --- | --- |
 | `MAKOO_REACT_HOOK_OUTSIDE_COMPONENT` | A Makoo hook was called outside a React tree mounted by Makoo |
-| `MAKOO_REACT_LISTENER_NOT_FOUND` | `useAttachedListener()` can't find the named attached listener |
 
 ## Types
 

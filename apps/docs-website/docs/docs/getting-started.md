@@ -1,52 +1,51 @@
 ---
-description: Create a Makoo project, inject the first component, and mount it to the page DOM.
+description: Scaffold a Makoo project and mount your first component into the page DOM.
 ---
 
 # Create Your First Makoo Script
 
-This tutorial creates a Makoo project, installs the development script in the browser, and shows the first component on `https://example.com/`. An **injection** is how a component is mounted to a page element.
+Walk through scaffolding a Makoo project, installing the development script in your browser, and mounting your first component on `https://example.com/`.
 
 ## 1. Create a Project and Start the Development Server
 
-Prepare Node.js 20.19 or later in the 20.x line, or 22.12 or later, pnpm, and an enabled script manager.
+Prerequisites: Node.js 20.19 or later in the 20.x line, or 22.12 or later, pnpm, and an enabled script manager in your browser.
 
-Run the scaffold:
+Run the project scaffold:
 
 ```sh
 pnpm dlx @makoojs/create-makoo
 ```
 
-Enter the project name `makoo-project` and match URL `https://example.com/*`, then choose TypeScript and Vue or React. Keep the other options at their defaults. Confirm dependency installation. Then start the development server:
+Enter `makoo-project` for the project name and `https://example.com/*` for the match URL, select TypeScript and your preferred framework (Vue, React, Preact, or Svelte), keep the remaining defaults, and confirm dependency installation. Then start the dev server:
 
 ```sh
 cd makoo-project
 pnpm dev
 ```
 
-If you did not install dependencies in the scaffold, run `pnpm install` first.
+If you skipped dependency installation during scaffolding, run `pnpm install` before `pnpm dev`.
 
 ## 2. Install the Script on the Target Page and Check It
 
-The terminal prints a local address. Open it and confirm the installation on the page shown by the script manager. The install page is only for installing the script, not where the component runs.
+`pnpm dev` prints a local URL for the development script. Open that URL in your browser and confirm installation in your script manager (this page only installs the script; your component does not run here).
 
-After installation, open `https://example.com/`. A Makoo card with a counter button should appear in the center of the page. Keep `pnpm dev` running during development.
+Next, open `https://example.com/`. A Makoo card with a counter button appears in the center of the page. Keep `pnpm dev` running while developing.
 
-If the card does not appear, first check that the address bar matches `https://example.com/*`, then check the browser console. See [Troubleshooting](./troubleshooting.md) for more steps.
+If the card does not show up, verify that the URL matches `https://example.com/*` and check the browser console, or follow [Troubleshooting](./troubleshooting.md).
 
 ## 3. Edit the Component and Observe the Update
 
-Open `src/injections/hello-world/App.vue`, or `App.tsx` in a React project. Change the title `Makoo` to `Hello Makoo` and save.
+Open the component file under `src/injections/hello-world/` (`App.vue` for Vue, `App.tsx` for React or Preact, `App.svelte` for Svelte). Change the heading from `Makoo` to `Hello Makoo` and save.
 
-Return to the target page and confirm that the title has updated. Vite and the framework plugins handle hot updates in the default development flow.
+Switch back to `https://example.com/` and confirm that the heading has updated. Vite and your framework plugin handle hot updates automatically.
 
 ## 4. Read the Component Declaration in the Entry
 
-Open `src/main.ts`. The scaffold passes the adapter object directly to `inject()` without registering the adapter first:
+Open `src/main.ts`. In Vue, React, and Preact projects, the `makoo()` Vite plugin tags exported components at build time so `inject()` can resolve the adapter automatically without `adapter`; Svelte components are not tagged at build time, so the Svelte entry passes `svelteAdapter` explicitly:
 
 ::: code-group
 ```ts [Vue]
 import { createMakoo, inject } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import App from './injections/hello-world/App.vue';
 
 const core = createMakoo();
@@ -54,32 +53,55 @@ core.apply([
   inject({
     name: 'hello-world',
     injectAt: 'body',
-    adapter: vueAdapter,
     component: App
   })
 ]);
 ```
 ```ts [React]
 import { createMakoo, inject } from '@makoojs/core';
-import { reactAdapter } from '@makoojs/react';
-import App from './injections/hello-world/App';
+import App from './injections/hello-world/App.tsx';
 
 const core = createMakoo();
 core.apply([
   inject({
     name: 'hello-world',
     injectAt: 'body',
-    adapter: reactAdapter,
     component: App
+  })
+]);
+```
+```ts [Preact]
+import { createMakoo, inject } from '@makoojs/core';
+import App from './injections/hello-world/App.tsx';
+
+const core = createMakoo();
+core.apply([
+  inject({
+    name: 'hello-world',
+    injectAt: 'body',
+    component: App
+  })
+]);
+```
+```ts [Svelte]
+import { createMakoo, inject } from '@makoojs/core';
+import { svelteAdapter } from '@makoojs/svelte';
+import App from './injections/hello-world/App.svelte';
+
+const core = createMakoo();
+core.apply([
+  inject({
+    name: 'hello-world',
+    injectAt: 'body',
+    component: App,
+    adapter: svelteAdapter
   })
 ]);
 ```
 :::
 
-Save the file and confirm that the page still shows the updated title. You have run your first component injection on a real page.
-
 ## Next Steps
 
-- [Build a Toggleable Tool Panel](./tutorial.md): add a close button and reopen the panel with Escape.
-- [Core Concepts](./concepts.md): learn about declarations, injections, and adapter objects.
-- [Build and Preview](./build.md): produce a distributable `.user.js`.
+- [Build a Toggleable Tool Panel](./tutorial.md): close a component from inside and reopen it with Escape.
+- [Core Concepts](./concepts.md): understand declarations, injection objects, and adapter resolution.
+- [Build and Preview](./build.md): bundle a distributable `.user.js` file.

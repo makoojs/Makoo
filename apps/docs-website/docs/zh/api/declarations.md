@@ -1,6 +1,6 @@
 # 声明
 
-本页的 API 从 `@makoojs/core` 导入。`inject()`、`injectEach()` 和 `listen()` 只创建声明对象；它们不访问 DOM、不登记、不启动任何东西。声明只有在传给 [`core.apply()`](./instance.md#apply) 后才被校验和运行。
+本页的 API 从 `@makoojs/core` 导入。`inject()`、`injectEach()` 和 `listen()` 创建声明对象，不访问 DOM、不登记、不启动任何东西。`inject()` 和 `injectEach()` 在调用当场解析 `adapter`；其余校验与启动在把声明传给 [`core.apply()`](./instance.md#apply) 时进行。
 
 ## `inject()`
 
@@ -14,13 +14,11 @@ function inject<TComponent = unknown, TProps = unknown>(
 
 ```ts
 import { inject, listen } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import Toolbar from './Toolbar.vue';
 
 const toolbar = inject({
   name: 'toolbar',
   injectAt: '#header',
-  adapter: vueAdapter,
   component: Toolbar,
   props: { compact: true },
   timeout: 30000,
@@ -37,14 +35,22 @@ const toolbar = inject({
 | --- | --- | --- | --- |
 | `name` | `string` | 必填 | 注入名，在同一个 Core 实例的顶层注入中唯一 |
 | `injectAt` | `string` | 必填 | 挂载目标的 CSS 选择器 |
-| `adapter` | `MountAdapter<TComponent, TProps>` | 必填 | 挂载该组件的适配器对象，如 `vueAdapter` 或 `reactAdapter` |
+| `adapter` | `MountAdapter<TComponent, TProps>` | `makoo()` 构建时识别的适配器 | 挂载该组件的适配器对象（如 `vueAdapter`、`reactAdapter`）；需要覆盖自动识别或组件未被标记时显式传入 |
 | `component` | `TComponent` | 必填 | 要挂载的框架组件 |
 | `props` | `TProps` | `undefined` | 原样传给根组件的 props |
 | `timeout` | `number` | `15000` | 每次查找挂载目标的等待预算，毫秒 |
 | `reinject` | `boolean` | `false` | 挂载目标或组件容器失效后是否重新查找并挂载；同时决定附属监听能否恢复 |
 | `listeners` | `listen()` 声明数组 | `[]` | 附属监听，随组件的每次挂载启动和停止 |
 
-`adapter` 字段接收适配器对象本身，而不是名字。`TComponent` 和 `TProps` 从适配器推断，因此 `component` 和 `props` 会对着适配器自身的类型定义做检查；检查有多严格取决于适配器把组件和 props 类型写得多窄。
+省略 `adapter` 时，`inject()` 读取 `makoo()` 在构建时写入组件的标记；既没有显式传入 `adapter`、也没有可用的构建标记时，调用当场抛出 `MAKOO_ADAPTER_UNRESOLVED`。显式传入 `adapter` 时，`TComponent` 和 `TProps` 从该适配器推断，`component` 和 `props` 会对着适配器的类型做检查：
+
+```ts
+import { inject } from '@makoojs/core';
+import { vueAdapter } from '@makoojs/vue';
+import Toolbar from './Toolbar.vue';
+
+const toolbar = inject({ name: 'toolbar', injectAt: '#header', adapter: vueAdapter, component: Toolbar });
+```
 
 ### 字段约束
 
@@ -74,13 +80,11 @@ function injectEach<TComponent = unknown, TProps = unknown>(
 
 ```ts
 import { injectEach } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import Badge from './Badge.vue';
 
 const badges = injectEach({
   name: 'badges',
   injectAt: '.comment .author',
-  adapter: vueAdapter,
   component: Badge,
   props: { compact: true }
 });
@@ -92,11 +96,11 @@ const badges = injectEach({
 | --- | --- | --- | --- |
 | `name` | `string` | 必填 | 注入名，在同一个 Core 实例的顶层注入中唯一 |
 | `injectAt` | `string` | 必填 | CSS 选择器；每个匹配元素得到自己的子注入 |
-| `adapter` | `MountAdapter<TComponent, TProps>` | 必填 | 挂载该组件的适配器对象，如 `vueAdapter` 或 `reactAdapter` |
+| `adapter` | `MountAdapter<TComponent, TProps>` | `makoo()` 构建时识别的适配器 | 挂载该组件的适配器对象；需要覆盖自动识别或组件未被标记时显式传入 |
 | `component` | `TComponent` | 必填 | 在每个元素上挂载的框架组件 |
 | `props` | `TProps` | `undefined` | 原样传给每个挂载组件的 props；它们收到同一个对象 |
 
-`injectEach()` 没有 `timeout`、`reinject` 或 `listeners`。与 `inject()` 一样，适配器对象驱动 `component` 和 `props` 的类型检查。
+`injectEach()` 没有 `timeout`、`reinject` 或 `listeners`。与 `inject()` 一样，它在调用当场解析 `adapter`（失败时抛 `MAKOO_ADAPTER_UNRESOLVED`），显式传入 `adapter` 时由适配器驱动 `component` 和 `props` 的类型检查。
 
 ### 匹配与挂载
 
@@ -156,11 +160,17 @@ const escape = listen({
 
 ```ts
 type ComponentDeclaration<TComponent = unknown, TProps = unknown> = Readonly<
-  ComponentInput<TComponent, TProps> & { kind: 'component' }
+  ComponentInput<TComponent, TProps> & {
+    adapter: MountAdapter<TComponent, TProps>;
+    kind: 'component';
+  }
 >;
 
 type ComponentEachDeclaration<TComponent = unknown, TProps = unknown> = Readonly<
-  ComponentEachInput<TComponent, TProps> & { kind: 'component-each' }
+  ComponentEachInput<TComponent, TProps> & {
+    adapter: MountAdapter<TComponent, TProps>;
+    kind: 'component-each';
+  }
 >;
 
 type ListenerDeclaration = Readonly<ListenerInput & { kind: 'listener' }>;

@@ -112,6 +112,7 @@ const cdn: {
 ```ts
 type MakooOptions = CliConfig & {
 	root?: string;
+	autoAdapter?: boolean;
 };
 ```
 
@@ -184,6 +185,7 @@ type MonkeyBuildConfig = {
 | 字段 | 默认值或约束 |
 | --- | --- |
 | `root` | 当前工作目录 |
+| `autoAdapter` | `true`；构建时为导出的组件打上框架适配器标记，使 `inject()` 和 `injectEach()` 可以省略 `adapter`。支持在定义处直接给出值的导出（`const X = ...`、`function X`、`class X`、`export default ...`）；解构导出或先声明后赋值的导出需要显式传入 `adapter`。适用于 Vue、React 和 Preact；Svelte 组件不会被标记，始终需要传入 `adapter: svelteAdapter` |
 | `entry` | 必填；相对 root 解析 |
 | `app.name / app.version` | 必填；控制同名 userscript 字段 |
 | `app.description` | 可选；控制 userscript description |

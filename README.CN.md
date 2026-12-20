@@ -4,8 +4,7 @@
 
 <h1 align="center">Makoo</h1>
 
-
-<p align="center"><em>用 Vue 或 React 构建 userscript 的开发框架</em></p>
+<p align="center"><em>用 Vue、React、Preact 或 Svelte 构建 userscript 的开发框架</em></p>
 
 <p align="center">
   <a href="https://github.com/makoojs/Makoo/"><img alt="GitHub Repo stars" src="https://img.shields.io/github/stars/makoojs/Makoo?style=flat-square"></a>
@@ -23,11 +22,11 @@
 
 ---
 
-Makoo 是面向 Tampermonkey、Violentmonkey 与 ScriptCat 的 userscript 开发框架。你用 Vue 或 React 编写组件，声明它们挂载到网页的哪个位置、要监听网页上的哪些事件；等待元素出现、挂载组件、开启 `reinject` 时在节点被替换后恢复、功能停止时清理，都由 Makoo 负责。开发服务、userscript 元信息与构建由 [Vite](https://vite.dev/) 和 [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey) 提供。
+Makoo 是面向 Tampermonkey、Violentmonkey 与 ScriptCat 的 userscript 开发框架。你用 Vue、React、Preact 或 Svelte 编写组件，声明它们挂载到网页的哪个位置、要监听网页上的哪些事件；等待元素出现、挂载组件、开启 `reinject` 时在节点被替换后恢复、功能停止时清理，都由 Makoo 负责。开发服务、userscript 元信息与构建由 [Vite](https://vite.dev/) 和 [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey) 提供。
 
 ## 特性
 
-- **组件化开发**：用 Vue 或 React 编写注入到网页中的界面。
+- **组件化开发**：用 Vue、React、Preact 或 Svelte 编写注入到网页中的界面，Vue、React 和 Preact 组件在构建时自动匹配对应的适配器。
 - **声明式注入**：声明挂载位置与附属监听，组件和它依赖的网页事件一起启停。
 - **应对动态页面**：等待异步加载的节点；开启 `reinject` 后，网站替换节点时自动重新挂载。
 - **完整清理**：停止或移除时卸载组件、解绑事件，清理失败会明确报告。
@@ -40,7 +39,7 @@ Makoo 是面向 Tampermonkey、Violentmonkey 与 ScriptCat 的 userscript 开发
 
 当脚本开始像一个小型前端应用时，Makoo 才真正派上用场：
 
-- 需要用 Vue 或 React 构建界面，对现有网页进行改造
+- 需要用前端框架构建界面，对现有网页进行改造
 - 同一个页面上有多个组件或功能模块
 - 目标节点会被网站移除、重新创建，组件和监听需要跟着恢复
 - 代码量在增长，需要清晰的结构、配置和开发流程
@@ -68,7 +67,6 @@ pnpm dev
 ```ts
 // src/main.ts
 import { createMakoo, inject } from '@makoojs/core';
-import { vueAdapter } from '@makoojs/vue';
 import Panel from './Panel.vue';
 
 const core = createMakoo();
@@ -79,11 +77,12 @@ core.apply([
     name: 'panel',
     // 挂载目标的 CSS 选择器，元素晚些出现也会等待
     injectAt: 'body',
-    adapter: vueAdapter,
     component: Panel
   })
 ]);
 ```
+
+构建时 `makoo()` 会自动识别 `Panel.vue` 的框架并关联 `vueAdapter`。
 
 ### 在组件中停止注入
 
@@ -103,7 +102,7 @@ const injection = useInjection();
 </template>
 ```
 
-React 写法、页面事件监听和节点替换后的恢复，见[文档](https://makoojs.github.io/Makoo/zh/)。
+React、Preact、Svelte 写法、页面事件监听和节点替换后的恢复，见[文档](https://makoojs.github.io/Makoo/zh/)。
 
 ## 文档
 
@@ -111,4 +110,4 @@ React 写法、页面事件监听和节点替换后的恢复，见[文档](https
 
 ## 致谢
 
-Makoo 构建在 [Vite](https://vite.dev/)、[vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey)、[Vue](https://vuejs.org/) 与 [React](https://react.dev/) 之上，感谢这些项目。
+Makoo 构建在 [Vite](https://vite.dev/)、[vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey)、[Vue](https://vuejs.org/)、[React](https://react.dev/)、[Preact](https://preactjs.com/) 与 [Svelte](https://svelte.dev/) 之上，感谢这些项目。

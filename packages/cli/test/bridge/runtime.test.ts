@@ -12,8 +12,8 @@ import {
 const endpoint: DevEndpoint = { host: '127.0.0.1', port: 19999, token: 'test-token' };
 
 const fakeAdapter: MountAdapter = {
-	mount: () => ({}),
-	unmount: () => {}
+	mount: async () => ({}),
+	unmount: async () => {}
 };
 
 function fakeReporter() {
@@ -119,7 +119,7 @@ describe('instrument', () => {
 		});
 	});
 
-	it('reports component-each children as anonymous status rows', async () => {
+	it('reports component-each children with their names', async () => {
 		const { reporter, last } = fakeReporter();
 		const wrapped = instrument(createMakoo, endpoint, reporter);
 		const runtime = wrapped();
@@ -129,13 +129,23 @@ describe('instrument', () => {
 			injectEach({ name: 'cards', injectAt: '.card', adapter: fakeAdapter, component: {} })
 		]);
 
+		const cards = runtime.injection('cards');
+		if (cards.kind !== 'component-each') throw new Error('Expected a component-each');
+		await vi.waitFor(() => expect(cards.children).toHaveLength(2), { interval: 1 });
+		await vi.waitFor(
+			() => expect(cards.children.every((child) => child.status === 'mounted')).toBe(true),
+			{ interval: 1 }
+		);
 		await vi.waitFor(() => {
 			expect(last()?.[0]?.injections).toEqual([
 				expect.objectContaining({
 					name: 'cards',
 					kind: 'component-each',
 					status: 'collecting',
-					children: [{ status: 'mounted' }, { status: 'mounted' }]
+					children: [
+						{ name: 'cards#0', status: 'mounted' },
+						{ name: 'cards#1', status: 'mounted' }
+					]
 				})
 			]);
 		});
@@ -173,8 +183,8 @@ describe('instrument', () => {
 		document.body.innerHTML = '<div id="app"></div>';
 		const unmountCause = new Error('unmount exploded');
 		const adapter: MountAdapter = {
-			mount: () => ({}),
-			unmount: () => {
+			mount: async () => ({}),
+			unmount: async () => {
 				throw unmountCause;
 			}
 		};
@@ -187,22 +197,24 @@ describe('instrument', () => {
 		if (panel.kind !== 'component') throw new Error('Expected component');
 		panel.stop();
 
-		expect(last()?.[0]?.injections?.[0]?.lastError).toEqual({
-			code: 'MAKOO_INJECTION_CLEANUP_FAILED',
-			category: 'cleanup',
-			name: 'MakooError',
-			message: 'Cleanup failed for "panel"\nFailed to unmount "panel"',
-			details: { name: 'panel' },
-			errors: [
-				{
-					code: 'MAKOO_UNMOUNT_FAILED',
-					category: 'cleanup',
-					name: 'MakooError',
-					message: 'Failed to unmount "panel"',
-					details: { name: 'panel' },
-					cause: { name: 'Error', message: 'unmount exploded' }
-				}
-			]
+		await vi.waitFor(() => {
+			expect(last()?.[0]?.injections?.[0]?.lastError).toEqual({
+				code: 'MAKOO_INJECTION_CLEANUP_FAILED',
+				category: 'cleanup',
+				name: 'MakooError',
+				message: 'Cleanup failed for "panel"\nFailed to unmount "panel"',
+				details: { name: 'panel' },
+				errors: [
+					{
+						code: 'MAKOO_UNMOUNT_FAILED',
+						category: 'cleanup',
+						name: 'MakooError',
+						message: 'Failed to unmount "panel"',
+						details: { name: 'panel' },
+						cause: { name: 'Error', message: 'unmount exploded' }
+					}
+				]
+			});
 		});
 	});
 
@@ -214,24 +226,29 @@ describe('instrument', () => {
 		const cyclic = new Error('cyclic boom');
 		cyclic.cause = cyclic;
 		const adapter: MountAdapter = {
-			mount: () => {
+			mount: async () => {
 				throw cyclic;
 			},
-			unmount: () => {}
+			unmount: async () => {}
 		};
 
 		expect(() =>
 			runtime.apply([inject({ name: 'panel', injectAt: '#app', adapter, component: {} })])
 		).not.toThrow();
 
-		const lastError = last()?.[0]?.injections?.[0]?.lastError;
-		expect(lastError).toMatchObject({
-			code: 'MAKOO_MOUNT_FAILED',
-			cause: {
-				message: 'cyclic boom',
-				cause: { message: '[circular] cyclic boom' }
-			}
-		});
+		await vi.waitFor(
+			() => {
+				const lastError = last()?.[0]?.injections?.[0]?.lastError;
+				expect(lastError).toMatchObject({
+					code: 'MAKOO_MOUNT_FAILED',
+					cause: {
+						message: 'cyclic boom',
+						cause: { message: '[circular] cyclic boom' }
+					}
+				});
+			},
+			{ interval: 1 }
+		);
 	});
 
 	it('serializes a self-containing AggregateError with a circular placeholder', async () => {
@@ -242,24 +259,29 @@ describe('instrument', () => {
 		const cyclic = new AggregateError([], 'agg boom');
 		cyclic.errors.push(cyclic);
 		const adapter: MountAdapter = {
-			mount: () => {
+			mount: async () => {
 				throw cyclic;
 			},
-			unmount: () => {}
+			unmount: async () => {}
 		};
 
 		expect(() =>
 			runtime.apply([inject({ name: 'panel', injectAt: '#app', adapter, component: {} })])
 		).not.toThrow();
 
-		const lastError = last()?.[0]?.injections?.[0]?.lastError;
-		expect(lastError).toMatchObject({
-			code: 'MAKOO_MOUNT_FAILED',
-			cause: {
-				message: 'agg boom',
-				errors: [{ message: '[circular] agg boom' }]
-			}
-		});
+		await vi.waitFor(
+			() => {
+				const lastError = last()?.[0]?.injections?.[0]?.lastError;
+				expect(lastError).toMatchObject({
+					code: 'MAKOO_MOUNT_FAILED',
+					cause: {
+						message: 'agg boom',
+						errors: [{ message: '[circular] agg boom' }]
+					}
+				});
+			},
+			{ interval: 1 }
+		);
 	});
 
 	it('keeps submitting after a cyclic error is stored in lastError', async () => {
@@ -271,11 +293,11 @@ describe('instrument', () => {
 		cyclic.cause = cyclic;
 		let fail = true;
 		const adapter: MountAdapter = {
-			mount: () => {
+			mount: async () => {
 				if (fail) throw cyclic;
 				return {};
 			},
-			unmount: () => {}
+			unmount: async () => {}
 		};
 		runtime.apply([inject({ name: 'panel', injectAt: '#app', adapter, component: {} })]);
 		await vi.waitFor(() => {
@@ -287,46 +309,55 @@ describe('instrument', () => {
 		runtime.injection('panel').start();
 
 		expect(submits.length).toBeGreaterThan(before);
-		expect(last()?.[0]?.injections?.[0]?.status).toBe('mounted');
+		await vi.waitFor(() => expect(last()?.[0]?.injections?.[0]?.status).toBe('mounted'), {
+			interval: 1
+		});
 	});
 
-	it('keeps the replacement row when a same-name injection is re-applied inside one operation', async () => {
+	it('keeps the replacement row when a same-name injection is re-applied before the old one settles', async () => {
 		const { reporter, last } = fakeReporter();
 		const wrapped = instrument(createMakoo, endpoint, reporter);
 		const runtime = wrapped();
 		document.body.innerHTML = '<div id="app"></div>';
 
-		// The hook runs inside a core operation: remove() does not flush there, so the
-		// replacement is already registered when the old injection's removal notice fires.
-		const replacerAdapter: MountAdapter = {
-			mount: () => {
-				runtime.injection('panel').remove();
-				runtime.apply([
-					inject({ name: 'panel', injectAt: '#app', adapter: fakeAdapter, component: {} })
-				]);
+		let resolveOldUnmount = () => {};
+		let oldUnmountStarted = false;
+		const oldAdapter: MountAdapter = {
+			mount: async () => {
 				return {};
 			},
-			unmount: () => {}
+			unmount: () =>
+				new Promise<void>((resolve) => {
+					oldUnmountStarted = true;
+					resolveOldUnmount = resolve;
+				})
 		};
-		// The replacement must happen inside an operation that is not itself an apply carrying
-		// a same-name declaration — otherwise the outer wrapper re-adds the row after the delete.
+		runtime.apply([
+			inject({ name: 'panel', injectAt: '#app', adapter: oldAdapter, component: {} })
+		]);
+		await vi.waitFor(() => expect(last()?.[0]?.injections).toHaveLength(1));
+		const previous = runtime.injection('panel');
+		let previousRemoved = false;
+		const unobserve = runtime.observe((notice) => {
+			if (notice.type === 'injection-removed' && notice.injection === previous) {
+				previousRemoved = true;
+			}
+		});
+
+		previous.remove();
 		runtime.apply([
 			inject({ name: 'panel', injectAt: '#app', adapter: fakeAdapter, component: {} })
 		]);
-		await vi.waitFor(() => expect(last()?.[0]?.injections).toHaveLength(1));
+		await vi.waitFor(() => expect(oldUnmountStarted).toBe(true), { interval: 1 });
+		resolveOldUnmount();
+		await vi.waitFor(() => expect(previousRemoved).toBe(true), { interval: 1 });
+		unobserve();
 
-		runtime.apply([
-			inject({ name: 'replacer', injectAt: '#app', adapter: replacerAdapter, component: {} })
-		]);
-
-		expect(
-			last()?.[0]
-				?.injections.map((injection) => injection.name)
-				.sort()
-		).toEqual(['panel', 'replacer']);
-		expect(
-			last()?.[0]?.injections.find((injection) => injection.name === 'panel')?.status
-		).toBe('mounted');
+		const injections = last()?.[0]?.injections ?? [];
+		expect(injections.map(({ name }) => name)).toEqual(['panel']);
+		await vi.waitFor(() => expect(last()?.[0]?.injections[0]?.status).toBe('mounted'), {
+			interval: 1
+		});
 	});
 
 	it('drops removed injections and disposed runtimes', async () => {
@@ -341,10 +372,10 @@ describe('instrument', () => {
 		await vi.waitFor(() => expect(last()?.[0]?.injections).toHaveLength(1));
 
 		runtime.listener('save-click').remove();
-		expect(last()?.[0]?.injections).toEqual([]);
+		await vi.waitFor(() => expect(last()?.[0]?.injections).toEqual([]), { interval: 1 });
 
 		runtime.dispose();
-		expect(last()).toEqual([]);
+		await vi.waitFor(() => expect(last()).toEqual([]), { interval: 1 });
 	});
 
 	it('tracks multiple runtimes as separate rows', () => {
