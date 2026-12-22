@@ -24,6 +24,10 @@
 
 Makoo 是面向 Tampermonkey、Violentmonkey 与 ScriptCat 的 userscript 开发框架。你用 Vue、React、Preact 或 Svelte 编写组件，声明它们挂载到网页的哪个位置、要监听网页上的哪些事件；等待元素出现、挂载组件、开启 `reinject` 时在节点被替换后恢复、功能停止时清理，都由 Makoo 负责。开发服务、userscript 元信息与构建由 [Vite](https://vite.dev/) 和 [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey) 提供。
 
+<p align="center">
+  <img width="860" src="./apps/docs-website/docs/public/makoo-demo.gif" alt="Makoo 演示：声明注入、挂载到页面侧边栏、SPA 切路由后自动重注入并干净停止">
+</p>
+
 ## 特性
 
 - **组件化开发**：用 Vue、React、Preact 或 Svelte 编写注入到网页中的界面，Vue、React 和 Preact 组件在构建时自动匹配对应的适配器。

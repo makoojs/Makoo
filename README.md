@@ -24,6 +24,10 @@
 
 Makoo is a userscript development framework for Tampermonkey, Violentmonkey, and ScriptCat. You write components in Vue, React, Preact, or Svelte and declare where they mount on the page and which page events they listen to; Makoo takes care of waiting for elements to appear, mounting components, recovering after nodes are replaced when `reinject` is enabled, and cleaning up when a feature stops. The dev server, userscript metadata, and builds are provided by [Vite](https://vite.dev/) and [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey).
 
+<p align="center">
+  <img width="860" src="./apps/docs-website/docs/public/makoo-demo.gif" alt="Makoo demo: declare, mount into a live sidebar, reinject after SPA route change, and stop cleanly">
+</p>
+
 ## Features
 
 - **Component-driven development**: Build page UIs with Vue, React, Preact, or Svelte. Vue, React, and Preact adapters are matched automatically at build time.
