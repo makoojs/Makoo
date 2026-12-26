@@ -11,7 +11,7 @@
   ],
   "exclude": [
     "node_modules",
-    ".cache",
+    ".peach-pit",
     "test-results",
     "playwright-report"
   ]

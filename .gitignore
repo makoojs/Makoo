@@ -35,6 +35,6 @@ dist-ssr
 /.scratch/
 
 # E2E runtime caches and test artifacts
-packages/e2e/.cache/
+packages/e2e/.peach-pit/
 packages/e2e/test-results/
 packages/e2e/playwright-report/
