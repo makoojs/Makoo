@@ -58,6 +58,7 @@
     "test:adapters:dev": "cross-env NODE_ENV=development vitest run --project vue --project react --project preact --project svelte",
     "test:adapters:prod": "cross-env NODE_ENV=production vitest run --project vue --project react --project preact --project svelte",
     "test:coverage": "vitest run --coverage",
+    "test:e2e": "pnpm --filter @makoojs/e2e test",
     "test:mutation": "stryker run",
     "test:watch": "vitest"
   },

@@ -33,3 +33,8 @@ dist-ssr
 /docs/agents/
 /.cursor/rules/matt-workflow.mdc
 /.scratch/
+
+# E2E runtime caches and test artifacts
+packages/e2e/.cache/
+packages/e2e/test-results/
+packages/e2e/playwright-report/

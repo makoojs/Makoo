@@ -1,0 +1,22 @@
+{
+  "name": "@makoojs/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Private Playwright Test harness for running Makoo userscripts in real userscript managers",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "playwright test",
+    "test:unit": "playwright test --project=unit"
+  },
+  "dependencies": {
+    "@playwright/test": "^1.66.1",
+    "proper-lockfile": "^4.1.2"
+  },
+  "devDependencies": {
+    "@types/proper-lockfile": "^4.1.4"
+  }
+}
